@@ -1,0 +1,565 @@
+import React, { useState, useRef, useEffect } from 'react'
+import { Check, Plus } from 'lucide-react'
+import { currentUser, initialMessages, initialRooms } from '../../data/mockData'
+
+// Exact Hyperbeam vector SVGs extracted from original app.js
+const SvgAddUser = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M15 14c-2.67 0-8 1.33-8 4v2h16v-2c0-2.67-5.33-4-8-4zm-9-4V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 2a4 4 0 100-8 4 4 0 000 8z"/>
+  </svg>
+)
+
+const SvgMoreVertical = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 16a2 2 0 110 4 2 2 0 010-4zm0-6a2 2 0 110 4 2 2 0 010-4zm0-6a2 2 0 110 4 2 2 0 010-4z"/>
+  </svg>
+)
+
+const SvgChatTab = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M17 12V3a1 1 0 00-1-1H3a1 1 0 00-1 1v14l4-4h10a1 1 0 001-1zm4-6h-2v9H6v2a1 1 0 001 1h11l4 4V7a1 1 0 00-1-1z"/>
+  </svg>
+)
+
+const SvgCallTab = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M6.62 10.79c1.44 2.83 3.76 5.15 6.59 6.59l2.2-2.2c.28-.28.67-.36 1.02-.25 1.12.37 2.32.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+  </svg>
+)
+
+const SvgQueueTab = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M19 9H2v2h17V9zm0-4H2v2h17V5zM2 15h13v-2H2v2zm15-2v6l5-3-5-3z"/>
+  </svg>
+)
+
+const SvgGif = ({ className = 'w-5 h-3.5' }) => (
+  <svg viewBox="0 0 18 8" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M8 0h2v8H8V0zM4.67 0H1.33C.53 0 0 .67 0 1.33v5.34C0 7.33.53 8 1.33 8h3.34C5.47 8 6 7.33 6 6.67V4H4v2H2V2h4v-.67C6 .67 5.47 0 4.67 0zM18 2V0h-6v8h2V6h2.5V4H14V2h4z"/>
+  </svg>
+)
+
+const SvgEmoji = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 2C6.47 2 2 6.5 2 12A10 10 0 1012 2zm3.5 6a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm-7 0a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm3.5 9.5c-2.33 0-4.31-1.46-5.11-3.5h10.22c-.81 2.04-2.78 3.5-5.11 3.5z"/>
+  </svg>
+)
+
+const SvgSend = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
+    <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
+  </svg>
+)
+
+const QUICK_EMOJIS = ['😊', '😂', '🔥', '🎉', '❤️', '👀', '👍', '🚀', '🍿', '💜']
+
+const SAMPLE_GIFS = [
+  { id: 'cat-dance', label: 'Cat Dance', url: '🐱🕺', text: '[GIF: Cat Dancing]' },
+  { id: 'popcorn', label: 'Eating Popcorn', url: '🍿🥤', text: '[GIF: Eating Popcorn]' },
+  { id: 'hyped', label: 'Hyped Celebration', url: '🎉🥳', text: '[GIF: Hyped Celebration]' },
+  { id: 'mindblown', label: 'Mind Blown', url: '🤯✨', text: '[GIF: Mind Blown]' },
+]
+
+export default function RoomRightPanel({
+  onClose,
+  isMobile = false,
+  isMobilePortrait = false,
+  className = '',
+  hideHeader = false,
+  activeMobileTab = 'chat',
+  onMobileTabChange = () => {},
+  showMobileTabs = false,
+}) {
+  const isMobilePortraitLayout = isMobilePortrait || (isMobile && hideHeader)
+  const currentRoom = initialRooms[0] || {
+    name: "Mute Shadow's Room",
+    avatarUrl: '/assets/icons/room-avatar.png',
+    onlineCount: 1,
+  }
+
+  const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'call' | 'queue'
+  const [messages, setMessages] = useState(initialMessages || [])
+  const [inputText, setInputText] = useState('')
+  const [isCopied, setIsCopied] = useState(false)
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+  const [showGifPicker, setShowGifPicker] = useState(false)
+  const [isVoiceConnected, setIsVoiceConnected] = useState(false)
+  const messagesEndRef = useRef(null)
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  // Use mobile tab if supplied from parent
+  const effectiveTab = showMobileTabs ? activeMobileTab : activeTab
+
+  const handleCopyInvite = () => {
+    navigator.clipboard?.writeText(window.location.href)
+    setIsCopied(true)
+    setTimeout(() => setIsCopied(false), 2000)
+
+    const inviteNotice = {
+      id: `sys-${Date.now()}`,
+      sender: 'Hyperbeam Bot',
+      avatarUrl: '/assets/icons/favicon.svg',
+      text: '📋 Room invite link copied to clipboard! Share it with friends to watch together.',
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      isSystem: true,
+    }
+    setMessages((prev) => [...prev, inviteNotice])
+  }
+
+  const handleSendMessage = (e) => {
+    if (e) e.preventDefault()
+    if (!inputText.trim()) return
+
+    const newMsg = {
+      id: `msg-${Date.now()}`,
+      sender: currentUser.name,
+      avatarUrl: currentUser.avatarUrl,
+      text: inputText.trim(),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    }
+    setMessages((prev) => [...prev, newMsg])
+    setInputText('')
+    setShowEmojiPicker(false)
+    setShowGifPicker(false)
+  }
+
+  const handleAddEmoji = (emoji) => {
+    setInputText((prev) => prev + emoji)
+    setShowEmojiPicker(false)
+  }
+
+  const handleSendGif = (gif) => {
+    const newMsg = {
+      id: `msg-gif-${Date.now()}`,
+      sender: currentUser.name,
+      avatarUrl: currentUser.avatarUrl,
+      text: `${gif.url} ${gif.text}`,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    }
+    setMessages((prev) => [...prev, newMsg])
+    setShowGifPicker(false)
+  }
+
+  return (
+    <aside
+      className={`bg-[#25272f] flex flex-col justify-between select-none z-10 overflow-hidden ${
+        isMobile
+          ? 'w-full h-full'
+          : 'w-[300px] h-full border-l border-white/[0.08] flex-shrink-0'
+      } ${className}`}
+    >
+      {/* 1. Panel Header (Desktop & Tablet mode) */}
+      {!hideHeader && (
+        <div className="flex flex-col border-b border-white/[0.06] flex-shrink-0 bg-[#25272f]">
+          <div className="h-[72px] px-4 flex items-center justify-between">
+            {/* Room Avatar & Info */}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 border border-white/10 shadow">
+                <img
+                  src={currentRoom.avatarUrl}
+                  alt={currentRoom.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-base font-semibold text-white leading-tight truncate max-w-[150px]">
+                  {currentRoom.name}
+                </span>
+                <span className="text-xs text-[#57c95c] flex items-center gap-1.5 font-medium mt-0.5">
+                  <span className="w-2 h-2 rounded-full bg-[#57c95c] inline-block" />
+                  {currentRoom.onlineCount} online
+                </span>
+              </div>
+            </div>
+
+            {/* Header Right Actions */}
+            <div className="flex items-center gap-1 text-white/70">
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="p-2 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
+                title="Invite friends"
+              >
+                <SvgAddUser className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                className="p-2 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
+                title="Room Options"
+              >
+                <SvgMoreVertical className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* 3 Tabs Strip: Chat, Call, Queue */}
+          <div className="h-10 border-t border-white/[0.06] bg-[#25272f] flex items-center">
+            {/* Chat Tab */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
+                activeTab === 'chat'
+                  ? 'text-white'
+                  : 'text-white/40 hover:text-white/70'
+              }`}
+              title="Chat"
+            >
+              <SvgChatTab className="w-5 h-5" />
+              {activeTab === 'chat' && (
+                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
+              )}
+            </button>
+
+            {/* Call Tab */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('call')}
+              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
+                activeTab === 'call'
+                  ? 'text-white'
+                  : 'text-white/40 hover:text-white/70'
+              }`}
+              title="Call"
+            >
+              <SvgCallTab className="w-5 h-5" />
+              {activeTab === 'call' && (
+                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
+              )}
+            </button>
+
+            {/* Queue Tab */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('queue')}
+              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
+                activeTab === 'queue'
+                  ? 'text-white'
+                  : 'text-white/40 hover:text-white/70'
+              }`}
+              title="Queue"
+            >
+              <SvgQueueTab className="w-5 h-5" />
+              {activeTab === 'queue' && (
+                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Main Content Body */}
+      <div className="flex-1 flex flex-col overflow-y-auto room-scrollbar p-4 min-h-0 relative">
+        {/* Chat Tab View */}
+        {effectiveTab === 'chat' && (
+          messages.length === 0 ? (
+            /* Empty state: Invite your friends */
+            <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
+              <h3 className="font-bold text-xl text-white mb-2">
+                Invite your friends
+              </h3>
+              <p className="text-sm text-white/60 max-w-[240px] leading-relaxed mb-6">
+                Invite others so you can watch and chat together
+              </p>
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-semibold text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition-all shadow cursor-pointer"
+              >
+                {isCopied ? (
+                  <>
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>Link Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <SvgAddUser className="w-4 h-4" />
+                    <span>Invite friends</span>
+                  </>
+                )}
+              </button>
+            </div>
+          ) : (
+            /* Message Feed */
+            <div className="flex flex-col gap-3 pb-4">
+              {messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex items-start gap-2.5 text-left ${
+                    msg.isSystem ? 'bg-white/[0.04] p-2.5 rounded-lg border border-white/5' : ''
+                  }`}
+                >
+                  <img
+                    src={msg.avatarUrl}
+                    alt={msg.sender}
+                    className="w-7 h-7 rounded-full object-cover flex-shrink-0 mt-0.5"
+                  />
+                  <div className="flex flex-col min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-xs font-semibold ${
+                          msg.isSystem ? 'text-[#57c95c]' : 'text-[#a888ff]'
+                        }`}
+                      >
+                        {msg.sender}
+                      </span>
+                      <span className="text-[10px] text-white/40">{msg.time}</span>
+                    </div>
+                    <p className="text-xs text-white/90 mt-0.5 leading-relaxed break-words">
+                      {msg.text}
+                    </p>
+                  </div>
+                </div>
+              ))}
+              <div ref={messagesEndRef} />
+            </div>
+          )
+        )}
+
+        {/* Call Tab View */}
+        {effectiveTab === 'call' && (
+          <div className="flex-1 flex flex-col justify-between min-h-0">
+            <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
+              {isVoiceConnected ? (
+                <div className="flex flex-col items-center gap-3">
+                  <div className="w-16 h-16 rounded-full bg-[#57c95c]/20 border-2 border-[#57c95c] flex items-center justify-center text-[#57c95c] animate-pulse">
+                    <SvgCallTab className="w-8 h-8" />
+                  </div>
+                  <h3 className="font-bold text-lg text-white">
+                    Voice Connected
+                  </h3>
+                  <p className="text-xs text-white/60">
+                    Connected to voice channel
+                  </p>
+                  <div className="flex items-center gap-2 mt-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
+                    <img
+                      src={currentUser.avatarUrl}
+                      alt={currentUser.name}
+                      className="w-5 h-5 rounded-full"
+                    />
+                    <span className="text-xs font-semibold text-white">{currentUser.name}</span>
+                    <span className="text-[10px] text-[#57c95c] font-medium">• Speaking</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center">
+                  <h3 className="font-bold text-xl text-white mb-2">
+                    Invite your friends
+                  </h3>
+                  <p className="text-sm text-white/60 max-w-[240px] leading-relaxed mb-6">
+                    Invite others so you can watch and chat together
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyInvite}
+                    className="bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-semibold text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition-all shadow cursor-pointer"
+                  >
+                    <SvgAddUser className="w-4 h-4" />
+                    <span>Invite friends</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Call Status Bar (Desktop / Tablet / Landscape only) */}
+            {!isMobilePortraitLayout && (
+              <div className="mt-auto pt-3 border-t border-white/[0.06] flex items-center justify-between flex-shrink-0">
+                <div className="flex flex-col text-left">
+                  <span className="text-sm font-semibold text-white">
+                    {isVoiceConnected ? '1 member' : '0 members'}
+                  </span>
+                  <span
+                    className={`text-xs font-medium ${
+                      isVoiceConnected ? 'text-[#57c95c]' : 'text-white/40'
+                    }`}
+                  >
+                    {isVoiceConnected ? 'Connected' : 'Disconnected'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsVoiceConnected(!isVoiceConnected)}
+                  className={`px-5 py-2 rounded-lg font-semibold text-sm flex items-center gap-2 shadow transition-all cursor-pointer ${
+                    isVoiceConnected
+                      ? 'bg-red-500 hover:bg-red-600 text-white'
+                      : 'bg-[#a888ff] hover:bg-[#bba2ff] text-black'
+                  }`}
+                >
+                  <SvgCallTab className="w-4 h-4 fill-current" />
+                  <span>{isVoiceConnected ? 'Leave' : 'Join'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Queue Tab View */}
+        {effectiveTab === 'queue' && (
+          <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
+            <div className="w-14 h-14 rounded-full bg-white/[0.06] flex items-center justify-center text-white/40 mb-4">
+              <SvgQueueTab className="w-7 h-7" />
+            </div>
+            <h3 className="font-bold text-lg text-white mb-2">
+              Queue is empty
+            </h3>
+            <p className="text-sm text-white/60 max-w-[220px] leading-relaxed mb-6">
+              Add videos or audio streams to watch in sequence
+            </p>
+            <button
+              type="button"
+              onClick={() => alert('Add to queue dialog')}
+              className="bg-white/[0.08] hover:bg-white/[0.14] text-white font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add media</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 3. Fixed Bottom Bar */}
+      {/* Chat Tab Message Input Bar */}
+      {effectiveTab === 'chat' && (
+        <div className="relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)]">
+          {/* Quick Emoji Picker Popover */}
+          {showEmojiPicker && (
+            <div className="absolute bottom-full left-2 right-2 mb-2 p-2 bg-[#1e1f25] border border-white/10 rounded-xl shadow-2xl flex flex-wrap gap-2 z-30">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleAddEmoji(emoji)}
+                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-lg transition-transform hover:scale-125 cursor-pointer"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Quick GIF Picker Popover */}
+          {showGifPicker && (
+            <div className="absolute bottom-full left-2 right-2 mb-2 p-3 bg-[#1e1f25] border border-white/10 rounded-xl shadow-2xl flex flex-col gap-2 z-30">
+              <span className="text-[11px] font-semibold text-white/50 uppercase tracking-wider">
+                Select Reaction GIF
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {SAMPLE_GIFS.map((gif) => (
+                  <button
+                    key={gif.id}
+                    type="button"
+                    onClick={() => handleSendGif(gif)}
+                    className="p-2 rounded-lg bg-white/5 hover:bg-[#a888ff]/20 border border-white/5 hover:border-[#a888ff]/40 flex items-center gap-2 text-left transition-colors cursor-pointer"
+                  >
+                    <span className="text-xl">{gif.url}</span>
+                    <span className="text-xs font-semibold text-white">{gif.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSendMessage}
+            className="h-16 px-4 flex items-center justify-between"
+          >
+            <input
+              type="text"
+              placeholder="Type a message"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              className="bg-transparent text-white text-sm w-full outline-none placeholder:text-white/40 min-w-0 font-sans"
+            />
+
+            <div className="flex items-center gap-2 text-white/50 flex-shrink-0 ml-3">
+              {/* GIF Button with exact SVG */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowGifPicker(!showGifPicker)
+                  setShowEmojiPicker(false)
+                }}
+                className={`px-2 py-1.5 rounded transition-colors cursor-pointer flex items-center justify-center ${
+                  showGifPicker
+                    ? 'bg-[#a888ff] text-black'
+                    : 'hover:text-white hover:bg-white/[0.08]'
+                }`}
+                title="Choose a GIF"
+              >
+                <SvgGif className="w-5 h-3.5 fill-current" />
+              </button>
+
+              {/* Emoji Button with exact SVG */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEmojiPicker(!showEmojiPicker)
+                  setShowGifPicker(false)
+                }}
+                className={`p-1.5 rounded hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer ${
+                  showEmojiPicker ? 'text-[#a888ff]' : ''
+                }`}
+                title="Insert Emoji"
+              >
+                <SvgEmoji className="w-5 h-5 fill-current" />
+              </button>
+
+              {/* Send Arrow Button with exact SVG (Mobile View only) */}
+              {isMobile && (
+                <button
+                  type="submit"
+                  disabled={!inputText.trim()}
+                  className={`p-1.5 rounded transition-all cursor-pointer ${
+                    inputText.trim()
+                      ? 'text-[#a888ff] hover:text-white'
+                      : 'text-white/20 cursor-not-allowed'
+                  }`}
+                  title="Send message"
+                >
+                  <SvgSend className="w-5 h-5 fill-current" />
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Call Tab Fixed Bottom Status Bar (Mobile Portrait) */}
+      {isMobilePortraitLayout && effectiveTab === 'call' && (
+        <div className="relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)]">
+          <div className="h-16 px-4 flex items-center justify-between">
+            <div className="flex flex-col text-left">
+              <span className="text-sm font-semibold text-white">
+                {isVoiceConnected ? '1 member' : '0 members'}
+              </span>
+              <span
+                className={`text-xs font-medium ${
+                  isVoiceConnected ? 'text-[#57c95c]' : 'text-white/40'
+                }`}
+              >
+                {isVoiceConnected ? 'Connected' : 'Disconnected'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsVoiceConnected(!isVoiceConnected)}
+              className={`px-5 py-2 rounded-lg font-semibold text-sm flex items-center gap-2 shadow transition-all cursor-pointer ${
+                isVoiceConnected
+                  ? 'bg-red-500 hover:bg-red-600 text-white'
+                  : 'bg-[#a888ff] hover:bg-[#bba2ff] text-black'
+              }`}
+            >
+              <SvgCallTab className="w-4 h-4 fill-current" />
+              <span>{isVoiceConnected ? 'Leave' : 'Join'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </aside>
+  )
+}

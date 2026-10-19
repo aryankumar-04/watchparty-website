@@ -1,0 +1,358 @@
+{
+  "generated_at": "2026-10-18 05:33:02 UTC",
+  "base_target_directory": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets",
+  "assets": {
+    "/@/font/LatoLatin-Regular.ddd4ef7f.woff2": {
+      "url": "https://watch.hyperbeam.com/@/font/LatoLatin-Regular.ddd4ef7f.woff2",
+      "local_relative": "/assets/fonts/LatoLatin-Regular.woff2",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\fonts\\LatoLatin-Regular.woff2",
+      "size_bytes": 43760,
+      "status": "success"
+    },
+    "/@/font/Plein-Bold.64e286e9.woff2": {
+      "url": "https://watch.hyperbeam.com/@/font/Plein-Bold.64e286e9.woff2",
+      "local_relative": "/assets/fonts/Plein-Bold.woff2",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\fonts\\Plein-Bold.woff2",
+      "size_bytes": 18956,
+      "status": "success"
+    },
+    "/@/img/hero_bg_alt.2cdc54a5.png": {
+      "url": "https://watch.hyperbeam.com/@/img/hero_bg_alt.2cdc54a5.png",
+      "local_relative": "/assets/images/hero_bg_alt.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\hero_bg_alt.png",
+      "size_bytes": 239942,
+      "status": "success"
+    },
+    "/@/img/wordmark.429d6b13.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/wordmark.429d6b13.svg",
+      "local_relative": "/assets/images/wordmark.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\wordmark.svg",
+      "size_bytes": 9043,
+      "status": "success"
+    },
+    "/@/img/ycombinator.389467c9.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/ycombinator.389467c9.svg",
+      "local_relative": "/assets/images/ycombinator.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\ycombinator.svg",
+      "size_bytes": 7181,
+      "status": "success"
+    },
+    "/@/img/trustpilot.2f7aad84.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/trustpilot.2f7aad84.svg",
+      "local_relative": "/assets/images/trustpilot.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\trustpilot.svg",
+      "size_bytes": 4428,
+      "status": "success"
+    },
+    "/@/img/rating.32fe1810.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/rating.32fe1810.svg",
+      "local_relative": "/assets/images/rating.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\rating.svg",
+      "size_bytes": 3380,
+      "status": "success"
+    },
+    "/@/img/group.fddfbbe1.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/group.fddfbbe1.svg",
+      "local_relative": "/assets/images/group.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\group.svg",
+      "size_bytes": 5926,
+      "status": "success"
+    },
+    "https://www.ycombinator.com/launches/H4D-hyperbeam-embed-third-party-apps-games-and-websites-anywhere/upvote_embed.svg": {
+      "url": "https://www.ycombinator.com/launches/H4D-hyperbeam-embed-third-party-apps-games-and-websites-anywhere/upvote_embed.svg",
+      "local_relative": "/assets/images/upvote_embed.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\upvote_embed.svg",
+      "size_bytes": 4343,
+      "status": "success"
+    },
+    "/@/img/perfect_sync_left_desktoponly.02972024.png": {
+      "url": "https://watch.hyperbeam.com/@/img/perfect_sync_left_desktoponly.02972024.png",
+      "local_relative": "/assets/images/perfect_sync_left_desktoponly.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\perfect_sync_left_desktoponly.png",
+      "size_bytes": 42888,
+      "status": "success"
+    },
+    "/@/img/perfect_sync_right.2273dd7a.png": {
+      "url": "https://watch.hyperbeam.com/@/img/perfect_sync_right.2273dd7a.png",
+      "local_relative": "/assets/images/perfect_sync_right.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\perfect_sync_right.png",
+      "size_bytes": 47142,
+      "status": "success"
+    },
+    "/@/img/screenshare_goodbye.9a577b43.png": {
+      "url": "https://watch.hyperbeam.com/@/img/screenshare_goodbye.9a577b43.png",
+      "local_relative": "/assets/images/screenshare_goodbye.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\screenshare_goodbye.png",
+      "size_bytes": 32653,
+      "status": "success"
+    },
+    "/@/img/everyone_participate.ec271fdb.png": {
+      "url": "https://watch.hyperbeam.com/@/img/everyone_participate.ec271fdb.png",
+      "local_relative": "/assets/images/everyone_participate.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\everyone_participate.png",
+      "size_bytes": 66227,
+      "status": "success"
+    },
+    "/@/img/bottom_cta_layer1.f754a7a0.png": {
+      "url": "https://watch.hyperbeam.com/@/img/bottom_cta_layer1.f754a7a0.png",
+      "local_relative": "/assets/images/bottom_cta_layer1.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\bottom_cta_layer1.png",
+      "size_bytes": 161683,
+      "status": "success"
+    },
+    "/@/img/bottom_cta_layer2.b8780fa9.png": {
+      "url": "https://watch.hyperbeam.com/@/img/bottom_cta_layer2.b8780fa9.png",
+      "local_relative": "/assets/images/bottom_cta_layer2.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\bottom_cta_layer2.png",
+      "size_bytes": 73403,
+      "status": "success"
+    },
+    "/@/img/bottom_cta_layer3.ff1de814.png": {
+      "url": "https://watch.hyperbeam.com/@/img/bottom_cta_layer3.ff1de814.png",
+      "local_relative": "/assets/images/bottom_cta_layer3.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\bottom_cta_layer3.png",
+      "size_bytes": 35867,
+      "status": "success"
+    },
+    "/@/img/bottom_cta_layer4.b9576547.png": {
+      "url": "https://watch.hyperbeam.com/@/img/bottom_cta_layer4.b9576547.png",
+      "local_relative": "/assets/images/bottom_cta_layer4.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\bottom_cta_layer4.png",
+      "size_bytes": 24392,
+      "status": "success"
+    },
+    "/@/img/icons/chevron-left.0cb7fab5.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/chevron-left.0cb7fab5.svg",
+      "local_relative": "/assets/icons/chevron-left.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\chevron-left.svg",
+      "size_bytes": 279,
+      "status": "success"
+    },
+    "/@/img/icons/chevron-right.9be4127b.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/chevron-right.9be4127b.svg",
+      "local_relative": "/assets/icons/chevron-right.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\chevron-right.svg",
+      "size_bytes": 216,
+      "status": "success"
+    },
+    "/@/img/icons/kye.08aafe46.png": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/kye.08aafe46.png",
+      "local_relative": "/assets/icons/kye.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\kye.png",
+      "size_bytes": 13738,
+      "status": "success"
+    },
+    "/@/img/icons/jay_greene.4ba05b79.png": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/jay_greene.4ba05b79.png",
+      "local_relative": "/assets/icons/jay_greene.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\jay_greene.png",
+      "size_bytes": 14466,
+      "status": "success"
+    },
+    "/@/img/icons/social-discord.fd67b3b8.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/social-discord.fd67b3b8.svg",
+      "local_relative": "/assets/icons/social-discord.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\social-discord.svg",
+      "size_bytes": 1960,
+      "status": "success"
+    },
+    "/@/img/icons/social-twitter.d5fb9f21.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/social-twitter.d5fb9f21.svg",
+      "local_relative": "/assets/icons/social-twitter.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\social-twitter.svg",
+      "size_bytes": 863,
+      "status": "success"
+    },
+    "/@/img/icons/social-reddit.7c9e0a3d.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/social-reddit.7c9e0a3d.svg",
+      "local_relative": "/assets/icons/social-reddit.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\social-reddit.svg",
+      "size_bytes": 1834,
+      "status": "success"
+    },
+    "/@/img/icons/social-facebook.e31add92.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/social-facebook.e31add92.svg",
+      "local_relative": "/assets/icons/social-facebook.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\social-facebook.svg",
+      "size_bytes": 507,
+      "status": "success"
+    },
+    "/@/img/icons/social-instagram.50d90666.svg": {
+      "url": "https://watch.hyperbeam.com/@/img/icons/social-instagram.50d90666.svg",
+      "local_relative": "/assets/icons/social-instagram.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\social-instagram.svg",
+      "size_bytes": 1483,
+      "status": "success"
+    },
+    "/favicon.svg": {
+      "url": "https://watch.hyperbeam.com/favicon.svg",
+      "local_relative": "/assets/icons/favicon.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\favicon.svg",
+      "size_bytes": 3301,
+      "status": "success"
+    },
+    "/favicon.png": {
+      "url": "https://watch.hyperbeam.com/favicon.png",
+      "local_relative": "/assets/icons/favicon.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\icons\\favicon.png",
+      "size_bytes": 1806,
+      "status": "success"
+    },
+    "/@/img/features/playlist.9068f8bd.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/playlist.9068f8bd.png",
+      "local_relative": "/assets/images/features/playlist.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\playlist.png",
+      "size_bytes": 21819,
+      "status": "success"
+    },
+    "/@/img/features/control-passing.b547f9ac.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/control-passing.b547f9ac.png",
+      "local_relative": "/assets/images/features/control-passing.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\control-passing.png",
+      "size_bytes": 21881,
+      "status": "success"
+    },
+    "/@/img/features/save-states.aeb74d38.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/save-states.aeb74d38.png",
+      "local_relative": "/assets/images/features/save-states.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\save-states.png",
+      "size_bytes": 16921,
+      "status": "success"
+    },
+    "/@/img/features/continue-session.079d5039.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/continue-session.079d5039.png",
+      "local_relative": "/assets/images/features/continue-session.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\continue-session.png",
+      "size_bytes": 8228,
+      "status": "success"
+    },
+    "/@/img/features/text-chat.28a12d95.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/text-chat.28a12d95.png",
+      "local_relative": "/assets/images/features/text-chat.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\text-chat.png",
+      "size_bytes": 19600,
+      "status": "success"
+    },
+    "/@/img/features/audio-video-chat.cfdab62d.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/audio-video-chat.cfdab62d.png",
+      "local_relative": "/assets/images/features/audio-video-chat.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\audio-video-chat.png",
+      "size_bytes": 31185,
+      "status": "success"
+    },
+    "/@/img/features/room-cards.8d856009.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/room-cards.8d856009.png",
+      "local_relative": "/assets/images/features/room-cards.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\room-cards.png",
+      "size_bytes": 23168,
+      "status": "success"
+    },
+    "/@/img/features/vanity-urls.22c1f70d.png": {
+      "url": "https://watch.hyperbeam.com/@/img/features/vanity-urls.22c1f70d.png",
+      "local_relative": "/assets/images/features/vanity-urls.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\images\\features\\vanity-urls.png",
+      "size_bytes": 28093,
+      "status": "success"
+    },
+    "/@/vid/hero_video.a74975d9.mp4": {
+      "url": "https://watch.hyperbeam.com/@/vid/hero_video.a74975d9.mp4",
+      "local_relative": "/assets/videos/hero_video.mp4",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\hero_video.mp4",
+      "size_bytes": 3208596,
+      "status": "success"
+    },
+    "/@/vid/hero_video.67c04b5e.webm": {
+      "url": "https://watch.hyperbeam.com/@/vid/hero_video.67c04b5e.webm",
+      "local_relative": "/assets/videos/hero_video.webm",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\hero_video.webm",
+      "size_bytes": 2261772,
+      "status": "success"
+    },
+    "/@/vid/sharedbrowsing.2c0fde7c.mp4": {
+      "url": "https://watch.hyperbeam.com/@/vid/sharedbrowsing.2c0fde7c.mp4",
+      "local_relative": "/assets/videos/sharedbrowsing.mp4",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\sharedbrowsing.mp4",
+      "size_bytes": 622758,
+      "status": "success"
+    },
+    "/@/vid/sharedbrowsing.0e73d37a.webm": {
+      "url": "https://watch.hyperbeam.com/@/vid/sharedbrowsing.0e73d37a.webm",
+      "local_relative": "/assets/videos/sharedbrowsing.webm",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\sharedbrowsing.webm",
+      "size_bytes": 523226,
+      "status": "success"
+    },
+    "/@/vid/screenshare.3fc48669.mp4": {
+      "url": "https://watch.hyperbeam.com/@/vid/screenshare.3fc48669.mp4",
+      "local_relative": "/assets/videos/screenshare.mp4",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\screenshare.mp4",
+      "size_bytes": 62512,
+      "status": "success"
+    },
+    "/@/vid/screenshare.8141c1ab.webm": {
+      "url": "https://watch.hyperbeam.com/@/vid/screenshare.8141c1ab.webm",
+      "local_relative": "/assets/videos/screenshare.webm",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\screenshare.webm",
+      "size_bytes": 60536,
+      "status": "success"
+    },
+    "/@/vid/hub.4913f5de.mp4": {
+      "url": "https://watch.hyperbeam.com/@/vid/hub.4913f5de.mp4",
+      "local_relative": "/assets/videos/hub.mp4",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\hub.mp4",
+      "size_bytes": 47870,
+      "status": "success"
+    },
+    "/@/vid/hub.0c1eb88f.webm": {
+      "url": "https://watch.hyperbeam.com/@/vid/hub.0c1eb88f.webm",
+      "local_relative": "/assets/videos/hub.webm",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\videos\\hub.webm",
+      "size_bytes": 54563,
+      "status": "success"
+    }
+  },
+  "design_assets": {
+    "bg.png": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\bg.png",
+      "local_relative": "/assets/design/bg.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\bg.png",
+      "size_bytes": 149377
+    },
+    "features-section-full.png": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\features-section-full.png",
+      "local_relative": "/assets/design/features-section-full.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\features-section-full.png",
+      "size_bytes": 793423
+    },
+    "logo.png": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\logo.png",
+      "local_relative": "/assets/design/logo.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\logo.png",
+      "size_bytes": 7764
+    },
+    "logo.svg": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\logo.svg",
+      "local_relative": "/assets/design/logo.svg",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\logo.svg",
+      "size_bytes": 3247
+    },
+    "model-1.png": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\model-1.png",
+      "local_relative": "/assets/design/model-1.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\model-1.png",
+      "size_bytes": 63023
+    },
+    "model-2.png": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\model-2.png",
+      "local_relative": "/assets/design/model-2.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\model-2.png",
+      "size_bytes": 56890
+    },
+    "obj.png": {
+      "source_path": "d:\\Programming\\Antigravity\\Hyperbeam\\Public\\design\\obj.png",
+      "local_relative": "/assets/design/obj.png",
+      "local_absolute": "d:\\Programming\\Antigravity\\Hyperbeam\\hyperbeam-app\\public\\assets\\design\\obj.png",
+      "size_bytes": 117706
+    }
+  }
+}

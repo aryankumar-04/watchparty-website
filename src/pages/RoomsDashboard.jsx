@@ -1,0 +1,314 @@
+import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import AppSidebar from '../components/common/AppSidebar'
+import MobileBottomNav from '../components/common/MobileBottomNav'
+import RoomCard from '../components/dashboard/RoomCard'
+import { currentUser, initialRooms, bannerOptions } from '../data/mockData'
+import { Plus, Check } from 'lucide-react'
+
+export default function RoomsDashboard() {
+  const navigate = useNavigate()
+  const [rooms, setRooms] = useState(initialRooms)
+  const [isRotating, setIsRotating] = useState(false)
+  const [copyFeedback, setCopyFeedback] = useState(false)
+
+  const handleAddRoom = () => {
+    const nextIndex = rooms.length + 1
+    const nextBanner = bannerOptions[(nextIndex - 1) % bannerOptions.length]
+    const newRoom = {
+      id: `room-${Date.now()}`,
+      name: `${currentUser?.name || 'Mute Shadow'}'s Room ${nextIndex}`,
+      bannerUrl: nextBanner,
+      avatarUrl: '/assets/icons/room-avatar.png',
+      owner: {
+        id: currentUser?.id || 'user-mute-shadow',
+        name: currentUser?.name || 'Mute Shadow',
+        avatarUrl: currentUser?.avatarUrl || '/assets/icons/avatar-mute-shadow.png',
+      },
+      status: 'offline',
+      onlineCount: 1,
+    }
+    setRooms([...rooms, newRoom])
+  }
+
+  const handleRefresh = () => {
+    setIsRotating(true)
+    setTimeout(() => setIsRotating(false), 600)
+  }
+
+  const handleShare = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.origin)
+      setCopyFeedback(true)
+      setTimeout(() => setCopyFeedback(false), 2000)
+    }
+  }
+
+  return (
+    <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
+      {/* Icon Sidebar: Desktop/Tablet 72px rail (> 768px) */}
+      <AppSidebar />
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-h-0 md:min-h-screen md:justify-between overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
+          {/* Desktop & Tablet Header Bar (> 768px, matching exact spec) */}
+          <header className="hidden md:flex items-center justify-between h-[72px] px-6 select-none bg-[#17181c] z-[150]">
+            {/* Title */}
+            <h1 className="font-lato font-bold text-[20px] text-white tracking-normal">
+              Rooms
+            </h1>
+
+            {/* Desktop Actions */}
+            <div className="navButtons_y6xAI flex items-center">
+              <div className="roomButtons_1MGMn flex items-center">
+                {/* Share Button */}
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="shareBtn_15v-O flex items-center h-[38px] px-2.5 text-[#a888ff] hover:text-[#bba2ff] text-[16px] font-semibold rounded-[4px] border border-white/20 hover:border-[#a888ff]/40 focus:border-[#a888ff]/60 focus:outline-none transition-colors cursor-pointer bg-transparent mr-1"
+                  title="Share"
+                >
+                  {copyFeedback ? (
+                    <Check className="w-6 h-6 mr-1.5 text-emerald-400" />
+                  ) : (
+                    <svg className="w-6 h-6 mr-1.5 fill-current" viewBox="0 0 24 24">
+                      <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7 0-.24-.04-.47-.09-.7l7.05-4.11a2.987 2.987 0 004.161-.069A3 3 0 1015 5c0 .24.04.47.09.7L8.04 9.81a2.987 2.987 0 00-4.161.069A3 3 0 006 15c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91a2.915 2.915 0 100-5.83z" />
+                    </svg>
+                  )}
+                  <span>{copyFeedback ? 'Copied Link' : 'Share'}</span>
+                </button>
+
+                {/* Add Room Button */}
+                <button
+                  type="button"
+                  onClick={handleAddRoom}
+                  className="addRoomBtn_2DoBD primaryBtn_1oeBc mx-1.5 pl-3 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <svg className="w-6 h-6 mr-0.5 fill-black" viewBox="0 0 24 24">
+                    <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+                  </svg>
+                  <span>Add Room</span>
+                </button>
+
+                {/* Upgrade to Premium Button */}
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings/subscription')}
+                  className="upgradeBtn_3r1Bg mx-1.5 pl-2 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <svg className="w-6 h-6 mr-0.5 fill-black" viewBox="0 0 24 24">
+                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.45 4.73L5.82 21 12 17.27z" />
+                  </svg>
+                  <span>Upgrade to Premium</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Mobile Header Bar (<= 768px, matching Image 5) */}
+          <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] select-none flex-shrink-0">
+            {/* Title */}
+            <h1 className="font-sans font-semibold text-[20px] text-white">
+              Rooms
+            </h1>
+
+            {/* Mobile Actions */}
+            <div className="flex items-center gap-4">
+              {/* Add Room Button */}
+              <button
+                type="button"
+                onClick={handleAddRoom}
+                className="flex items-center gap-1 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>Add Room</span>
+              </button>
+
+              {/* Share Icon Button */}
+              <button
+                type="button"
+                onClick={handleShare}
+                className="p-1 text-[#a888ff] transition-colors cursor-pointer"
+                title="Share"
+                aria-label="Share"
+              >
+                {copyFeedback ? (
+                  <Check className="w-5 h-5 text-emerald-400" />
+                ) : (
+                  <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                    <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </header>
+
+        {/* Content Container: Exactly ONE content container between header and bottom tab bar */}
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar md:overflow-visible md:flex md:flex-col md:justify-between md:pb-[80px]">
+          <div>
+            {/* Subheader: "YOUR OFFLINE ROOMS" + Reload Button */}
+            <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block select-none relative">
+              <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2">
+                YOUR OFFLINE ROOMS
+              </h3>
+
+              {/* Refresh circular reload arrow */}
+              <button
+                type="button"
+                onClick={handleRefresh}
+                className="w-8 h-8 flex items-center justify-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white transition-colors cursor-pointer md:absolute md:top-0 md:right-6"
+                title="Refresh rooms"
+                aria-label="Refresh rooms"
+              >
+                <svg
+                  className={`w-7 h-7 fill-current ${
+                    isRotating
+                      ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out'
+                      : 'transition-transform duration-[600ms]'
+                  }`}
+                  viewBox="0 0 24 24"
+                >
+                  <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Room Cards Grid (1 col mobile, 2 cols tablet, repeat(auto-fill, minmax(340px, 1fr)) desktop) */}
+            <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden">
+              {rooms.map((room) => (
+                <RoomCard
+                  key={room.id}
+                  room={room}
+                  onClick={() => navigate(`/room/${room.id}`)}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Mobile Divider Line between Room Card and Footer (matching Image 3 & Image 5) */}
+          <div className="md:hidden w-[calc(100%-32px)] mx-auto mt-6 mb-5 border-t border-white/[0.08]" />
+
+          {/* Dashboard Footer: Fixed at bottom on Tablet and Desktop (> 768px) */}
+          <footer className="w-full md:w-auto md:fixed md:left-[72px] md:right-0 md:bottom-0 md:z-[300] md:h-[64px] md:bg-[#17181c] md:px-6 md:py-0 select-none px-4 pt-0 pb-6">
+            {/* Desktop & Tablet Footer (> 768px, matching Image 4 & spec, NO divider border!) */}
+            <div className="hidden md:flex items-center justify-between w-full h-full text-[14px] font-semibold text-[hsla(0,0%,100%,0.66)]">
+              {/* Help Center link */}
+              <div className="flex items-center gap-1.5">
+                <span>Need help? Visit our</span>
+                <a
+                  href="https://help.hyperbeam.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#5eb2ff] hover:underline font-semibold"
+                >
+                  Help Center.
+                </a>
+              </div>
+
+              {/* Social Links on Desktop (4 icons: Discord, Twitter, Reddit, Tumblr) */}
+              <div className="flex items-center gap-3">
+                <span className="font-semibold text-[hsla(0,0%,100%,0.66)]">Follow us on</span>
+                <div className="flex items-center gap-3 text-[hsla(0,0%,100%,0.66)]">
+                  {/* Discord */}
+                  <a
+                    href="https://discord.gg/hyperbeam"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors"
+                    title="Discord"
+                  >
+                    <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                      <path d="M18.93 5.264A16.491 16.491 0 0014.86 4a.062.062 0 00-.066.031c-.175.313-.37.72-.506 1.041a15.226 15.226 0 00-4.573 0A10.538 10.538 0 009.2 4.032a.064.064 0 00-.065-.031 16.447 16.447 0 00-4.07 1.263.058.058 0 00-.028.023C2.444 9.16 1.734 12.939 2.083 16.67a.069.069 0 00.026.047 16.584 16.584 0 004.994 2.525.065.065 0 00.07-.023c.385-.526.728-1.08 1.022-1.662a.063.063 0 00-.035-.088 10.917 10.917 0 01-1.56-.744.064.064 0 01-.007-.106c.105-.079.21-.16.31-.243a.062.062 0 01.065-.009c3.273 1.494 6.817 1.494 10.051 0a.062.062 0 01.066.008c.1.083.204.165.31.244a.064.064 0 01-.005.106c-.499.291-1.017.537-1.561.743a.064.064 0 00-.034.089c.3.582.643 1.135 1.02 1.66a.063.063 0 00.07.025 16.53 16.53 0 005.003-2.525.064.064 0 00.026-.046c.417-4.314-.699-8.061-2.957-11.384a.05.05 0 00-.026-.023zM8.684 14.398c-.985 0-1.797-.905-1.797-2.016 0-1.11.796-2.015 1.797-2.015 1.01 0 1.813.912 1.798 2.015 0 1.111-.796 2.016-1.798 2.016zm6.646 0c-.986 0-1.797-.905-1.797-2.016 0-1.11.796-2.015 1.797-2.015 1.009 0 1.813.912 1.797 2.015 0 1.111-.788 2.016-1.797 2.016z" />
+                    </svg>
+                  </a>
+                  {/* Twitter */}
+                  <a
+                    href="https://twitter.com/hyperbeamapp"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors"
+                    title="Twitter"
+                  >
+                    <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                      <path d="M22.46 6c-.77.35-1.6.58-2.46.69.88-.53 1.56-1.37 1.88-2.38-.83.5-1.75.85-2.72 1.05C18.37 4.5 17.26 4 16 4c-2.35 0-4.27 1.92-4.27 4.29 0 .34.04.67.11.98C8.28 9.09 5.11 7.38 3 4.79c-.37.63-.58 1.37-.58 2.15 0 1.49.75 2.81 1.91 3.56-.71 0-1.37-.2-1.95-.5v.03c0 2.08 1.48 3.82 3.44 4.21a4.22 4.22 0 01-1.93.07 4.28 4.28 0 004 2.98 8.521 8.521 0 01-5.33 1.84c-.34 0-.68-.02-1.02-.06C3.44 20.29 5.7 21 8.12 21 16 21 20.33 14.46 20.33 8.79c0-.19 0-.37-.01-.56.84-.6 1.56-1.36 2.14-2.23z" />
+                    </svg>
+                  </a>
+                  {/* Reddit */}
+                  <a
+                    href="https://reddit.com/r/hyperbeam"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors"
+                    title="Reddit"
+                  >
+                    <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                      <path d="M19.823 9.877c1.171 0 2.177.976 2.177 2.192 0 .901-.54 1.667-1.291 2.012.045.24.06.45.06.66 0 3.38-3.934 6.112-8.784 6.112-4.82 0-8.739-2.778-8.739-6.111 0-.24.015-.42.045-.66A2.202 2.202 0 012 12.068c0-1.186.976-2.162 2.192-2.162.586 0 1.126.225 1.517.6 1.531-1.096 3.633-1.786 5.96-1.861l1.112-5.226a.35.35 0 01.15-.255c.075-.06.18-.105.285-.06l3.649.78c.24-.525.78-.885 1.396-.885a1.57 1.57 0 011.562 1.562 1.57 1.57 0 01-1.562 1.561c-.84 0-1.531-.66-1.561-1.486L13.44 3.93l-1.006 4.7c2.298.09 4.355.78 5.856 1.861.39-.375.931-.615 1.532-.615zm-4.084 7.898c.12-.165.12-.45 0-.586a.456.456 0 00-.6 0c-.662.69-2.118.886-3.154.886-1.006 0-2.432-.195-3.123-.886a.417.417 0 00-.57 0c-.15.135-.15.42 0 .586 1.065 1.05 3.107 1.14 3.693 1.14.616 0 2.658-.09 3.754-1.14zm-5.63-4.144a1.57 1.57 0 00-1.562-1.562 1.57 1.57 0 00-1.562 1.562c0 .855.706 1.576 1.562 1.561a1.57 1.57 0 001.561-1.561zm5.314-1.562c-.855 0-1.561.75-1.561 1.577 0 .825.706 1.561 1.561 1.561a1.58 1.58 0 001.562-1.561c0-.826-.706-1.577-1.562-1.577z" />
+                    </svg>
+                  </a>
+                  {/* Tumblr */}
+                  <a
+                    href="https://hyperbeamapp.tumblr.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors"
+                    title="Tumblr"
+                  >
+                    <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                      <path d="M14.136 22c-4.244 0-5.86-3.13-5.86-5.343v-6.534H6.264V7.54c3.025-1.094 3.76-3.83 3.925-5.39.012-.107.096-.15.144-.15h2.931v5.095h4.001v3.028h-4.016v6.225c.013.834.312 1.975 1.839 1.975h.075c.525-.016 1.238-.17 1.613-.349l.963 2.854c-.363.53-2 1.145-3.463 1.17h-.148l.009.002z" />
+                    </svg>
+                  </a>
+                </div>
+              </div>
+            </div>
+
+          {/* Mobile Footer (<= 768px, matching Image 5, fully visible, large text & centered) */}
+          <div className="flex md:hidden flex-col items-center justify-center gap-3 text-center">
+            {/* Follow us on + 4 social icons */}
+            <div className="flex items-center gap-3 text-white/50 text-sm">
+              <span>Follow us on</span>
+              <div className="flex items-center gap-3.5 text-white/70">
+                <a href="https://discord.gg/hyperbeam" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Discord">
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+                  </svg>
+                </a>
+                <a href="https://twitter.com/hyperbeamapp" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Twitter">
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.936 9.936 0 0024 4.59z" />
+                  </svg>
+                </a>
+                <a href="https://www.reddit.com/r/Hyperbeam/" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Reddit">
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.744c.688 0 1.25.561 1.25 1.249a1.25 1.25 0 0 1-2.498.056l-2.597-.547-.8 3.747c1.824.07 3.48.632 4.674 1.488.308-.309.73-.491 1.207-.491.968 0 1.754.786 1.754 1.754 0 .716-.435 1.333-1.01 1.614a3.111 3.111 0 0 1 .042.52c0 2.694-3.13 4.87-7.004 4.87-3.874 0-7.004-2.176-7.004-4.87 0-.183.015-.366.043-.534A1.748 1.748 0 0 1 4.028 12c0-.968.786-1.754 1.754-1.754.463 0 .898.196 1.207.49 1.207-.883 2.878-1.43 4.744-1.487l.885-4.182a.342.342 0 0 1 .14-.197.35.35 0 0 1 .238-.042l2.906.617a1.214 1.214 0 0 1 1.108-.702zM9.25 12C8.561 12 8 12.562 8 13.25c0 .687.561 1.248 1.25 1.248.687 0 1.248-.561 1.248-1.249 0-.688-.561-1.249-1.249-1.249zm5.5 0c-.687 0-1.248.561-1.248 1.25 0 .687.561 1.248 1.249 1.248.688 0 1.249-.561 1.249-1.249 0-.687-.562-1.249-1.25-1.249zm-5.466 3.99a.327.327 0 0 0-.231.094.33.33 0 0 0 0 .463c.842.842 2.484.913 2.961.913.477 0 2.105-.056 2.961-.913a.361.361 0 0 0 .029-.463.33.33 0 0 0-.464 0c-.547.533-1.684.73-2.512.73-.828 0-1.979-.196-2.512-.73a.326.326 0 0 0-.232-.095z" />
+                  </svg>
+                </a>
+                <a href="https://hyperbeamapp.tumblr.com/" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Tumblr">
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                    <path d="M14.136 22c-4.244 0-5.86-3.13-5.86-5.343v-6.534H6.264V7.54c3.025-1.094 3.76-3.83 3.925-5.39.012-.107.096-.15.144-.15h2.931v5.095h4.001v3.028h-4.016v6.225c.013.834.312 1.975 1.839 1.975h.075c.525-.016 1.238-.17 1.613-.349l.963 2.854c-.363.53-2 1.145-3.463 1.17h-.148l.009.002z" />
+                  </svg>
+                </a>
+              </div>
+            </div>
+
+            {/* Need help? Visit our Help Center. */}
+            <div className="text-sm text-white/70">
+              <span>Need help? Visit our </span>
+              <a
+                href="https://hyperbeam.support"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#38bdf8] hover:underline font-medium"
+              >
+                Help Center.
+              </a>
+            </div>
+          </div>
+        </footer>
+        </div>
+      </div>
+
+      {/* Mobile Bottom Navigation Bar (Fixed at bottom on <= 768px) */}
+      <MobileBottomNav activeTab="rooms" />
+    </div>
+  )
+}

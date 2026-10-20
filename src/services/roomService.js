@@ -1,0 +1,758 @@
+import {
+  collection,
+  collectionGroup,
+  doc,
+  getDocFromServer,
+  getDocsFromServer,
+  query,
+  where,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db } from './firebase';
+import {
+  withNetwork,
+  withNetworkWrite,
+  runGuardedTransaction,
+  READ_WRITE_TIMEOUT_MS,
+  probeConnection,
+} from './networkUtils';
+import {
+  getCachedRoom,
+  setCachedRoom,
+  resolveRoomsWithBanners,
+  getUserCache,
+  getCachedJoinedRooms,
+  setCachedJoinedRooms,
+  addJoinedRoomToCache,
+  removeRoomFromCache,
+  removeJoinedRoomFromCache,
+} from './roomCache';
+import { deleteRoomAvatarBlob } from './avatarStorage';
+
+const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/**
+ * Generates a 10-character alphanumeric room code ([A-Za-z0-9]).
+ */
+export function generateRoomCode() {
+  let result = '';
+  const charsLength = CODE_CHARS.length;
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const bytes = new Uint8Array(10);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < 10; i++) {
+      result += CODE_CHARS.charAt(bytes[i] % charsLength);
+    }
+  } else {
+    for (let i = 0; i < 10; i++) {
+      result += CODE_CHARS.charAt(Math.floor(Math.random() * charsLength));
+    }
+  }
+  return result;
+}
+
+/**
+ * Parses a room URL or raw code and extracts the 10-character room code.
+ * Accepts full URLs (any host/domain/IP/port), links without protocol (localhost:port/room/..., ip:port/room/...),
+ * path segments right after /room/, or raw 10-character code.
+ * Trims whitespace and preserves case. Returns null if invalid.
+ */
+export function parseRoomCodeFromUrl(input) {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  const match = trimmed.match(/(?:^|\/)room\/([A-Za-z0-9]{10})(?:[/?#]|$)/i);
+  if (match) return match[1];
+  if (/^[A-Za-z0-9]{10}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+/**
+ * Validates that room name is non-empty and unique within that same user's rooms.
+ * Performed against server (getDocsFromServer) before initiating guarded write.
+ * Matches names case-insensitively.
+ * Returns existingCount so banner cycling requires zero extra reads.
+ */
+export async function checkRoomNameUnique(uid, roomTitle) {
+  if (!roomTitle || !roomTitle.trim()) {
+    throw new Error('Room name is required.');
+  }
+
+  const normalized = roomTitle.trim().toLowerCase();
+  const roomsRef = collection(db, 'users', uid, 'rooms');
+
+  const snapshot = await withNetwork(getDocsFromServer(roomsRef), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  });
+
+  const duplicate = snapshot.docs.some((docSnap) => {
+    const data = docSnap.data();
+    const existingTitle = (data.roomTitle || data.name || '').trim().toLowerCase();
+    return existingTitle === normalized;
+  });
+
+  if (duplicate) {
+    throw new Error('A room with this name already exists.');
+  }
+
+  return { existingCount: snapshot.docs.length };
+}
+
+/**
+ * Creates a room and its global roomCode lookup in ONE guarded transaction.
+ * Strictly adheres to single-attempt guarded transaction rule (no setDoc / updateDoc / writeBatch).
+ * Writes complete public mirror into roomCodes/{finalCode} for new rooms.
+ */
+export async function createRoom({
+  uid,
+  userDisplayName,
+  username,
+  roomTitle,
+  hasAvatar = false,
+  visibility = 'public',
+  ownerAvatar = null,
+}) {
+  if (!uid) throw new Error('User UID is required.');
+  if (!roomTitle || !roomTitle.trim()) throw new Error('Room name is required.');
+
+  const trimmedTitle = roomTitle.trim();
+  const creatorName = (userDisplayName || 'User').trim();
+  const creatorUsername = (username || creatorName).trim();
+  const normalizedVisibility = visibility === 'public' ? 'public' : 'private';
+
+  const userCache = getUserCache(uid);
+  const avatarMode = userCache?.account?.avatarMode || 'none';
+  const googlePhoto = userCache?.profile?.photoURL || null;
+  const resolvedOwnerAvatar = ownerAvatar || {
+    mode: (avatarMode === 'google' || avatarMode === 'custom') ? avatarMode : 'default',
+    ...(avatarMode === 'google' && googlePhoto ? { photoURL: googlePhoto } : {}),
+  };
+
+  // Pre-validate uniqueness against server and get count for banner cycle (0 extra reads)
+  const { existingCount } = await checkRoomNameUnique(uid, trimmedTitle);
+  const bannerIndex = (existingCount % 3) + 1; // 1, 2, or 3
+
+  return await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+
+    // Prepare room document reference with auto-generated ID
+    const roomRef = doc(collection(db, 'users', uid, 'rooms'));
+    const roomId = roomRef.id;
+
+    return await runGuardedTransaction(db, guard, async (tx) => {
+      guard.assertActive();
+
+      // Find an untaken roomCode inside the transaction
+      let finalCode = '';
+      let lookupRef = null;
+      let isCodeUnique = false;
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        guard.assertActive();
+        const candidateCode = generateRoomCode();
+        const candidateLookupRef = doc(db, 'roomCodes', candidateCode);
+
+        const snap = await tx.get(candidateLookupRef);
+        if (!snap.exists()) {
+          finalCode = candidateCode;
+          lookupRef = candidateLookupRef;
+          isCodeUnique = true;
+          break;
+        }
+      }
+
+      if (!isCodeUnique || !finalCode || !lookupRef) {
+        throw new Error('Failed to generate a unique room code. Please try again.');
+      }
+
+      // Assert active once more before all writes
+      guard.assertActive();
+
+      const createdAtTimestamp = serverTimestamp();
+
+      // 1. Write the room document under users/{uid}/rooms/{roomId}
+      tx.set(roomRef, {
+        name: creatorName,
+        username: creatorUsername,
+        createdAt: createdAtTimestamp,
+        roomTitle: trimmedTitle,
+        roomAvatar: Boolean(hasAvatar),
+        roomCode: finalCode,
+        bannerIndex,
+        controllers: creatorUsername ? [creatorUsername] : [],
+        maxMembers: 10,
+        memberCount: 1,
+        visibility: normalizedVisibility,
+      });
+
+      // 2. Write the global lookup document under roomCodes/{finalCode} (complete public mirror for new rooms)
+      tx.set(lookupRef, {
+        uid,
+        roomId,
+        roomCode: finalCode,
+        roomTitle: trimmedTitle,
+        bannerIndex,
+        roomAvatar: Boolean(hasAvatar),
+        controllers: creatorUsername ? [creatorUsername] : [],
+        maxMembers: 10,
+        visibility: normalizedVisibility,
+        ownerName: creatorName,
+        ownerUsername: creatorUsername,
+        ownerAvatar: resolvedOwnerAvatar,
+        createdAt: createdAtTimestamp,
+      });
+
+      guard.assertActive();
+
+      return {
+        id: roomId,
+        roomId,
+        roomCode: finalCode,
+        bannerIndex,
+        roomTitle: trimmedTitle,
+        name: creatorName,
+        username: creatorUsername,
+        ownerName: creatorName,
+        ownerUsername: creatorUsername,
+        ownerAvatar: resolvedOwnerAvatar,
+        roomAvatar: Boolean(hasAvatar),
+        visibility: normalizedVisibility,
+        createdAt: new Date().toISOString(),
+      };
+    });
+  });
+}
+
+/**
+ * Resolves a room by its 10-character room code.
+ * Checks cache first: 0 Firestore reads if cached!
+ * For new rooms: 1 Firestore read of roomCodes/{code} directly!
+ * For old rooms lacking mirror fields: falls back to 1 read of users/{uid}/rooms/{roomId}.
+ */
+export async function getRoomByCode(roomCode) {
+  if (!roomCode || typeof roomCode !== 'string') return null;
+
+  // 1. Check browser cache first
+  const cached = getCachedRoom(roomCode);
+  if (cached) {
+    return cached;
+  }
+
+  // 2. Read lookup document from server
+  const lookupRef = doc(db, 'roomCodes', roomCode);
+  const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  }).catch(() => null);
+
+  if (!lookupSnap || !lookupSnap.exists()) {
+    return null;
+  }
+
+  const lookupData = lookupSnap.data();
+  const { uid, roomId } = lookupData || {};
+  if (!uid || !roomId) return null;
+
+  // 3. Mirror check: if roomCodes has new fields, return directly with 0 extra reads!
+  if (lookupData.roomTitle !== undefined || lookupData.ownerName !== undefined) {
+    const roomData = {
+      id: roomId,
+      roomId,
+      roomCode,
+      uid,
+      name: lookupData.ownerName || lookupData.name || 'Owner',
+      username: lookupData.ownerUsername || lookupData.username || '',
+      ownerName: lookupData.ownerName || lookupData.name || 'Owner',
+      ownerUsername: lookupData.ownerUsername || lookupData.username || '',
+      ownerAvatar: lookupData.ownerAvatar || null,
+      roomTitle: lookupData.roomTitle,
+      bannerIndex: lookupData.bannerIndex ? Number(lookupData.bannerIndex) : 1,
+      roomAvatar: Boolean(lookupData.roomAvatar),
+      controllers: lookupData.controllers || [],
+      maxMembers: lookupData.maxMembers || 10,
+      visibility: lookupData.visibility || 'public',
+      createdAt: lookupData.createdAt,
+    };
+
+    setCachedRoom(roomCode, roomData);
+    return roomData;
+  }
+
+  // 4. Fallback for old rooms lacking mirror fields: read room document from server
+  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+  const roomSnap = await withNetwork(getDocFromServer(roomRef), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  }).catch(() => null);
+
+  if (!roomSnap || !roomSnap.exists()) {
+    return null;
+  }
+
+  const roomData = {
+    id: roomId,
+    uid,
+    ...roomSnap.data(),
+  };
+
+  // Cache permanently for zero future reads
+  setCachedRoom(roomCode, roomData);
+
+  return roomData;
+}
+
+/**
+ * Fetches all rooms owned by a user from users/{uid}/rooms directly from server.
+ * Banners are resolved cleanly for display.
+ */
+export async function getUserRooms(uid) {
+  if (!uid) return [];
+  const roomsRef = collection(db, 'users', uid, 'rooms');
+  const snapshot = await withNetwork(getDocsFromServer(roomsRef), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  });
+
+  const rawRooms = snapshot.docs.map((docSnap) => ({
+    id: docSnap.id,
+    ...docSnap.data(),
+  }));
+
+  return resolveRoomsWithBanners(rawRooms);
+}
+
+/**
+ * Joins a room by roomCode using the roomCodes mirror document.
+ * Reads roomCodes/<code> once (cache first) for validation, not-found and private checks.
+ * Inside guarded transaction: reads original room document only for memberCount check/increment and duplicate check.
+ */
+export async function joinRoom({ joinerUid, roomCode }) {
+  if (!joinerUid) throw new Error('User UID is required.');
+  if (!roomCode || typeof roomCode !== 'string' || !/^[A-Za-z0-9]{10}$/.test(roomCode)) {
+    throw new Error('Please enter a valid room link.');
+  }
+
+  // 1. Read roomCodes/<code> once (cache first)
+  let lookupData = getCachedRoom(roomCode);
+
+  if (!lookupData || (lookupData.roomTitle === undefined && lookupData.ownerName === undefined)) {
+    const lookupRef = doc(db, 'roomCodes', roomCode);
+    const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
+      timeoutMs: READ_WRITE_TIMEOUT_MS,
+    }).catch(() => null);
+
+    if (!lookupSnap || !lookupSnap.exists()) {
+      throw new Error('Room not found.');
+    }
+    lookupData = lookupSnap.data();
+    setCachedRoom(roomCode, lookupData);
+  }
+
+  const hasNewFields = lookupData.roomTitle !== undefined || lookupData.ownerName !== undefined;
+  const ownerUid = lookupData.uid;
+  const roomId = lookupData.roomId;
+
+  if (!ownerUid || !roomId) {
+    throw new Error('Invalid room information.');
+  }
+
+  // If the signed-in user is the owner, do not join and do not write anything. Just navigate.
+  if (ownerUid === joinerUid) {
+    return {
+      id: roomCode,
+      roomId,
+      roomCode,
+      ownerUid,
+      isOwner: true,
+      alreadyJoined: true,
+    };
+  }
+
+  // If the user has already joined this room (check cached joinedRooms first), navigate with 0 writes.
+  const cachedJoined = getCachedJoinedRooms(joinerUid) || [];
+  if (cachedJoined.some((r) => (r.roomCode || r.id) === roomCode)) {
+    return {
+      id: roomCode,
+      roomId,
+      roomCode,
+      ownerUid,
+      isOwner: false,
+      alreadyJoined: true,
+    };
+  }
+
+  // Pre-validate private room using mirror data: only PUBLIC rooms can be joined with a link
+  if (lookupData.visibility === 'private') {
+    throw new Error('This room is private and cannot be joined with a link.');
+  }
+
+  // 2. Execute guarded transaction on server (single attempt, probeConnection)
+  const joinedRef = doc(db, 'users', joinerUid, 'joinedRooms', roomCode);
+  const roomRef = doc(db, 'users', ownerUid, 'rooms', roomId);
+
+  const result = await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+
+    return await runGuardedTransaction(db, guard, async (tx) => {
+      guard.assertActive();
+
+      const [roomSnap, joinedSnap] = await Promise.all([
+        tx.get(roomRef),
+        tx.get(joinedRef),
+      ]);
+
+      if (!roomSnap.exists()) {
+        throw new Error('Room not found.');
+      }
+
+      const roomData = roomSnap.data();
+
+      // Duplicate check inside transaction: if already joined, abort without writing
+      if (joinedSnap.exists()) {
+        return {
+          id: roomCode,
+          roomId,
+          roomCode,
+          ownerUid,
+          isOwner: false,
+          alreadyJoined: true,
+        };
+      }
+
+      // Authoritative private check inside transaction
+      if (roomData.visibility === 'private') {
+        throw new Error('This room is private and cannot be joined with a link.');
+      }
+
+      // Member limit (strict, maxMembers is 10): missing memberCount counts as 1
+      const maxMembers = Number(roomData.maxMembers) || 10;
+      const currentCount = Number(roomData.memberCount) || 1;
+
+      if (currentCount >= maxMembers) {
+        throw new Error('This room is full. It has reached its maximum capacity.');
+      }
+
+      guard.assertActive();
+
+      // (a) Increase memberCount on the owner's room document by exactly 1
+      tx.update(roomRef, {
+        memberCount: currentCount + 1,
+      });
+
+      // (b) Create the joinedRooms document (document id = roomCode)
+      const joinedData = {
+        roomId,
+        roomCode,
+        ownerUid,
+        ownerName: hasNewFields ? (lookupData.ownerName || lookupData.name || '') : (roomData.name || ''),
+        ownerUsername: hasNewFields ? (lookupData.ownerUsername || lookupData.username || '') : (roomData.username || ''),
+        ownerAvatar: hasNewFields ? (lookupData.ownerAvatar || null) : null,
+        roomTitle: hasNewFields ? lookupData.roomTitle : (roomData.roomTitle || roomData.name || ''),
+        bannerIndex: hasNewFields ? (lookupData.bannerIndex || 1) : (roomData.bannerIndex || 1),
+        roomAvatar: hasNewFields ? Boolean(lookupData.roomAvatar) : Boolean(roomData.roomAvatar),
+        controllers: hasNewFields ? (lookupData.controllers || []) : (roomData.controllers || []),
+        maxMembers: 10,
+        visibility: hasNewFields ? (lookupData.visibility || 'public') : (roomData.visibility || 'public'),
+        createdAt: lookupData.createdAt || roomData.createdAt || serverTimestamp(),
+        joinedAt: serverTimestamp(),
+      };
+
+      tx.set(joinedRef, joinedData);
+
+      guard.assertActive();
+
+      return {
+        id: roomCode,
+        ...joinedData,
+        isJoined: true,
+      };
+    });
+  });
+
+  // After success, update cache (joinedRooms list and room cache)
+  addJoinedRoomToCache(joinerUid, result);
+  setCachedRoom(roomCode, result);
+
+  return result;
+}
+
+/**
+ * Fetches all joined rooms for a user from users/{uid}/joinedRooms directly from server.
+ */
+export async function getJoinedRooms(uid) {
+  if (!uid) return [];
+  const joinedRef = collection(db, 'users', uid, 'joinedRooms');
+  const snapshot = await withNetwork(getDocsFromServer(joinedRef), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  });
+
+  const raw = snapshot.docs.map((docSnap) => ({
+    id: docSnap.id,
+    ...docSnap.data(),
+    isJoined: true,
+  }));
+
+  const resolved = resolveRoomsWithBanners(raw);
+  setCachedJoinedRooms(uid, resolved);
+  return resolved;
+}
+
+/**
+ * Refreshes a user's joined rooms from each room's roomCodes mirror document (1 read per room).
+ * Only writes to joinedRooms doc if a value actually changed.
+ */
+export async function refreshJoinedRooms(uid, cachedJoinedRooms) {
+  if (!uid) return [];
+  const currentRooms = cachedJoinedRooms || getCachedJoinedRooms(uid) || [];
+  if (currentRooms.length === 0) return [];
+
+  const updatedRooms = [];
+
+  for (const joinedRoom of currentRooms) {
+    const roomCode = joinedRoom.roomCode || joinedRoom.id;
+    if (!roomCode) {
+      updatedRooms.push(joinedRoom);
+      continue;
+    }
+
+    try {
+      const lookupRef = doc(db, 'roomCodes', roomCode);
+      const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
+        timeoutMs: READ_WRITE_TIMEOUT_MS,
+      });
+
+      if (!lookupSnap.exists()) {
+        // Successful server read showing roomCodes/{code} no longer exists:
+        // treat room as deleted, cleanup joiner's document & caches
+        await cleanupDeletedJoinedRoom(uid, roomCode);
+        continue;
+      }
+
+      const lookupData = lookupSnap.data();
+      const freshData = {
+        ownerName: lookupData.ownerName || lookupData.name || joinedRoom.ownerName || '',
+        ownerUsername: lookupData.ownerUsername || lookupData.username || joinedRoom.ownerUsername || '',
+        ownerAvatar: lookupData.ownerAvatar || joinedRoom.ownerAvatar || null,
+        roomTitle: lookupData.roomTitle || joinedRoom.roomTitle || '',
+        bannerIndex: lookupData.bannerIndex ? Number(lookupData.bannerIndex) : (joinedRoom.bannerIndex || 1),
+        roomAvatar: Boolean(lookupData.roomAvatar),
+        controllers: lookupData.controllers || joinedRoom.controllers || [],
+        visibility: lookupData.visibility || joinedRoom.visibility || 'public',
+      };
+
+      const changes = {};
+      for (const [key, val] of Object.entries(freshData)) {
+        if (JSON.stringify(joinedRoom[key]) !== JSON.stringify(val)) {
+          changes[key] = val;
+        }
+      }
+
+      if (Object.keys(changes).length > 0) {
+        const joinedDocRef = doc(db, 'users', uid, 'joinedRooms', roomCode);
+        await withNetworkWrite(async (guard) => {
+          guard.assertActive();
+          await runGuardedTransaction(db, guard, async (tx) => {
+            guard.assertActive();
+            tx.update(joinedDocRef, changes);
+          });
+        });
+        const merged = { ...joinedRoom, ...changes, isJoined: true };
+        updatedRooms.push(merged);
+        setCachedRoom(roomCode, merged);
+      } else {
+        updatedRooms.push(joinedRoom);
+      }
+    } catch (err) {
+      console.warn(`Failed to refresh joined room ${roomCode}:`, err);
+      updatedRooms.push(joinedRoom);
+    }
+  }
+
+  setCachedJoinedRooms(uid, updatedRooms);
+  return updatedRooms;
+}
+
+/**
+ * Updates controllers of a room in users/{uid}/rooms/{roomId} and mirror roomCodes/{roomCode}.
+ */
+export async function updateRoomControllers(uid, roomId, roomCode, newControllers) {
+  if (!uid || !roomId) return;
+  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+  const lookupRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
+
+  await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+    await runGuardedTransaction(db, guard, async (tx) => {
+      guard.assertActive();
+      let lookupSnap = null;
+      if (lookupRef) {
+        lookupSnap = await tx.get(lookupRef);
+      }
+      guard.assertActive();
+
+      tx.update(roomRef, { controllers: newControllers || [] });
+
+      if (lookupSnap && lookupSnap.exists()) {
+        const data = lookupSnap.data();
+        if (data && (data.controllers !== undefined || data.roomTitle !== undefined)) {
+          tx.update(lookupRef, { controllers: newControllers || [] });
+        }
+      }
+    });
+  });
+
+  if (roomCode) {
+    const cached = getCachedRoom(roomCode);
+    if (cached) {
+      setCachedRoom(roomCode, { ...cached, controllers: newControllers || [] });
+    }
+  }
+}
+
+/**
+ * Updates visibility of a room in users/{uid}/rooms/{roomId} and mirror roomCodes/{roomCode}.
+ */
+export async function updateRoomVisibility(uid, roomId, roomCode, newVisibility) {
+  if (!uid || !roomId) return;
+  const normalized = newVisibility === 'public' ? 'public' : 'private';
+  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+  const lookupRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
+
+  await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+    await runGuardedTransaction(db, guard, async (tx) => {
+      guard.assertActive();
+      let lookupSnap = null;
+      if (lookupRef) {
+        lookupSnap = await tx.get(lookupRef);
+      }
+      guard.assertActive();
+
+      tx.update(roomRef, { visibility: normalized });
+
+      if (lookupSnap && lookupSnap.exists()) {
+        const data = lookupSnap.data();
+        if (data && (data.visibility !== undefined || data.roomTitle !== undefined)) {
+          tx.update(lookupRef, { visibility: normalized });
+        }
+      }
+    });
+  });
+
+  if (roomCode) {
+    const cached = getCachedRoom(roomCode);
+    if (cached) {
+      setCachedRoom(roomCode, { ...cached, visibility: normalized });
+    }
+  }
+}
+
+/**
+ * Permanently deletes a room (owner only):
+ * Step A: Queries collection group 'joinedRooms' for all joiners' documents (roomCode == roomCode, ownerUid == uid).
+ * Step B: Single guarded transaction atomically deleting all joiners' joinedRooms docs, roomCodes/{code}, and users/{uid}/rooms/{roomId}.
+ * Local cleanup: Deletes room avatar from IndexedDB and clears all caches.
+ */
+export async function deleteRoom({ uid, roomId, roomCode }) {
+  if (!uid || !roomId) {
+    throw new Error('Room ownership required to delete.');
+  }
+
+  // 1. Connectivity probe
+  await probeConnection();
+
+  // Step A: query joinedRooms collection group
+  let joinerDocRefs = [];
+  if (roomCode) {
+    const q = query(
+      collectionGroup(db, 'joinedRooms'),
+      where('roomCode', '==', roomCode),
+      where('ownerUid', '==', uid)
+    );
+    const joinersSnap = await withNetwork(getDocsFromServer(q), {
+      timeoutMs: READ_WRITE_TIMEOUT_MS,
+    });
+    joinerDocRefs = joinersSnap.docs.map((d) => d.ref);
+  }
+
+  // Step B: One guarded transaction (single attempt)
+  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+  const codeRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
+
+  await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+    await runGuardedTransaction(db, guard, async (tx) => {
+      guard.assertActive();
+      const roomSnap = await tx.get(roomRef);
+      let codeSnap = null;
+      if (codeRef) {
+        codeSnap = await tx.get(codeRef);
+      }
+      guard.assertActive();
+
+      // Delete all joiners' joinedRooms documents found in Step A
+      for (const ref of joinerDocRefs) {
+        tx.delete(ref);
+      }
+      // Delete roomCodes/{code} document
+      if (codeRef && codeSnap && codeSnap.exists()) {
+        tx.delete(codeRef);
+      }
+      // Delete owner's room document users/{uid}/rooms/{roomId}
+      if (roomSnap.exists()) {
+        tx.delete(roomRef);
+      }
+    });
+  });
+
+  // Local storage and cache cleanup
+  if (roomCode) {
+    await deleteRoomAvatarBlob(roomCode).catch(() => {});
+  }
+  removeRoomFromCache(uid, roomId, roomCode);
+  if (roomCode) {
+    removeJoinedRoomFromCache(uid, roomCode);
+  }
+}
+
+/**
+ * Cleans up a joiner's own joinedRooms document in a guarded transaction when the room was deleted.
+ */
+export async function cleanupDeletedJoinedRoom(uid, roomCode) {
+  if (!uid || !roomCode) return;
+  try {
+    const joinedDocRef = doc(db, 'users', uid, 'joinedRooms', roomCode);
+    await withNetworkWrite(async (guard) => {
+      guard.assertActive();
+      await runGuardedTransaction(db, guard, async (tx) => {
+        guard.assertActive();
+        const snap = await tx.get(joinedDocRef);
+        guard.assertActive();
+        if (snap.exists()) {
+          tx.delete(joinedDocRef);
+        }
+      });
+    });
+  } catch (err) {
+    console.warn(`Failed to cleanup deleted joined room ${roomCode}:`, err);
+  }
+
+  removeJoinedRoomFromCache(uid, roomCode);
+  await deleteRoomAvatarBlob(roomCode).catch(() => {});
+}
+
+/**
+ * Checks whether roomCodes/{roomCode} is gone on the server with a successful server read.
+ * Returns true if the document does NOT exist.
+ * Returns false on network errors, timeouts, or if document exists.
+ */
+export async function checkRoomDeletedOnServer(roomCode) {
+  if (!roomCode) return false;
+  try {
+    const codeRef = doc(db, 'roomCodes', roomCode);
+    const snap = await withNetwork(getDocFromServer(codeRef), {
+      timeoutMs: READ_WRITE_TIMEOUT_MS,
+    });
+    return !snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+

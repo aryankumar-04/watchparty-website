@@ -1,6 +1,87 @@
-import React from 'react'
+import React, { useState, useEffect, useRef } from 'react'
+import { useSettings } from '../../context/SettingsContext'
+import { getRoomAvatarBlob } from '../../services/avatarStorage'
+import { getBannerUrl } from '../../services/roomCache'
 
-export default function RoomCard({ room, onClick }) {
+export default function RoomCard({ room, onClick, onDelete = () => {} }) {
+  const { displayName, avatarSrc, user } = useSettings()
+  const [avatarUrl, setAvatarUrl] = useState(room.avatarUrl || null)
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const menuRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    let objectUrl = null
+
+    if (room.avatarUrl) {
+      setAvatarUrl(room.avatarUrl)
+      return
+    }
+
+    if (room.roomCode && room.roomAvatar) {
+      getRoomAvatarBlob(room.roomCode).then((blob) => {
+        if (!active) return
+        if (blob) {
+          objectUrl = URL.createObjectURL(blob)
+          setAvatarUrl(objectUrl)
+        }
+      }).catch(() => {})
+    }
+
+    return () => {
+      active = false
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
+  }, [room.roomCode, room.roomAvatar, room.avatarUrl])
+
+  // Handle outside click and Escape key to close the dropdown menu
+  useEffect(() => {
+    if (!isMenuOpen) return
+
+    const handleOutsideClick = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setIsMenuOpen(false)
+      }
+    }
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsMenuOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', handleOutsideClick)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isMenuOpen])
+
+  const roomTitle = room.roomTitle || room.name || 'Untitled Room'
+  const isJoined = Boolean(
+    room.isJoined || (room.ownerUid && user?.uid && room.ownerUid !== user.uid)
+  )
+  const isOwner = !isJoined && Boolean(
+    user?.uid && (room.uid === user.uid || !room.ownerUid || room.ownerUid === user.uid)
+  )
+
+  let displayAvatar = avatarSrc || '/assets/design/dprofile.svg'
+  let displayOwnerName = displayName || 'User'
+
+  if (isJoined) {
+    displayOwnerName = room.ownerName || room.name || 'Owner'
+    if (room.ownerAvatar?.mode === 'google' && room.ownerAvatar?.photoURL) {
+      displayAvatar = room.ownerAvatar.photoURL
+    } else {
+      displayAvatar = '/assets/design/dprofile.svg'
+    }
+  }
+
+  const bannerSrc = room.bannerUrl || getBannerUrl(room.bannerIndex)
+
   return (
     <div
       onClick={onClick}
@@ -9,18 +90,18 @@ export default function RoomCard({ room, onClick }) {
       {/* Top: Banner Image (16:9, clean, no badge, no gradient fade) */}
       <div className="relative w-full aspect-[16/9] overflow-hidden rounded-t-[12px] border border-[hsla(0,0%,100%,0.04)] border-b-0 bg-black/40">
         <img
-          src={room.bannerUrl}
-          alt={room.name}
+          src={bannerSrc}
+          alt={roomTitle}
           className="thumbnail_1i3zK w-full h-full object-cover group-hover:brightness-110 transition-[filter] duration-150"
         />
       </div>
 
       {/* Bottom: Room Info Surface #1e1f25 */}
-      <div className="topSection_JA_PG relative p-4 bg-[#1e1f25] group-hover:bg-[#25272f] border border-[hsla(0,0%,100%,0.04)] border-t-0 rounded-b-[8px] transition-colors duration-150 flex items-center overflow-hidden">
-        {/* Room avatar (52px) */}
+      <div className="topSection_JA_PG relative p-4 bg-[#1e1f25] group-hover:bg-[#25272f] border border-[hsla(0,0%,100%,0.04)] border-t-0 rounded-b-[8px] transition-colors duration-150 flex items-center">
+        {/* Room avatar (52px circular avatar from browser storage, default if none) */}
         <div className="w-[52px] h-[52px] rounded-full overflow-hidden mr-4 shrink-0 pointer-events-none bg-[#2a2b33]">
           <img
-            src={room.avatarUrl || '/assets/icons/room-avatar.png'}
+            src={avatarUrl || '/assets/icons/room-avatar.png'}
             alt="Room Avatar"
             className="w-full h-full object-cover"
           />
@@ -29,19 +110,63 @@ export default function RoomCard({ room, onClick }) {
         {/* Room Name and Owner */}
         <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
           <h3 className="roomName_1rmdz text-white font-semibold text-[16px] mb-2 truncate">
-            {room.name}
+            {roomTitle}
           </h3>
 
           <div className="roomOwner_13dAE flex items-center max-w-[calc(100%-16px)] text-[14px] text-[hsla(0,0%,100%,0.66)]">
             <img
-              src={room.owner?.avatarUrl || '/assets/icons/avatar-mute-shadow.png'}
-              alt={room.owner?.name || 'Mute Shadow'}
+              src={displayAvatar}
+              alt={displayOwnerName}
+              referrerPolicy="no-referrer"
               className="w-[24px] h-[24px] rounded-full object-cover shrink-0"
             />
             <span className="text_3Lkyg ml-1.5 text-[14px] font-normal text-[hsla(0,0%,100%,0.66)] truncate">
-              {room.owner?.name || 'Mute Shadow'}
+              {displayOwnerName}
             </span>
           </div>
+        </div>
+
+        {/* Three-dot icon (matches left sidebar icon size, stroke weight, color & hover) */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (!isOwner) return
+              setIsMenuOpen((prev) => !prev)
+            }}
+            className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] hover:bg-white/[0.08] active:bg-white/[0.16] transition-colors cursor-pointer border-none bg-transparent p-0"
+            title={isOwner ? 'Room options' : ''}
+            aria-label="Room options"
+          >
+            <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+              <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" />
+            </svg>
+          </button>
+
+          {/* Owner Menu Container (Image 3 style) */}
+          {isMenuOpen && isOwner && (
+            <div
+              ref={menuRef}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-0 bottom-full mb-2 min-w-[150px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn"
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setIsMenuOpen(false)
+                  onDelete(room)
+                }}
+                className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-[#e66868] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
+              >
+                <span>Delete room</span>
+                <svg className="w-4 h-4 fill-current text-[#e66868] shrink-0 ml-3" viewBox="0 0 24 24">
+                  <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

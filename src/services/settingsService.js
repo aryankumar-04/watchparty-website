@@ -26,6 +26,34 @@ import {
   READ_WRITE_TIMEOUT_MS,
   AUTH_TIMEOUT_MS,
 } from './networkUtils';
+import {
+  getUserCache,
+  setUserCache,
+  updateUserCache,
+  clearAllUserCache,
+  getCachedUserRooms,
+  setCachedUserRooms,
+  getCachedRoom,
+  setCachedRoom,
+} from './roomCache';
+import { getUserRooms } from './roomService';
+
+/**
+ * Helper to get the owner's room codes from cache or server for mirror sync.
+ * Avoids any Firestore read if rooms are already cached in localStorage.
+ */
+async function getOwnerRoomCodesForSync(uid) {
+  let cached = getCachedUserRooms(uid);
+  if (!cached) {
+    try {
+      cached = await getUserRooms(uid);
+      if (cached) setCachedUserRooms(uid, cached);
+    } catch {
+      cached = [];
+    }
+  }
+  return (cached || []).filter((r) => Boolean(r.roomCode)).map((r) => r.roomCode);
+}
 
 // Constant list of user subcollections for cascading operations
 export const USER_SUBCOLLECTIONS = ['loginDetails', 'settings'];
@@ -74,6 +102,17 @@ export async function generateUniqueUsername(uid, baseName) {
 export async function ensureSettingsDocs(user) {
   if (!user || !user.uid || getVerifyingAuth()) return;
   const uid = user.uid;
+
+  const cached = getUserCache(uid);
+  if (
+    cached?.docsEnsured &&
+    cached?.account &&
+    cached?.notifications &&
+    cached?.subscription &&
+    cached?.profile
+  ) {
+    return;
+  }
 
   const profileRef = doc(db, 'users', uid, 'loginDetails', 'profile');
   const profileSnap = await withNetwork(
@@ -181,6 +220,50 @@ export async function ensureSettingsDocs(user) {
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
+
+  const finalAccount = accountSnap.exists()
+    ? accountSnap.data()
+    : {
+        username: generatedUsername?.username,
+        usernameLower: generatedUsername?.usernameLower,
+        avatarMode: user.photoURL ? 'google' : 'none',
+        profileColor: 'Purple',
+        theme: 'Default',
+        forceAutoplayMedia: false,
+        autoplayAnimatedAvatars: true,
+      };
+
+  const finalNotif = notifSnap.exists()
+    ? notifSnap.data()
+    : {
+        pushSessionStart: false,
+        emailSessionStart: true,
+      };
+
+  const finalSub = subSnap.exists()
+    ? subSnap.data()
+    : {
+        plan: 'free',
+      };
+
+  const hasPass = (user.providerData || []).some((p) => p.providerId === 'password');
+  const liveProviders = (user.providerData || []).map((p) => p.providerId);
+  const pData = profileSnap.data() || {};
+  const finalProfile = {
+    ...pData,
+    displayName: pData.displayName || user.displayName || (user.email ? user.email.split('@')[0] : 'User'),
+    photoURL: pData.photoURL || user.photoURL || null,
+    hasPassword: hasPass,
+    providers: liveProviders.length > 0 ? liveProviders : (hasPass ? ['password'] : ['google.com']),
+  };
+
+  updateUserCache(uid, {
+    profile: finalProfile,
+    account: finalAccount,
+    notifications: finalNotif,
+    subscription: finalSub,
+    docsEnsured: true,
+  });
 }
 
 /**
@@ -201,6 +284,14 @@ export async function setUsername(uid, newUsername) {
 
   const newLower = trimmed.toLowerCase();
 
+  const cached = getUserCache(uid);
+  if (cached?.account?.username === trimmed) {
+    return trimmed;
+  }
+
+  const roomCodes = await getOwnerRoomCodesForSync(uid);
+  const roomCodeRefs = roomCodes.map((c) => doc(db, 'roomCodes', c));
+
   await withNetworkWrite(
     async (guard) => {
       await runGuardedTransaction(db, guard, async (tx) => {
@@ -209,9 +300,10 @@ export async function setUsername(uid, newUsername) {
         const newUsernameRef = doc(db, 'usernames', newLower);
         const accountRef = doc(db, 'users', uid, 'settings', 'account');
 
-        const [newUsernameSnap, accountSnap] = await Promise.all([
+        const [newUsernameSnap, accountSnap, ...roomSnaps] = await Promise.all([
           tx.get(newUsernameRef),
           tx.get(accountRef),
+          ...roomCodeRefs.map((r) => tx.get(r)),
         ]);
 
         if (newUsernameSnap.exists()) {
@@ -246,10 +338,47 @@ export async function setUsername(uid, newUsername) {
           },
           { merge: true }
         );
+
+        // Update ownerUsername on owner's roomCodes documents with new mirror fields
+        roomSnaps.forEach((roomSnap) => {
+          if (!roomSnap.exists()) return;
+          const data = roomSnap.data();
+          if (data && (data.roomTitle !== undefined || data.ownerUsername !== undefined)) {
+            tx.update(roomSnap.ref, { ownerUsername: trimmed });
+          }
+        });
       });
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
+
+  updateUserCache(uid, {
+    account: {
+      ...(cached?.account || {}),
+      username: trimmed,
+      usernameLower: newLower,
+    },
+  });
+
+  const cachedRooms = getCachedUserRooms(uid);
+  if (cachedRooms && cachedRooms.length > 0) {
+    const updated = cachedRooms.map((r) => ({
+      ...r,
+      ...(r.ownerUsername !== undefined ? { ownerUsername: trimmed } : {}),
+      username: trimmed,
+    }));
+    setCachedUserRooms(uid, updated);
+  }
+  roomCodes.forEach((code) => {
+    const cRoom = getCachedRoom(code);
+    if (cRoom) {
+      setCachedRoom(code, {
+        ...cRoom,
+        ...(cRoom.ownerUsername !== undefined ? { ownerUsername: trimmed } : {}),
+        username: trimmed,
+      });
+    }
+  });
 
   return trimmed;
 }
@@ -269,12 +398,23 @@ export async function setDisplayName(uid, name) {
 
   const profileRef = doc(db, 'users', uid, 'loginDetails', 'profile');
 
+  const cached = getUserCache(uid);
+  if (cached?.profile?.displayName === trimmed) {
+    return trimmed;
+  }
+
+  const roomCodes = await getOwnerRoomCodesForSync(uid);
+  const roomCodeRefs = roomCodes.map((c) => doc(db, 'roomCodes', c));
+
   // 1. Firestore transaction FIRST
   await withNetworkWrite(
     async (guard) => {
       await runGuardedTransaction(db, guard, async (tx) => {
         guard.assertActive();
-        const snap = await tx.get(profileRef);
+        const [snap, ...roomSnaps] = await Promise.all([
+          tx.get(profileRef),
+          ...roomCodeRefs.map((r) => tx.get(r)),
+        ]);
         guard.assertActive();
 
         tx.set(
@@ -285,6 +425,15 @@ export async function setDisplayName(uid, name) {
           },
           { merge: true }
         );
+
+        // Update ownerName on owner's roomCodes documents with new mirror fields
+        roomSnaps.forEach((roomSnap) => {
+          if (!roomSnap.exists()) return;
+          const data = roomSnap.data();
+          if (data && (data.roomTitle !== undefined || data.ownerName !== undefined)) {
+            tx.update(roomSnap.ref, { ownerName: trimmed });
+          }
+        });
       });
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
@@ -318,6 +467,33 @@ export async function setDisplayName(uid, name) {
     }
   }
 
+  updateUserCache(uid, {
+    profile: {
+      ...(cached?.profile || {}),
+      displayName: trimmed,
+    },
+  });
+
+  const cachedRooms = getCachedUserRooms(uid);
+  if (cachedRooms && cachedRooms.length > 0) {
+    const updated = cachedRooms.map((r) => ({
+      ...r,
+      ...(r.ownerName !== undefined ? { ownerName: trimmed } : {}),
+      name: trimmed,
+    }));
+    setCachedUserRooms(uid, updated);
+  }
+  roomCodes.forEach((code) => {
+    const cRoom = getCachedRoom(code);
+    if (cRoom) {
+      setCachedRoom(code, {
+        ...cRoom,
+        ...(cRoom.ownerName !== undefined ? { ownerName: trimmed } : {}),
+        name: trimmed,
+      });
+    }
+  });
+
   return trimmed;
 }
 
@@ -325,32 +501,119 @@ export async function setDisplayName(uid, name) {
  * Updates settings/account document transactionally with partial fields.
  */
 export async function updateAccountSettings(uid, partial) {
+  const cached = getUserCache(uid);
+  const currentAccount = cached?.account || {};
+
+  const changedFields = {};
+  for (const [key, value] of Object.entries(partial)) {
+    if (currentAccount[key] !== value) {
+      changedFields[key] = value;
+    }
+  }
+
+  if (Object.keys(changedFields).length === 0) {
+    return;
+  }
+
   const accountRef = doc(db, 'users', uid, 'settings', 'account');
+
+  // If avatarMode or photoURL changed, sync ownerAvatar descriptor to owner's roomCodes documents with new fields
+  const shouldSyncAvatar = changedFields.avatarMode !== undefined || partial.photoURL !== undefined;
+  let roomCodes = [];
+  let roomCodeRefs = [];
+  let newOwnerAvatar = null;
+
+  if (shouldSyncAvatar) {
+    const rawMode = changedFields.avatarMode !== undefined ? changedFields.avatarMode : currentAccount.avatarMode;
+    const mode = (rawMode === 'google' || rawMode === 'custom') ? rawMode : 'default';
+    const googlePhoto = partial.photoURL || cached?.profile?.photoURL || auth.currentUser?.photoURL || null;
+    newOwnerAvatar = {
+      mode,
+      ...(mode === 'google' && googlePhoto ? { photoURL: googlePhoto } : {}),
+    };
+    roomCodes = await getOwnerRoomCodesForSync(uid);
+    roomCodeRefs = roomCodes.map((c) => doc(db, 'roomCodes', c));
+  }
+
   await withNetworkWrite(
     async (guard) => {
       await runGuardedTransaction(db, guard, async (tx) => {
         guard.assertActive();
-        const snap = await tx.get(accountRef);
+        const [snap, ...roomSnaps] = await Promise.all([
+          tx.get(accountRef),
+          ...roomCodeRefs.map((r) => tx.get(r)),
+        ]);
         guard.assertActive();
 
         tx.set(
           accountRef,
           {
-            ...partial,
+            ...changedFields,
             updatedAt: serverTimestamp(),
           },
           { merge: true }
         );
+
+        if (shouldSyncAvatar && newOwnerAvatar) {
+          roomSnaps.forEach((roomSnap) => {
+            if (!roomSnap.exists()) return;
+            const data = roomSnap.data();
+            if (data && (data.roomTitle !== undefined || data.ownerAvatar !== undefined)) {
+              tx.update(roomSnap.ref, { ownerAvatar: newOwnerAvatar });
+            }
+          });
+        }
       });
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
+
+  updateUserCache(uid, {
+    account: {
+      ...currentAccount,
+      ...changedFields,
+    },
+  });
+
+  if (shouldSyncAvatar && newOwnerAvatar) {
+    const cachedRooms = getCachedUserRooms(uid);
+    if (cachedRooms && cachedRooms.length > 0) {
+      const updated = cachedRooms.map((r) => ({
+        ...r,
+        ...(r.ownerAvatar !== undefined ? { ownerAvatar: newOwnerAvatar } : {}),
+      }));
+      setCachedUserRooms(uid, updated);
+    }
+    roomCodes.forEach((code) => {
+      const cRoom = getCachedRoom(code);
+      if (cRoom) {
+        setCachedRoom(code, {
+          ...cRoom,
+          ...(cRoom.ownerAvatar !== undefined ? { ownerAvatar: newOwnerAvatar } : {}),
+        });
+      }
+    });
+  }
 }
 
 /**
  * Updates settings/notifications document transactionally with partial fields.
  */
 export async function updateNotificationSettings(uid, partial) {
+  const cached = getUserCache(uid);
+  const currentNotif = cached?.notifications || {};
+
+  const changedFields = {};
+  for (const [key, value] of Object.entries(partial)) {
+    if (currentNotif[key] !== value) {
+      changedFields[key] = value;
+    }
+  }
+
+  if (Object.keys(changedFields).length === 0) {
+    return;
+  }
+
   const notifRef = doc(db, 'users', uid, 'settings', 'notifications');
   await withNetworkWrite(
     async (guard) => {
@@ -362,7 +625,7 @@ export async function updateNotificationSettings(uid, partial) {
         tx.set(
           notifRef,
           {
-            ...partial,
+            ...changedFields,
             updatedAt: serverTimestamp(),
           },
           { merge: true }
@@ -371,6 +634,13 @@ export async function updateNotificationSettings(uid, partial) {
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
+
+  updateUserCache(uid, {
+    notifications: {
+      ...currentNotif,
+      ...changedFields,
+    },
+  });
 }
 
 /**
@@ -540,6 +810,14 @@ export async function createPasswordForGoogleUser(password) {
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
+
+  updateUserCache(uid, {
+    profile: {
+      ...(getUserCache(uid)?.profile || {}),
+      hasPassword: true,
+      providers: liveProviders.length > 0 ? liveProviders : ['google.com', 'password'],
+    },
+  });
 }
 
 /**
@@ -624,6 +902,9 @@ export async function deleteUserAccountCompletely(currentPassword) {
 
   // 3. Delete browser-stored avatar blob
   await deleteAvatarBlob(uid).catch(() => {});
+
+  // Purge all user & room cache for deleted account
+  clearAllUserCache(uid);
 
   // 4. Delete Firebase Auth user LAST only if all prior steps succeeded and guard is active
   await withNetworkWrite(

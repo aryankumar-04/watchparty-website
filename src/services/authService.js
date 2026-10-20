@@ -22,6 +22,11 @@ import {
   AUTH_TIMEOUT_MS,
   READ_WRITE_TIMEOUT_MS,
 } from './networkUtils';
+import {
+  getUserCache,
+  setUserCache,
+  updateUserCache,
+} from './roomCache';
 
 // Shared auth verification in progress state and listeners
 let isVerifyingAuthFlag = false;
@@ -80,24 +85,57 @@ export async function createUserProfile(uid, profileData) {
     },
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
+
+  const today = new Date().toISOString().slice(0, 10);
+  setUserCache(uid, {
+    profile: {
+      dateOfBirth: profileData.dateOfBirth || null,
+      email: profileData.email || null,
+      displayName: profileData.displayName || null,
+      photoURL: profileData.photoURL || null,
+      provider: profileData.provider || 'password',
+      providers: [profileData.provider || 'password'],
+      hasPassword: profileData.provider === 'password',
+      createdAt: new Date().toISOString(),
+      lastLoginAt: new Date().toISOString(),
+    },
+    lastLoginDate: today,
+    docsEnsured: false,
+  });
 }
 
 /**
  * Checks whether the user's profile document exists in Firestore using server-sourced read.
  */
 export async function getUserProfileExists(uid) {
+  const cached = getUserCache(uid);
+  if (cached && cached.profile) {
+    return true;
+  }
+
   const profileDocRef = doc(db, 'users', uid, 'loginDetails', 'profile');
   const snap = await withNetwork(
     getDocFromServer(profileDocRef),
     { timeoutMs: READ_WRITE_TIMEOUT_MS }
   );
-  return snap.exists();
+  if (snap.exists()) {
+    updateUserCache(uid, { profile: snap.data() });
+    return true;
+  }
+  return false;
 }
 
 /**
  * Updates the lastLoginAt timestamp on the user's profile inside a guarded single-attempt transaction.
+ * Skips the write if already updated on the same calendar day.
  */
 export async function touchLastLogin(uid) {
+  const today = new Date().toISOString().slice(0, 10);
+  const cached = getUserCache(uid);
+  if (cached && cached.lastLoginDate === today) {
+    return;
+  }
+
   try {
     const profileDocRef = doc(db, 'users', uid, 'loginDetails', 'profile');
     await withNetworkWrite(
@@ -115,6 +153,7 @@ export async function touchLastLogin(uid) {
       },
       { timeoutMs: READ_WRITE_TIMEOUT_MS }
     );
+    updateUserCache(uid, { lastLoginDate: today });
   } catch (err) {
     // Only update existing profiles. Never fallback to setDoc to avoid orphan writes for unverified accounts.
     console.warn('touchLastLogin skipped:', err?.message || err);

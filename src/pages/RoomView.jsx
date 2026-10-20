@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import AppSidebar from '../components/common/AppSidebar'
 import VirtualBrowser from '../components/room/VirtualBrowser'
 import RoomControls from '../components/room/RoomControls'
 import RoomRightPanel from '../components/room/RoomRightPanel'
-import { initialRooms } from '../data/mockData'
+import { doc, getDocFromServer } from 'firebase/firestore'
+import { db } from '../services/firebase'
+import { withNetwork, READ_WRITE_TIMEOUT_MS } from '../services/networkUtils'
+import { getRoomByCode, cleanupDeletedJoinedRoom } from '../services/roomService'
+import { getCachedRoom, getCachedUserRooms } from '../services/roomCache'
+import { getRoomAvatarBlob } from '../services/avatarStorage'
+import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
+import { useAuth } from '../context/AuthContext'
+import { useSettings } from '../context/SettingsContext'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgBackArrow = ({ className = 'w-6 h-6' }) => (
@@ -43,14 +51,147 @@ const SvgCallTab = ({ className = 'w-6 h-6' }) => (
   </svg>
 )
 
+class RoomErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false, error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error }
+  }
+
+  componentDidCatch(error, errorInfo) {
+    console.error('RoomErrorBoundary caught an error:', error, errorInfo)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="room-container flex flex-col items-center justify-center h-full h-[100dvh] w-full bg-[#17181c] text-white p-6 select-none font-sans">
+          <div className="max-w-md text-center flex flex-col items-center">
+            <svg className="w-12 h-12 text-[#e66868] mb-4 fill-current" viewBox="0 0 24 24">
+              <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
+            </svg>
+            <h2 className="text-[20px] font-bold text-white mb-2">Something went wrong</h2>
+            <p className="text-[#e66868] text-sm mb-6">
+              {this.state.error?.message || 'Failed to display room content.'}
+            </p>
+            <Link
+              to="/room"
+              className="px-4 py-2 bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-sm transition-colors cursor-pointer"
+            >
+              Back to Rooms
+            </Link>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default function RoomView() {
   const navigate = useNavigate()
-  const room = initialRooms[0] || {
-    id: 'mute-shadows-room',
-    name: "Mute Shadow's Room",
-    avatarUrl: '/assets/icons/room-avatar.png',
-    onlineCount: 1,
+  const { id } = useParams()
+  const { user } = useAuth()
+  const { displayName, avatarSrc } = useSettings()
+  const [resolvedRoom, setResolvedRoom] = useState(() => {
+    if (typeof window === 'undefined' || !id) return null
+    const cached = getCachedRoom(id)
+    if (cached) return cached
+    if (user?.uid) {
+      const owned = getCachedUserRooms(user.uid) || []
+      const found = owned.find((r) => r.roomCode === id || r.id === id || r.roomId === id)
+      if (found) return { ...found, uid: user.uid }
+    }
+    return null
+  })
+  const [roomAvatarUrl, setRoomAvatarUrl] = useState(null)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
+
+  useEffect(() => {
+    if (!id) return
+    let active = true
+    let blobUrl = null
+
+    // Load custom room avatar immediately from IndexedDB if present
+    getRoomAvatarBlob(id).then((blob) => {
+      if (active && blob) {
+        blobUrl = URL.createObjectURL(blob)
+        setRoomAvatarUrl(blobUrl)
+      }
+    }).catch(() => {})
+
+    // Resolve room document (checked against browser cache first, 0 reads if cached)
+    getRoomByCode(id).then(async (data) => {
+      if (!active) return
+      if (data) {
+        setResolvedRoom(data)
+        const code = data.roomCode || id
+        const blob = await getRoomAvatarBlob(code).catch(() => null)
+        if (active && blob) {
+          if (blobUrl) URL.revokeObjectURL(blobUrl)
+          blobUrl = URL.createObjectURL(blob)
+          setRoomAvatarUrl(blobUrl)
+        }
+      }
+    }).catch((err) => {
+      console.warn('Failed to resolve room:', err)
+    })
+
+    // Verify on server if room still exists (clean up joiner if roomCodes/{id} no longer exists)
+    // NEVER treat a failed, offline or timed-out read as "deleted".
+    const verifyRoomNotDeleted = async () => {
+      try {
+        const lookupRef = doc(db, 'roomCodes', id)
+        const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
+          timeoutMs: READ_WRITE_TIMEOUT_MS,
+        })
+        if (!lookupSnap.exists()) {
+          if (user?.uid) {
+            await cleanupDeletedJoinedRoom(user.uid, id)
+          }
+          if (active) {
+            navigate('/room', { replace: true })
+          }
+        }
+      } catch {
+        // Offline / timeout / error: NEVER treat as deleted
+      }
+    }
+    verifyRoomNotDeleted()
+
+    return () => {
+      active = false
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }, [id, user?.uid, navigate])
+
+  const room = {
+    id: id || '',
+    name: resolvedRoom?.roomTitle || resolvedRoom?.name || 'Room',
+    avatarUrl: roomAvatarUrl || resolvedRoom?.avatarUrl || '/assets/icons/room-avatar.png',
+    onlineCount: resolvedRoom?.onlineCount || 1,
   }
+
+  const isOwner = Boolean(
+    user?.uid && (resolvedRoom?.uid || resolvedRoom?.ownerUid)
+      ? user.uid === (resolvedRoom.uid || resolvedRoom.ownerUid)
+      : (user?.uid && id && (getCachedUserRooms(user.uid) || []).some(
+          (r) => r.roomCode === id || r.id === id || r.roomId === id
+        ))
+  )
+  const ownerAvatar = isOwner
+    ? (avatarSrc || '/assets/design/dprofile.svg')
+    : (resolvedRoom?.ownerAvatar?.mode === 'google' && resolvedRoom?.ownerAvatar?.photoURL
+        ? resolvedRoom.ownerAvatar.photoURL
+        : (typeof resolvedRoom?.ownerAvatar === 'string'
+            ? resolvedRoom.ownerAvatar
+            : (resolvedRoom?.ownerAvatar?.photoURL || '/assets/design/dprofile.svg')))
+  const ownerName = isOwner
+    ? (displayName || 'You')
+    : (resolvedRoom?.ownerName || resolvedRoom?.name || 'Owner')
 
   const [windowSize, setWindowSize] = useState({
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -82,7 +223,8 @@ export default function RoomView() {
   }
 
   return (
-    <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans select-none overscroll-none">
+    <RoomErrorBoundary>
+      <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans select-none overscroll-none">
       {/* 1. Mobile Portrait Layout (<= 768px portrait) matching original mobile view */}
       {isMobile && !isLandscapeMobile ? (
         <div className="flex-1 flex flex-col h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c]">
@@ -177,6 +319,7 @@ export default function RoomView() {
           {/* Middle section: Flex column container that takes all remaining space */}
           <div className="flex-1 flex flex-col min-h-0 bg-[#25272f] overflow-hidden relative">
             <RoomRightPanel
+              room={room}
               isMobile={true}
               isMobilePortrait={true}
               hideHeader={true}
@@ -189,7 +332,11 @@ export default function RoomView() {
         /* 2. Mobile Landscape Layout */
         <div className="flex-1 flex h-full w-full overflow-hidden">
           {/* Left Narrow Rail */}
-          <AppSidebar activeRoom={true} />
+          <AppSidebar
+            activeRoom={true}
+            activeRoomCode={id}
+            activeRoomAvatar={room.avatarUrl}
+          />
 
           {/* Center Expanded 16:9 Browser + Compact Controls */}
           <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
@@ -199,16 +346,21 @@ export default function RoomView() {
             <RoomControls
               isLandscapeMobile={true}
               onDisconnect={handleDisconnect}
+              ownerAvatar={ownerAvatar}
+              ownerName={ownerName}
             />
           </div>
 
           {/* Right Side Panel */}
           <div className="w-[300px] flex-shrink-0 h-full border-l border-white/[0.08] bg-[#25272f]">
             <RoomRightPanel
+              room={room}
               isMobile={true}
               hideHeader={false}
               activeMobileTab={mobileTab}
               onMobileTabChange={setMobileTab}
+              isOwner={isOwner}
+              onDeleteRoom={() => setIsDeleteDialogOpen(true)}
             />
           </div>
         </div>
@@ -216,7 +368,11 @@ export default function RoomView() {
         /* 3. Desktop (>992px) & Tablet (769px-992px) Layout: Side-by-Side 3 columns */
         <>
           {/* Left 72px App Icon Rail */}
-          <AppSidebar activeRoom={true} />
+          <AppSidebar
+            activeRoom={true}
+            activeRoomCode={id}
+            activeRoomAvatar={room.avatarUrl}
+          />
 
           {/* Center Stage & Bottom Hub */}
           <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
@@ -234,15 +390,40 @@ export default function RoomView() {
             </div>
 
             {/* Bottom Control Hub (2 stacked rows: 44px Controls + 80px Participants Dock) */}
-            <RoomControls onDisconnect={handleDisconnect} />
+            <RoomControls
+              onDisconnect={handleDisconnect}
+              ownerAvatar={ownerAvatar}
+              ownerName={ownerName}
+            />
           </main>
 
           {/* Right Side Panel: Permanently Docked (300px, #25272f) on BOTH Desktop and Tablet! */}
           <div className="w-[300px] flex-shrink-0 h-full z-10 shadow-lg">
-            <RoomRightPanel />
+            <RoomRightPanel
+              room={room}
+              isOwner={isOwner}
+              onDeleteRoom={() => setIsDeleteDialogOpen(true)}
+            />
           </div>
         </>
       )}
+
+      {/* Delete Room Dialog */}
+      <DeleteRoomDialog
+        isOpen={isDeleteDialogOpen}
+        onClose={() => setIsDeleteDialogOpen(false)}
+        room={{
+          id: resolvedRoom?.id || resolvedRoom?.roomId || id,
+          roomId: resolvedRoom?.roomId || resolvedRoom?.id || id,
+          roomCode: resolvedRoom?.roomCode || id,
+          roomTitle: resolvedRoom?.roomTitle || resolvedRoom?.name || room.name,
+        }}
+        onDeleted={() => {
+          setIsDeleteDialogOpen(false)
+          navigate('/room', { replace: true })
+        }}
+      />
     </div>
+    </RoomErrorBoundary>
   )
 }

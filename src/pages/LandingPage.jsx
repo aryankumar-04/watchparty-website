@@ -42,7 +42,11 @@ export default function LandingPage() {
   }, [])
 
   return (
-    <div className="min-h-screen text-white flex flex-col w-full">
+    <div className="relative isolate min-h-screen text-white flex flex-col w-full">
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 bg-[url('/assets/design/bg.png')] bg-cover bg-center bg-no-repeat"
+      />
       <main className="main">
         <Navbar />
         <HeroSection />

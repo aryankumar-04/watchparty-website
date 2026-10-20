@@ -7,6 +7,7 @@ import {
   setVerifyingAuth,
   subscribeVerifyingAuth,
 } from '../services/authService';
+import { clearAllUserCache, syncActiveUserCache } from '../services/roomCache';
 
 const AuthContext = createContext({
   user: null,
@@ -23,6 +24,11 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (currentUser?.uid) {
+        syncActiveUserCache(currentUser.uid);
+      } else {
+        clearAllUserCache();
+      }
       setUser(currentUser);
       setLoading(false);
     });
@@ -36,6 +42,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = async () => {
+    clearAllUserCache(user?.uid);
     await authLogout();
     setUser(null);
   };

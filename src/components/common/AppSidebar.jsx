@@ -1,15 +1,19 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useSettings } from '../../context/SettingsContext'
+import InboxPopover from './InboxPopover'
 
 export default function AppSidebar({
   activeRoom = false,
+  activeRoomCode = null,
+  activeRoomAvatar = null,
   mobileOpen = false,
   onMobileClose = () => {},
 }) {
   const location = useLocation()
   const { displayName, avatarSrc } = useSettings()
+  const [isInboxOpen, setIsInboxOpen] = useState(false)
 
   return (
     <>
@@ -52,12 +56,12 @@ export default function AppSidebar({
             <div className="relative w-full flex items-center justify-center my-2">
               <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-[#a888ff] rounded-r-md" />
               <Link
-                to="/room/mute-shadows-room"
+                to={activeRoomCode ? `/room/${activeRoomCode}` : '/rooms'}
                 className="w-10 h-10 rounded-full overflow-hidden border border-[#a888ff]/40 shadow-sm hover:scale-105 transition-transform"
                 title="Active Room"
               >
                 <img
-                  src="/assets/icons/room-avatar.png"
+                  src={activeRoomAvatar || '/assets/icons/room-avatar.png'}
                   alt="Active Room"
                   className="w-full h-full object-cover"
                 />
@@ -99,10 +103,20 @@ export default function AppSidebar({
           {/* Inbox (68x44px button, 36x36px icon wrapper, 24x24px icon with notification dot) */}
           <button
             type="button"
-            className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all relative"
+            data-inbox-trigger="true"
+            onClick={(e) => {
+              e.stopPropagation()
+              setIsInboxOpen((prev) => !prev)
+            }}
+            className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all relative border-none bg-transparent"
             title="Inbox"
+            aria-label="Inbox"
           >
-            <div className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] transition-colors relative">
+            <div className={`w-[36px] h-[36px] rounded-full flex items-center justify-center transition-colors relative ${
+              isInboxOpen
+                ? 'text-[#a888ff]'
+                : 'text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff]'
+            }`}>
               <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
                 <path d="M19 15h-4a3 3 0 01-6 0H5V5h14v10zm0-12H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2z" />
               </svg>
@@ -110,6 +124,12 @@ export default function AppSidebar({
               <span className="absolute top-[3px] right-[4px] w-2 h-2 rounded-full bg-[#e66868]" />
             </div>
           </button>
+
+          {/* Inbox Popover */}
+          <InboxPopover
+            isOpen={isInboxOpen}
+            onClose={() => setIsInboxOpen(false)}
+          />
 
           {/* User Profile Avatar (w-[68px] h-[56px] button, 48px avatar, 2px border) */}
           <Link
@@ -204,13 +224,13 @@ export default function AppSidebar({
 
                 {activeRoom && (
                   <Link
-                    to="/room/mute-shadows-room"
+                    to={activeRoomCode ? `/room/${activeRoomCode}` : '/rooms'}
                     onClick={onMobileClose}
                     className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white bg-[#a888ff]/15 border border-[#a888ff]/30 transition-colors"
                   >
                     <div className="w-6 h-6 rounded-full overflow-hidden flex-shrink-0">
                       <img
-                        src="/assets/icons/room-avatar.png"
+                        src={activeRoomAvatar || '/assets/icons/room-avatar.png'}
                         alt="Active Room"
                         className="w-full h-full object-cover"
                       />

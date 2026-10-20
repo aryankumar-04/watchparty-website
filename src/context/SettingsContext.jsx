@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { auth, db } from '../services/firebase';
 import { useAuth } from './AuthContext';
 import {
@@ -15,85 +15,212 @@ import {
   deleteUserAccountCompletely as apiDeleteAccount,
 } from '../services/settingsService';
 import { getAvatarBlob, saveAvatarBlob, deleteAvatarBlob } from '../services/avatarStorage';
-import { isNetworkError, getNetworkMessage, syncFromServer } from '../services/networkUtils';
+import {
+  isNetworkError,
+  getNetworkMessage,
+  syncFromServer,
+  withNetwork,
+  READ_WRITE_TIMEOUT_MS,
+} from '../services/networkUtils';
+import { getUserCache, updateUserCache } from '../services/roomCache';
 
 const SettingsContext = createContext(null);
 
 const DEFAULT_AVATAR = '/assets/design/dprofile.svg';
 
+const DEFAULT_ACCOUNT_SETTINGS = {
+  username: '',
+  usernameLower: '',
+  avatarMode: 'none',
+  profileColor: 'Purple',
+  theme: 'Default',
+  forceAutoplayMedia: false,
+  autoplayAnimatedAvatars: true,
+};
+
+const DEFAULT_NOTIF_SETTINGS = {
+  pushSessionStart: false,
+  emailSessionStart: true,
+};
+
+const DEFAULT_SUB_SETTINGS = {
+  plan: 'free',
+};
+
 export function SettingsProvider({ children }) {
   const { user, reloadUser, isVerifyingAuth } = useAuth();
 
-  const [profile, setProfile] = useState(null);
-  const [accountSettings, setAccountSettings] = useState({
-    username: '',
-    usernameLower: '',
-    avatarMode: 'none',
-    profileColor: 'Purple',
-    theme: 'Default',
-    forceAutoplayMedia: false,
-    autoplayAnimatedAvatars: true,
+  // Cache-first initialization
+  const [profile, setProfile] = useState(() => {
+    if (user?.uid) {
+      return getUserCache(user.uid)?.profile || null;
+    }
+    return null;
   });
-  const [notificationSettings, setNotificationSettings] = useState({
-    pushSessionStart: false,
-    emailSessionStart: true,
+  const [accountSettings, setAccountSettings] = useState(() => {
+    if (user?.uid) {
+      const cached = getUserCache(user.uid)?.account;
+      if (cached) return { ...DEFAULT_ACCOUNT_SETTINGS, ...cached };
+    }
+    return DEFAULT_ACCOUNT_SETTINGS;
   });
-  const [subscriptionSettings, setSubscriptionSettings] = useState({
-    plan: 'free',
+  const [notificationSettings, setNotificationSettings] = useState(() => {
+    if (user?.uid) {
+      const cached = getUserCache(user.uid)?.notifications;
+      if (cached) return { ...DEFAULT_NOTIF_SETTINGS, ...cached };
+    }
+    return DEFAULT_NOTIF_SETTINGS;
+  });
+  const [subscriptionSettings, setSubscriptionSettings] = useState(() => {
+    if (user?.uid) {
+      const cached = getUserCache(user.uid)?.subscription;
+      if (cached) return { ...DEFAULT_SUB_SETTINGS, ...cached };
+    }
+    return DEFAULT_SUB_SETTINGS;
   });
 
   // Track last confirmed server values to eliminate guesses on failure
   const lastServerProfileRef = useRef(null);
-  const lastServerAccountSettingsRef = useRef({
-    username: '',
-    usernameLower: '',
-    avatarMode: 'none',
-    profileColor: 'Purple',
-    theme: 'Default',
-    forceAutoplayMedia: false,
-    autoplayAnimatedAvatars: true,
-  });
-  const lastServerNotifSettingsRef = useRef({
-    pushSessionStart: false,
-    emailSessionStart: true,
-  });
-  const lastServerSubSettingsRef = useRef({
-    plan: 'free',
-  });
+  const lastServerAccountSettingsRef = useRef(DEFAULT_ACCOUNT_SETTINGS);
+  const lastServerNotifSettingsRef = useRef(DEFAULT_NOTIF_SETTINGS);
+  const lastServerSubSettingsRef = useRef(DEFAULT_SUB_SETTINGS);
 
   // Set of doc references that had ambiguous failures to sync on reconnect
   const ambiguousDocsRef = useRef(new Set());
 
   const [avatarSrc, setAvatarSrc] = useState(DEFAULT_AVATAR);
   const [avatarBlobVersion, setAvatarBlobVersion] = useState(0);
-  const [loading, setLoading] = useState(true);
+
+  // Immediate false loading state if cache is present
+  const [loading, setLoading] = useState(() => {
+    if (user?.uid) {
+      const cached = getUserCache(user.uid);
+      return !(cached && cached.account);
+    }
+    return true;
+  });
   const [settingsLoadError, setSettingsLoadError] = useState('');
 
   const prevBlobUrlRef = useRef(null);
+  const syncedUidRef = useRef(null);
+  const syncFailedRef = useRef(false);
 
-  // 1. Ensure settings documents exist on user change and track network errors
-  const loadSettingsDocs = useCallback(async () => {
+  // Session sync: performs at most ONE server read per sign-in/reload session to sync documents into cache
+  const syncUserDocsSession = useCallback(async (forced = false) => {
     if (!user || !user.uid || isVerifyingAuth) {
       if (!user) setLoading(false);
       return;
     }
+    const uid = user.uid;
+
+    if (!forced && syncedUidRef.current === uid) {
+      return;
+    }
+
+    const cached = getUserCache(uid);
 
     try {
+      // 1. Ensure settings documents exist (skips immediately if cache shows docsEnsured)
       await ensureSettingsDocs(user);
+
+      // 2. Read user documents once from server to sync cache across devices
+      const profileRef = doc(db, 'users', uid, 'loginDetails', 'profile');
+      const accountRef = doc(db, 'users', uid, 'settings', 'account');
+      const notifRef = doc(db, 'users', uid, 'settings', 'notifications');
+      const subRef = doc(db, 'users', uid, 'settings', 'subscription');
+
+      const [pSnap, aSnap, nSnap, sSnap] = await Promise.all([
+        withNetwork(getDocFromServer(profileRef), { timeoutMs: READ_WRITE_TIMEOUT_MS }).catch(() => null),
+        withNetwork(getDocFromServer(accountRef), { timeoutMs: READ_WRITE_TIMEOUT_MS }).catch(() => null),
+        withNetwork(getDocFromServer(notifRef), { timeoutMs: READ_WRITE_TIMEOUT_MS }).catch(() => null),
+        withNetwork(getDocFromServer(subRef), { timeoutMs: READ_WRITE_TIMEOUT_MS }).catch(() => null),
+      ]);
+
+      const newProfile = pSnap?.exists() ? pSnap.data() : (cached?.profile || null);
+      const newAccount = aSnap?.exists() ? aSnap.data() : (cached?.account || null);
+      const newNotif = nSnap?.exists() ? nSnap.data() : (cached?.notifications || null);
+      const newSub = sSnap?.exists() ? sSnap.data() : (cached?.subscription || null);
+
+      if (newProfile) {
+        lastServerProfileRef.current = newProfile;
+        setProfile(newProfile);
+      }
+      if (newAccount) {
+        lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...newAccount };
+        setAccountSettings((prev) => ({ ...prev, ...newAccount }));
+      }
+      if (newNotif) {
+        lastServerNotifSettingsRef.current = { ...DEFAULT_NOTIF_SETTINGS, ...newNotif };
+        setNotificationSettings((prev) => ({ ...prev, ...newNotif }));
+      }
+      if (newSub) {
+        lastServerSubSettingsRef.current = { ...DEFAULT_SUB_SETTINGS, ...newSub };
+        setSubscriptionSettings((prev) => ({ ...prev, ...newSub }));
+      }
+
+      updateUserCache(uid, {
+        profile: newProfile,
+        account: newAccount,
+        notifications: newNotif,
+        subscription: newSub,
+        docsEnsured: true,
+      });
+
+      syncedUidRef.current = uid;
+      syncFailedRef.current = false;
       setSettingsLoadError('');
+      setLoading(false);
     } catch (err) {
-      if (isNetworkError(err)) {
-        setSettingsLoadError(getNetworkMessage(err));
+      console.warn('Session sync from server failed:', err);
+      syncFailedRef.current = true;
+      const currentCache = getUserCache(uid);
+      if (currentCache && currentCache.account) {
+        // Cache exists: never clear cache and do not show error to user
+        setSettingsLoadError('');
       } else {
-        console.error('ensureSettingsDocs error:', err);
+        const msg = isNetworkError(err) ? getNetworkMessage(err) : (err?.message || 'Network error');
+        setSettingsLoadError(msg);
       }
       setLoading(false);
     }
   }, [user, isVerifyingAuth]);
 
+  // Load from cache immediately and initiate single session sync
   useEffect(() => {
-    loadSettingsDocs();
-  }, [loadSettingsDocs]);
+    if (!user || !user.uid) {
+      setProfile(null);
+      setAccountSettings(DEFAULT_ACCOUNT_SETTINGS);
+      setNotificationSettings(DEFAULT_NOTIF_SETTINGS);
+      setSubscriptionSettings(DEFAULT_SUB_SETTINGS);
+      setAvatarSrc(DEFAULT_AVATAR);
+      syncedUidRef.current = null;
+      setLoading(false);
+      return;
+    }
+
+    const cached = getUserCache(user.uid);
+    if (cached) {
+      if (cached.profile) {
+        lastServerProfileRef.current = cached.profile;
+        setProfile(cached.profile);
+      }
+      if (cached.account) {
+        lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...cached.account };
+        setAccountSettings({ ...DEFAULT_ACCOUNT_SETTINGS, ...cached.account });
+      }
+      if (cached.notifications) {
+        lastServerNotifSettingsRef.current = { ...DEFAULT_NOTIF_SETTINGS, ...cached.notifications };
+        setNotificationSettings({ ...DEFAULT_NOTIF_SETTINGS, ...cached.notifications });
+      }
+      if (cached.subscription) {
+        lastServerSubSettingsRef.current = { ...DEFAULT_SUB_SETTINGS, ...cached.subscription };
+        setSubscriptionSettings({ ...DEFAULT_SUB_SETTINGS, ...cached.subscription });
+      }
+      setLoading(false);
+    }
+
+    syncUserDocsSession();
+  }, [user?.uid, syncUserDocsSession]);
 
   // Auto-reconcile with server when browser fires the "online" event
   useEffect(() => {
@@ -120,24 +247,28 @@ export function SettingsProvider({ children }) {
             if (path.includes('loginDetails/profile')) {
               lastServerProfileRef.current = snap.data();
               setProfile(snap.data());
+              updateUserCache(user.uid, { profile: snap.data() });
             } else if (path.includes('settings/account')) {
               lastServerAccountSettingsRef.current = {
                 ...lastServerAccountSettingsRef.current,
                 ...snap.data(),
               };
               setAccountSettings((prev) => ({ ...prev, ...snap.data() }));
+              updateUserCache(user.uid, { account: snap.data() });
             } else if (path.includes('settings/notifications')) {
               lastServerNotifSettingsRef.current = {
                 ...lastServerNotifSettingsRef.current,
                 ...snap.data(),
               };
               setNotificationSettings((prev) => ({ ...prev, ...snap.data() }));
+              updateUserCache(user.uid, { notifications: snap.data() });
             } else if (path.includes('settings/subscription')) {
               lastServerSubSettingsRef.current = {
                 ...lastServerSubSettingsRef.current,
                 ...snap.data(),
               };
               setSubscriptionSettings((prev) => ({ ...prev, ...snap.data() }));
+              updateUserCache(user.uid, { subscription: snap.data() });
             }
           });
         } catch (err) {
@@ -145,103 +276,14 @@ export function SettingsProvider({ children }) {
         }
       }
 
-      if (settingsLoadError) {
-        setSettingsLoadError('');
-        setLoading(true);
-        loadSettingsDocs();
+      if (syncFailedRef.current || settingsLoadError) {
+        syncUserDocsSession(true);
       }
     };
 
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
-  }, [settingsLoadError, user, isVerifyingAuth, loadSettingsDocs]);
-
-  // 2. Real-time Firestore listeners for user settings and profile
-  // Ignore local pending writes so UI never shows or keeps an unsynced value
-  useEffect(() => {
-    if (!user || !user.uid || isVerifyingAuth) {
-      if (!user) {
-        setProfile(null);
-        setAvatarSrc(DEFAULT_AVATAR);
-        setLoading(false);
-      }
-      return;
-    }
-
-    const uid = user.uid;
-
-    const unsubProfile = onSnapshot(
-      doc(db, 'users', uid, 'loginDetails', 'profile'),
-      (snap) => {
-        if (snap.metadata.hasPendingWrites) return;
-        if (snap.exists()) {
-          const data = snap.data();
-          lastServerProfileRef.current = data;
-          setProfile(data);
-        }
-      },
-      (err) => console.error('Profile snapshot error:', err)
-    );
-
-    const unsubAccount = onSnapshot(
-      doc(db, 'users', uid, 'settings', 'account'),
-      (snap) => {
-        if (snap.metadata.hasPendingWrites) return;
-        if (snap.exists()) {
-          const data = snap.data();
-          lastServerAccountSettingsRef.current = {
-            ...lastServerAccountSettingsRef.current,
-            ...data,
-          };
-          setAccountSettings((prev) => ({ ...prev, ...data }));
-        }
-      },
-      (err) => console.error('Account snapshot error:', err)
-    );
-
-    const unsubNotif = onSnapshot(
-      doc(db, 'users', uid, 'settings', 'notifications'),
-      (snap) => {
-        if (snap.metadata.hasPendingWrites) return;
-        if (snap.exists()) {
-          const data = snap.data();
-          lastServerNotifSettingsRef.current = {
-            ...lastServerNotifSettingsRef.current,
-            ...data,
-          };
-          setNotificationSettings((prev) => ({ ...prev, ...data }));
-        }
-      },
-      (err) => console.error('Notification snapshot error:', err)
-    );
-
-    const unsubSub = onSnapshot(
-      doc(db, 'users', uid, 'settings', 'subscription'),
-      (snap) => {
-        if (snap.metadata.hasPendingWrites) return;
-        if (snap.exists()) {
-          const data = snap.data();
-          lastServerSubSettingsRef.current = {
-            ...lastServerSubSettingsRef.current,
-            ...data,
-          };
-          setSubscriptionSettings((prev) => ({ ...prev, ...data }));
-        }
-        setLoading(false);
-      },
-      (err) => {
-        console.error('Subscription snapshot error:', err);
-        setLoading(false);
-      }
-    );
-
-    return () => {
-      unsubProfile();
-      unsubAccount();
-      unsubNotif();
-      unsubSub();
-    };
-  }, [user, isVerifyingAuth]);
+  }, [settingsLoadError, user, isVerifyingAuth, syncUserDocsSession]);
 
   // 3. Resolve Avatar Source based on avatarMode
   useEffect(() => {
@@ -338,6 +380,11 @@ export function SettingsProvider({ children }) {
     setAccountSettings((cur) => ({ ...cur, ...partial }));
     try {
       await apiUpdateAccount(user.uid, partial);
+      const updatedCache = getUserCache(user.uid);
+      if (updatedCache?.account) {
+        setAccountSettings(updatedCache.account);
+        lastServerAccountSettingsRef.current = updatedCache.account;
+      }
     } catch (err) {
       // Revert to confirmed server values
       setAccountSettings((cur) => ({ ...cur, ...lastServerAccountSettingsRef.current }));
@@ -352,6 +399,11 @@ export function SettingsProvider({ children }) {
     setNotificationSettings((cur) => ({ ...cur, ...partial }));
     try {
       await apiUpdateNotifications(user.uid, partial);
+      const updatedCache = getUserCache(user.uid);
+      if (updatedCache?.notifications) {
+        setNotificationSettings(updatedCache.notifications);
+        lastServerNotifSettingsRef.current = updatedCache.notifications;
+      }
     } catch (err) {
       // Revert to confirmed server values
       setNotificationSettings((cur) => ({ ...cur, ...lastServerNotifSettingsRef.current }));
@@ -363,7 +415,13 @@ export function SettingsProvider({ children }) {
   const changeUsername = async (newUsername) => {
     if (!user) return;
     try {
-      return await apiSetUsername(user.uid, newUsername);
+      const res = await apiSetUsername(user.uid, newUsername);
+      const updatedCache = getUserCache(user.uid);
+      if (updatedCache?.account) {
+        setAccountSettings(updatedCache.account);
+        lastServerAccountSettingsRef.current = updatedCache.account;
+      }
+      return res;
     } catch (err) {
       ambiguousDocsRef.current.add(doc(db, 'users', user.uid, 'settings', 'account'));
       throw err;
@@ -373,7 +431,13 @@ export function SettingsProvider({ children }) {
   const changeDisplayName = async (newName) => {
     if (!user) return;
     try {
-      return await apiSetDisplayName(user.uid, newName);
+      const res = await apiSetDisplayName(user.uid, newName);
+      const updatedCache = getUserCache(user.uid);
+      if (updatedCache?.profile) {
+        setProfile(updatedCache.profile);
+        lastServerProfileRef.current = updatedCache.profile;
+      }
+      return res;
     } catch (err) {
       ambiguousDocsRef.current.add(doc(db, 'users', user.uid, 'loginDetails', 'profile'));
       throw err;
@@ -387,6 +451,11 @@ export function SettingsProvider({ children }) {
   const createPassword = async (newPassword) => {
     try {
       await apiCreatePassword(newPassword);
+      const updatedCache = getUserCache(user?.uid);
+      if (updatedCache?.profile) {
+        setProfile(updatedCache.profile);
+        lastServerProfileRef.current = updatedCache.profile;
+      }
       if (reloadUser) {
         await reloadUser();
       }

@@ -67,3 +67,18 @@ Thumbs.db
 scratch/
 *.report.json
 *recon*.json
+
+# Firebase service account credentials and private configuration
+.firebaserc
+serviceAccountKey.json
+service-account*.json
+firebase-service-account*.json
+*-firebase-adminsdk-*.json
+*.pem
+*.p12
+*.key
+config/local.*
+config/private.*
+
+# Additional Windows metadata
+Desktop.ini

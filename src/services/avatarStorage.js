@@ -78,3 +78,27 @@ export async function deleteAvatarBlob(uid) {
     return false;
   }
 }
+
+/**
+ * Saves avatar blob for the given room code to IndexedDB.
+ */
+export async function saveRoomAvatarBlob(roomCode, blob) {
+  if (!roomCode || !blob) return false;
+  return await saveAvatarBlob(`room_${roomCode}`, blob);
+}
+
+/**
+ * Retrieves avatar blob for the given room code from IndexedDB.
+ */
+export async function getRoomAvatarBlob(roomCode) {
+  if (!roomCode) return null;
+  return await getAvatarBlob(`room_${roomCode}`);
+}
+
+/**
+ * Deletes avatar blob for the given room code from IndexedDB.
+ */
+export async function deleteRoomAvatarBlob(roomCode) {
+  if (!roomCode) return false;
+  return await deleteAvatarBlob(`room_${roomCode}`);
+}

@@ -110,21 +110,7 @@ export const bannerOptions = [
   "/assets/images/banner_2.png",
 ];
 
-export const initialRooms = [
-  {
-    id: "mute-shadows-room",
-    name: "Mute Shadow's Room",
-    bannerUrl: "/assets/images/banner_3.png",
-    avatarUrl: "/assets/icons/room-avatar.png",
-    owner: {
-      id: "user-mute-shadow",
-      name: "Mute Shadow",
-      avatarUrl: "/assets/icons/avatar-mute-shadow.png",
-    },
-    status: "offline",
-    onlineCount: 1,
-  },
-];
+export const initialRooms = [];
 
 export const browserShortcuts = [
   {

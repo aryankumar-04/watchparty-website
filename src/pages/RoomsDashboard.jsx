@@ -1,40 +1,207 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { getUserRooms, getJoinedRooms, refreshJoinedRooms } from '../services/roomService'
+import {
+  getCachedUserRooms,
+  setCachedUserRooms,
+  getCachedJoinedRooms,
+  setCachedJoinedRooms,
+  isJoinedRoomsCacheStale,
+  syncActiveUserRoomsCache,
+  removeRoomFromCache,
+} from '../services/roomCache'
+import { isNetworkError, getNetworkMessage } from '../services/networkUtils'
 import AppSidebar from '../components/common/AppSidebar'
 import MobileBottomNav from '../components/common/MobileBottomNav'
 import RoomCard from '../components/dashboard/RoomCard'
-import { initialRooms, bannerOptions } from '../data/mockData'
+import CreateRoomDialog from '../components/dashboard/CreateRoomDialog'
+import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
+import { bannerOptions } from '../data/mockData'
 import { useSettings } from '../context/SettingsContext'
 import { Plus, Check } from 'lucide-react'
+
+function mergeRooms(ownedRooms = [], joinedRooms = []) {
+  const seen = new Set()
+  const all = []
+  for (const r of [...(ownedRooms || []), ...(joinedRooms || [])]) {
+    if (!r) continue
+    const key = r.roomCode || r.roomId || r.id
+    if (key) {
+      if (seen.has(key)) continue
+      seen.add(key)
+    }
+    all.push(r)
+  }
+  return all.sort((a, b) => {
+    const timeA = a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a.createdAt ? new Date(a.createdAt).getTime() : 0)
+    const timeB = b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b.createdAt ? new Date(b.createdAt).getTime() : 0)
+    return timeA - timeB
+  })
+}
 
 export default function RoomsDashboard() {
   const navigate = useNavigate()
   const { displayName, avatarSrc, user } = useSettings()
-  const [rooms, setRooms] = useState(initialRooms)
+
+  // Initialize immediately from browser cache if available (0 Firestore reads)
+  const [rooms, setRooms] = useState(() => {
+    if (user?.uid) {
+      const cachedOwned = getCachedUserRooms(user.uid) || []
+      const cachedJoined = getCachedJoinedRooms(user.uid) || []
+      return mergeRooms(cachedOwned, cachedJoined)
+    }
+    return []
+  })
   const [isRotating, setIsRotating] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState(false)
+  const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false)
+  const [roomToDelete, setRoomToDelete] = useState(null)
+  const [errorMessage, setErrorMessage] = useState('')
 
-  const handleAddRoom = () => {
-    const nextIndex = rooms.length + 1
-    const nextBanner = bannerOptions[(nextIndex - 1) % bannerOptions.length]
-    const newRoom = {
-      id: `room-${Date.now()}`,
-      name: `${displayName || 'User'}'s Room ${nextIndex}`,
-      bannerUrl: nextBanner,
-      avatarUrl: '/assets/icons/room-avatar.png',
-      owner: {
-        id: user?.uid || 'user',
-        name: displayName || 'User',
-        avatarUrl: avatarSrc,
-      },
-      status: 'offline',
-      onlineCount: 1,
+  const hasLoadedRef = useRef(false)
+  const lastLoadFailedRef = useRef(false)
+
+  // One-time load on mount or user change: render from cache, only read server if no cache exists
+  useEffect(() => {
+    if (!user?.uid) {
+      setRooms([])
+      return
     }
-    setRooms([...rooms, newRoom])
+
+    syncActiveUserRoomsCache(user.uid)
+
+    const cachedOwned = getCachedUserRooms(user.uid)
+    const cachedJoined = getCachedJoinedRooms(user.uid)
+
+    if (cachedOwned || cachedJoined) {
+      setRooms(mergeRooms(cachedOwned || [], cachedJoined || []))
+      hasLoadedRef.current = true
+      lastLoadFailedRef.current = false
+
+      // Check if joined rooms cache is older than freshness window (10 min) or never fetched
+      if (isJoinedRoomsCacheStale(user.uid) || !cachedJoined) {
+        refreshJoinedData(user.uid, cachedJoined)
+      }
+      if (!cachedOwned) {
+        loadOwnedFromServer(user.uid)
+      }
+    } else {
+      // First login in this browser / device: execute ONE server read then cache
+      loadAllFromServer(user.uid)
+    }
+
+    const handleOnline = () => {
+      // Re-read only if the last load failed or data was never loaded
+      if (lastLoadFailedRef.current || !hasLoadedRef.current) {
+        loadAllFromServer(user.uid)
+      }
+    }
+
+    window.addEventListener('online', handleOnline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [user?.uid])
+
+  // Sync state if modal closed after creating or joining
+  useEffect(() => {
+    if (!isCreateRoomOpen && user?.uid) {
+      const cachedOwned = getCachedUserRooms(user.uid) || []
+      const cachedJoined = getCachedJoinedRooms(user.uid) || []
+      setRooms(mergeRooms(cachedOwned, cachedJoined))
+    }
+  }, [isCreateRoomOpen, user?.uid])
+
+  const refreshJoinedData = async (uid, cachedJoined) => {
+    try {
+      let freshJoined = []
+      if (!cachedJoined || cachedJoined.length === 0) {
+        freshJoined = await getJoinedRooms(uid)
+      } else {
+        freshJoined = await refreshJoinedRooms(uid, cachedJoined)
+      }
+      const currentOwned = getCachedUserRooms(uid) || []
+      setRooms(mergeRooms(currentOwned, freshJoined))
+    } catch (err) {
+      console.warn('Background joined rooms refresh failed:', err)
+    }
   }
 
-  const handleRefresh = () => {
+  const loadOwnedFromServer = async (uid) => {
+    try {
+      const serverRooms = await getUserRooms(uid)
+      setCachedUserRooms(uid, serverRooms || [])
+      const currentJoined = getCachedJoinedRooms(uid) || []
+      setRooms(mergeRooms(serverRooms || [], currentJoined))
+    } catch (err) {
+      console.warn('Failed to load owned rooms from server:', err)
+    }
+  }
+
+  const loadAllFromServer = async (uid) => {
+    try {
+      setErrorMessage('')
+      const [serverOwned, serverJoined] = await Promise.all([
+        getUserRooms(uid).catch((err) => {
+          console.warn('Failed to load owned rooms:', err)
+          return getCachedUserRooms(uid) || []
+        }),
+        getJoinedRooms(uid).catch((err) => {
+          console.warn('Failed to load joined rooms:', err)
+          return getCachedJoinedRooms(uid) || []
+        }),
+      ])
+
+      setCachedUserRooms(uid, serverOwned || [])
+      setCachedJoinedRooms(uid, serverJoined || [])
+      setRooms(mergeRooms(serverOwned || [], serverJoined || []))
+      hasLoadedRef.current = true
+      lastLoadFailedRef.current = false
+    } catch (err) {
+      console.warn('Failed to load rooms from server:', err)
+      lastLoadFailedRef.current = true
+      const cachedOwned = getCachedUserRooms(uid) || []
+      const cachedJoined = getCachedJoinedRooms(uid) || []
+      if (cachedOwned.length > 0 || cachedJoined.length > 0) {
+        setRooms(mergeRooms(cachedOwned, cachedJoined))
+      } else {
+        const msg = isNetworkError(err) ? getNetworkMessage(err) : (err.message || 'Network error')
+        setErrorMessage(msg)
+      }
+    }
+  }
+
+  const handleAddRoom = () => {
+    setIsCreateRoomOpen(true)
+  }
+
+  // Refresh icon on dashboard: performs ONE server read on demand
+  const handleRefresh = async () => {
     setIsRotating(true)
+    setErrorMessage('')
+    if (user?.uid) {
+      try {
+        const cachedJoined = getCachedJoinedRooms(user.uid) || []
+        const [serverOwned, freshJoined] = await Promise.all([
+          getUserRooms(user.uid),
+          cachedJoined.length > 0
+            ? refreshJoinedRooms(user.uid, cachedJoined)
+            : getJoinedRooms(user.uid),
+        ])
+
+        setCachedUserRooms(user.uid, serverOwned || [])
+        setRooms(mergeRooms(serverOwned || [], freshJoined || []))
+        lastLoadFailedRef.current = false
+      } catch (err) {
+        console.warn('Manual refresh error:', err)
+        // Keep cached rooms intact and show existing network error message
+        const cachedOwned = getCachedUserRooms(user.uid) || []
+        const cachedJoined = getCachedJoinedRooms(user.uid) || []
+        setRooms(mergeRooms(cachedOwned, cachedJoined))
+        const msg = isNetworkError(err) ? getNetworkMessage(err) : (err.message || 'Network error')
+        setErrorMessage(msg)
+      }
+    }
     setTimeout(() => setIsRotating(false), 600)
   }
 
@@ -175,13 +342,20 @@ export default function RoomsDashboard() {
               </button>
             </div>
 
-            {/* Room Cards Grid (1 col mobile, 2 cols tablet, repeat(auto-fill, minmax(340px, 1fr)) desktop) */}
-            <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden">
+            {errorMessage && (
+              <div className="px-4 md:px-6 mb-2 text-[#e66868] text-sm font-medium">
+                {errorMessage}
+              </div>
+            )}
+
+            {/* Room Cards Grid (1 col mobile, 2 cols tablet, 4 cols desktop) */}
+            <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden">
               {rooms.map((room) => (
                 <RoomCard
-                  key={room.id}
+                  key={room.roomCode || room.roomId || room.id}
                   room={room}
-                  onClick={() => navigate(`/room/${room.id}`)}
+                  onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
+                  onDelete={(r) => setRoomToDelete(r)}
                 />
               ))}
             </div>
@@ -311,6 +485,35 @@ export default function RoomsDashboard() {
 
       {/* Mobile Bottom Navigation Bar (Fixed at bottom on <= 768px) */}
       <MobileBottomNav activeTab="rooms" />
+
+      {/* Create Room Dialog */}
+      <CreateRoomDialog
+        isOpen={isCreateRoomOpen}
+        onClose={() => setIsCreateRoomOpen(false)}
+        initialRoomName={`${displayName || 'User'}'s Room`}
+      />
+
+      {/* Delete Room Dialog */}
+      <DeleteRoomDialog
+        isOpen={Boolean(roomToDelete)}
+        onClose={() => setRoomToDelete(null)}
+        room={roomToDelete}
+        onDeleted={(deleted) => {
+          const delId = deleted?.roomId || deleted?.id
+          const delCode = deleted?.roomCode
+          setRooms((prev) =>
+            prev.filter((r) => {
+              if (delId && (r.id === delId || r.roomId === delId)) return false
+              if (delCode && r.roomCode === delCode) return false
+              return true
+            })
+          )
+          if (user?.uid) {
+            removeRoomFromCache(user.uid, delId, delCode)
+          }
+          setRoomToDelete(null)
+        }}
+      />
     </div>
   )
 }

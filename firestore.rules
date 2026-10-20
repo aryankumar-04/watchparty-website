@@ -124,6 +124,25 @@ service cloud.firestore {
         allow update: if isOwner(uid) && isValidProfileUpdate(request.resource.data, resource.data);
       }
 
+      // Subcollection: users/{uid}/rooms
+      // Document: {roomId}
+      match /rooms/{roomId} {
+        allow read: if isAuthenticated();
+        allow create, delete: if isOwner(uid);
+        allow update: if isOwner(uid) || (
+          isAuthenticated() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
+          request.resource.data.memberCount == (('memberCount' in resource.data) ? resource.data.memberCount + 1 : 2) &&
+          request.resource.data.memberCount <= (('maxMembers' in resource.data) ? resource.data.maxMembers : 10)
+        );
+      }
+
+      // Subcollection: users/{uid}/joinedRooms
+      // Document: {code} (document id = room code)
+      match /joinedRooms/{code} {
+        allow read, create, delete, update: if isOwner(uid);
+      }
+
       // Any further subcollections under users/{uid} covered by {document=**} for that user (settings/account, settings/notifications, settings/subscription, etc.)
       match /{document=**} {
         allow read, delete: if isOwner(uid);
@@ -136,12 +155,30 @@ service cloud.firestore {
       }
     }
 
+    // Collection group: joinedRooms
+    // Allow signed-in room owner to read (query/list) and delete joiners' joinedRooms documents
+    match /{path=**}/joinedRooms/{code} {
+      allow read, delete: if isAuthenticated() && resource.data.ownerUid == request.auth.uid;
+    }
+
     // Global uniqueness index for usernames
     match /usernames/{name} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
       allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
       allow update: if false;
+    }
+
+    // Global uniqueness index and lookup for roomCodes
+    match /roomCodes/{code} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow update: if isAuthenticated() &&
+        resource.data.uid == request.auth.uid &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.roomId == resource.data.roomId &&
+        (!('roomCode' in resource.data) || request.resource.data.roomCode == resource.data.roomCode);
     }
   }
 }

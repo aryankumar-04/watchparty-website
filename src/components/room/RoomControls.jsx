@@ -8,61 +8,61 @@ const SvgPower = ({ className = 'w-4 h-4' }) => (
   </svg>
 )
 
-const SvgRequestsCursor = ({ className = 'w-3.5 h-3.5' }) => (
+const SvgRequestsCursor = ({ className = 'w-3 h-3' }) => (
   <svg viewBox="7 3 11.5 18.1" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M13.2 21.1l-2.7-5.9L7 18V3l11.5 9.6-4.4.9 2.7 5.9-3.6 1.7z" fill="currentColor"/>
   </svg>
 )
 
-const SvgVolumeHigh = ({ className = 'w-4 h-4' }) => (
+const SvgVolumeHigh = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.84-5 6.7v2.07c4-.91 7-4.49 7-8.77 0-4.28-3-7.86-7-8.77zM16.5 12c0-1.77-1-3.29-2.5-4.03V16c1.5-.71 2.5-2.24 2.5-4zM3 9v6h4l5 5V4L7 9H3z" fill="currentColor"/>
   </svg>
 )
 
-const SvgVolumeMute = ({ className = 'w-4 h-4' }) => (
+const SvgVolumeMute = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M12 4L9.91 6.09 12 8.18V4zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.26c-.67.51-1.6 1.02-2.25 1.02v2.06c1.38 0 2.63-.44 3.69-1.19l2.73 2.73 1.27-1.27L4.27 3zM19 12c0 .82-.15 1.61-.41 2.34l1.53 1.53c.56-1.17.88-2.48.88-3.87 0-4.28-3-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zm-2.5 0c0-1.77-1-3.29-2.5-4.03v2.21l2.45 2.45c.05-.2.05-.42.05-.63z" fill="currentColor"/>
   </svg>
 )
 
-const SvgPopout = ({ className = 'w-4 h-4' }) => (
+const SvgPopout = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7zm5 16H5V5h7V3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7h-2v7z" fill="currentColor"/>
   </svg>
 )
 
-const SvgTheaterLayout = ({ className = 'w-4 h-4' }) => (
+const SvgTheaterLayout = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M20 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V6a2 2 0 00-2-2zm-5 14H4V6h11v12z" fill="currentColor"/>
   </svg>
 )
 
-const SvgFullscreenEnter = ({ className = 'w-4 h-4' }) => (
+const SvgFullscreenEnter = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M3 3h6.429v2.571H5.57V9.43H3V3zm11.571 0H21v6.429h-2.571V5.57H14.57V3zm3.858 11.571H21V21h-6.429v-2.571h3.858V14.57zm-9 3.858V21H3v-6.429h2.571v3.858H9.43z" fill="currentColor"/>
   </svg>
 )
 
-const SvgFullscreenExit = ({ className = 'w-4 h-4' }) => (
+const SvgFullscreenExit = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M14.571 14.571H21v2.572h-3.857V21H14.57v-6.429zM3 14.571h6.429V21H6.857v-3.857H3V14.57zM6.857 3H9.43v6.429H3V6.857h3.857V3zM21 6.857V9.43h-6.429V3h2.572v3.857H21z" fill="currentColor"/>
   </svg>
 )
 
-const SvgLock = ({ className = 'w-4 h-4' }) => (
+const SvgLock = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M12 17a2 2 0 100-4 2 2 0 000 4zm6-9a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V10a2 2 0 012-2h1V6a5 5 0 1110 0v2h1zm-6-5a3 3 0 00-3 3v2h6V6a3 3 0 00-3-3z" fill="currentColor"/>
   </svg>
 )
 
-const SvgUnlock = ({ className = 'w-4 h-4' }) => (
+const SvgUnlock = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M18 20V10H6v10h12zm0-12a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V10a2 2 0 012-2h9V6a3 3 0 00-6 0H7a5 5 0 1110 0v2h1zm-6 9a2 2 0 110-4 2 2 0 010 4z" fill="currentColor"/>
   </svg>
 )
 
-const SvgMoreVertical = ({ className = 'w-4 h-4' }) => (
+const SvgMoreVertical = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M12 16a2 2 0 110 4 2 2 0 010-4zm0-6a2 2 0 110 4 2 2 0 010-4zm0-6a2 2 0 110 4 2 2 0 010-4z" fill="currentColor"/>
   </svg>
@@ -77,13 +77,16 @@ const SvgAddUser = ({ className = 'w-6 h-6' }) => (
 export default function RoomControls({
   onDisconnect,
   isLandscapeMobile = false,
+  ownerAvatar = null,
+  ownerName = null,
 }) {
+  const displayOwnerAvatar = ownerAvatar || currentUser.avatarUrl
+  const displayOwnerName = ownerName || currentUser.name
   const [volume, setVolume] = useState(80)
   const [isMuted, setIsMuted] = useState(false)
   const [isLocked, setIsLocked] = useState(true)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [hasControl, setHasControl] = useState(true)
-  const [requestsCount, setRequestsCount] = useState(0)
 
   const handleToggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -130,11 +133,11 @@ export default function RoomControls({
 
         {/* Center: Avatar & Invite */}
         <div className="flex items-center gap-2">
-          <div className="relative group cursor-pointer" title={`${currentUser.name} (has control)`}>
+          <div className="relative group cursor-pointer" title={`${displayOwnerName} (has control)`}>
             <div className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#a888ff] shadow-md">
               <img
-                src={currentUser.avatarUrl}
-                alt={currentUser.name}
+                src={displayOwnerAvatar}
+                alt={displayOwnerName}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -201,22 +204,6 @@ export default function RoomControls({
             Report Issue
           </button>
 
-          {/* "Requests" button (hidden on tablet) */}
-          <button
-            type="button"
-            onClick={() => alert(requestsCount > 0 ? `${requestsCount} control requests pending` : 'No pending control requests')}
-            className="bg-white/[0.08] hover:bg-white/[0.14] text-white/90 text-sm px-3 py-1 rounded-[4px] flex items-center gap-2 transition-colors cursor-pointer max-[992px]:hidden"
-            title="Control request status"
-          >
-            <SvgRequestsCursor className="w-3.5 h-3.5 text-white/70" />
-            <span>Requests</span>
-            {requestsCount > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.2 bg-[#a888ff] text-black text-[11px] font-bold rounded">
-                {requestsCount}
-              </span>
-            )}
-          </button>
-
           {/* On Tablet (<=992px): Volume control sits on the left! */}
           <div className="hidden max-[992px]:flex items-center gap-2">
             <button
@@ -226,9 +213,9 @@ export default function RoomControls({
               title={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted || volume === 0 ? (
-                <SvgVolumeMute className="w-4 h-4 text-red-400" />
+                <SvgVolumeMute className="w-6 h-6 text-red-400" />
               ) : (
-                <SvgVolumeHigh className="w-4 h-4" />
+                <SvgVolumeHigh className="w-6 h-6" />
               )}
             </button>
             <input
@@ -256,9 +243,9 @@ export default function RoomControls({
               title={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted || volume === 0 ? (
-                <SvgVolumeMute className="w-4 h-4 text-red-400" />
+                <SvgVolumeMute className="w-6 h-6 text-red-400" />
               ) : (
-                <SvgVolumeHigh className="w-4 h-4" />
+                <SvgVolumeHigh className="w-6 h-6" />
               )}
             </button>
             <input
@@ -280,7 +267,7 @@ export default function RoomControls({
             className="hover:text-white p-1 hover:bg-white/[0.08] rounded transition-colors max-[992px]:hidden cursor-pointer"
             title="Popout Browser"
           >
-            <SvgPopout className="w-4 h-4" />
+            <SvgPopout className="w-6 h-6" />
           </button>
 
           {/* Side panel toggle (Desktop only) */}
@@ -289,7 +276,7 @@ export default function RoomControls({
             className="hover:text-white p-1 hover:bg-white/[0.08] rounded transition-colors max-[992px]:hidden cursor-pointer"
             title="Toggle Side Panel"
           >
-            <SvgTheaterLayout className="w-4 h-4" />
+            <SvgTheaterLayout className="w-6 h-6" />
           </button>
 
           {/* Fullscreen button (Desktop only) */}
@@ -300,9 +287,9 @@ export default function RoomControls({
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
           >
             {isFullscreen ? (
-              <SvgFullscreenExit className="w-4 h-4" />
+              <SvgFullscreenExit className="w-6 h-6" />
             ) : (
-              <SvgFullscreenEnter className="w-4 h-4" />
+              <SvgFullscreenEnter className="w-6 h-6" />
             )}
           </button>
 
@@ -314,9 +301,9 @@ export default function RoomControls({
             title={isLocked ? 'Room is locked' : 'Room is unlocked'}
           >
             {isLocked ? (
-              <SvgLock className="w-4 h-4 text-white/80" />
+              <SvgLock className="w-6 h-6 text-white/80" />
             ) : (
-              <SvgUnlock className="w-4 h-4 text-[#57c95c]" />
+              <SvgUnlock className="w-6 h-6 text-[#57c95c]" />
             )}
           </button>
 
@@ -326,7 +313,7 @@ export default function RoomControls({
             className="hover:text-white p-1 hover:bg-white/[0.08] rounded transition-colors cursor-pointer"
             title="More options"
           >
-            <SvgMoreVertical className="w-4 h-4" />
+            <SvgMoreVertical className="w-6 h-6" />
           </button>
         </div>
       </div>
@@ -336,13 +323,13 @@ export default function RoomControls({
         {/* Large 64px User Avatar with remote cursor indicator */}
         <div
           className="relative group cursor-pointer"
-          title={`${currentUser.name} (${hasControl ? 'Has Remote Control' : 'Viewer'})`}
+          title={`${displayOwnerName} (${hasControl ? 'Has Remote Control' : 'Viewer'})`}
           onClick={() => setHasControl(!hasControl)}
         >
           <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#a888ff] shadow-xl hover:scale-105 transition-transform">
             <img
-              src={currentUser.avatarUrl}
-              alt={currentUser.name}
+              src={displayOwnerAvatar}
+              alt={displayOwnerName}
               className="w-full h-full object-cover"
             />
           </div>

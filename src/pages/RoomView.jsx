@@ -7,7 +7,7 @@ import RoomRightPanel from '../components/room/RoomRightPanel'
 import { doc, getDocFromServer } from 'firebase/firestore'
 import { db } from '../services/firebase'
 import { withNetwork, READ_WRITE_TIMEOUT_MS } from '../services/networkUtils'
-import { getRoomByCode, cleanupDeletedJoinedRoom } from '../services/roomService'
+import { getRoomByCode, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
 import { getCachedRoom, getCachedUserRooms } from '../services/roomCache'
 import { getRoomAvatarBlob } from '../services/avatarStorage'
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
@@ -182,6 +182,17 @@ export default function RoomView() {
           (r) => r.roomCode === id || r.id === id || r.roomId === id
         ))
   )
+  const handleRemoveRoom = async () => {
+    const roomCode = resolvedRoom?.roomCode || id
+    if (!user?.uid || !roomCode) return
+
+    try {
+      await removeJoinedRoom(user.uid, roomCode)
+      navigate('/rooms', { replace: true })
+    } catch (err) {
+      console.warn('Failed to remove joined room:', err)
+    }
+  }
   const ownerAvatar = isOwner
     ? (avatarSrc || '/assets/design/dprofile.svg')
     : (resolvedRoom?.ownerAvatar?.mode === 'google' && resolvedRoom?.ownerAvatar?.photoURL
@@ -224,7 +235,7 @@ export default function RoomView() {
 
   return (
     <RoomErrorBoundary>
-      <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans select-none overscroll-none">
+      <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans select-none">
       {/* 1. Mobile Portrait Layout (<= 768px portrait) matching original mobile view */}
       {isMobile && !isLandscapeMobile ? (
         <div className="flex-1 flex flex-col h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c]">
@@ -361,6 +372,7 @@ export default function RoomView() {
               onMobileTabChange={setMobileTab}
               isOwner={isOwner}
               onDeleteRoom={() => setIsDeleteDialogOpen(true)}
+              onRemoveRoom={handleRemoveRoom}
             />
           </div>
         </div>
@@ -403,6 +415,7 @@ export default function RoomView() {
               room={room}
               isOwner={isOwner}
               onDeleteRoom={() => setIsDeleteDialogOpen(true)}
+              onRemoveRoom={handleRemoveRoom}
             />
           </div>
         </>

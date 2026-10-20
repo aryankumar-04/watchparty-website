@@ -3,7 +3,7 @@ import { useSettings } from '../../context/SettingsContext'
 import { getRoomAvatarBlob } from '../../services/avatarStorage'
 import { getBannerUrl } from '../../services/roomCache'
 
-export default function RoomCard({ room, onClick, onDelete = () => {} }) {
+export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove = () => {} }) {
   const { displayName, avatarSrc, user } = useSettings()
   const [avatarUrl, setAvatarUrl] = useState(room.avatarUrl || null)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -61,11 +61,10 @@ export default function RoomCard({ room, onClick, onDelete = () => {} }) {
   }, [isMenuOpen])
 
   const roomTitle = room.roomTitle || room.name || 'Untitled Room'
-  const isJoined = Boolean(
-    room.isJoined || (room.ownerUid && user?.uid && room.ownerUid !== user.uid)
-  )
+  const ownerUid = room.uid || room.ownerUid
+  const isJoined = Boolean(room.isJoined || (ownerUid && user?.uid && ownerUid !== user.uid))
   const isOwner = !isJoined && Boolean(
-    user?.uid && (room.uid === user.uid || !room.ownerUid || room.ownerUid === user.uid)
+    user?.uid && (!ownerUid || ownerUid === user.uid)
   )
 
   let displayAvatar = avatarSrc || '/assets/design/dprofile.svg'
@@ -132,11 +131,10 @@ export default function RoomCard({ room, onClick, onDelete = () => {} }) {
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              if (!isOwner) return
               setIsMenuOpen((prev) => !prev)
             }}
             className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] hover:bg-white/[0.08] active:bg-white/[0.16] transition-colors cursor-pointer border-none bg-transparent p-0"
-            title={isOwner ? 'Room options' : ''}
+            title="Room options"
             aria-label="Room options"
           >
             <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -144,8 +142,8 @@ export default function RoomCard({ room, onClick, onDelete = () => {} }) {
             </svg>
           </button>
 
-          {/* Owner Menu Container (Image 3 style) */}
-          {isMenuOpen && isOwner && (
+          {/* Room Menu Container (Image 3 style) */}
+          {isMenuOpen && (
             <div
               ref={menuRef}
               onClick={(e) => e.stopPropagation()}
@@ -156,11 +154,15 @@ export default function RoomCard({ room, onClick, onDelete = () => {} }) {
                 onClick={(e) => {
                   e.stopPropagation()
                   setIsMenuOpen(false)
-                  onDelete(room)
+                  if (isOwner) {
+                    onDelete(room)
+                  } else {
+                    onRemove(room)
+                  }
                 }}
                 className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-[#e66868] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
               >
-                <span>Delete room</span>
+                <span>{isOwner ? 'Delete room' : 'Remove room'}</span>
                 <svg className="w-4 h-4 fill-current text-[#e66868] shrink-0 ml-3" viewBox="0 0 24 24">
                   <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
                 </svg>

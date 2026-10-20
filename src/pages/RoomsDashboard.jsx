@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getUserRooms, getJoinedRooms, refreshJoinedRooms } from '../services/roomService'
+import { getUserRooms, getJoinedRooms, refreshJoinedRooms, removeJoinedRoom, subscribeToUserRooms } from '../services/roomService'
 import {
   getCachedUserRooms,
   setCachedUserRooms,
@@ -18,7 +18,7 @@ import CreateRoomDialog from '../components/dashboard/CreateRoomDialog'
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
 import { bannerOptions } from '../data/mockData'
 import { useSettings } from '../context/SettingsContext'
-import { Plus, Check } from 'lucide-react'
+import { Plus, Check, Link2 } from 'lucide-react'
 
 function mergeRooms(ownedRooms = [], joinedRooms = []) {
   const seen = new Set()
@@ -55,8 +55,10 @@ export default function RoomsDashboard() {
   const [isRotating, setIsRotating] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState(false)
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false)
+  const [dialogInitialMode, setDialogInitialMode] = useState('create')
   const [roomToDelete, setRoomToDelete] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
+  const [areRoomsResolved, setAreRoomsResolved] = useState(false)
 
   const hasLoadedRef = useRef(false)
   const lastLoadFailedRef = useRef(false)
@@ -65,25 +67,41 @@ export default function RoomsDashboard() {
   useEffect(() => {
     if (!user?.uid) {
       setRooms([])
+      setAreRoomsResolved(false)
       return
     }
 
+    setAreRoomsResolved(false)
     syncActiveUserRoomsCache(user.uid)
+
+    const unsubscribeRooms = subscribeToUserRooms(
+      user.uid,
+      ({ ownedRooms, joinedRooms }) => {
+        setRooms(mergeRooms(ownedRooms, joinedRooms))
+        setAreRoomsResolved(true)
+      },
+      (err) => console.warn('Room subscription failed:', err)
+    )
 
     const cachedOwned = getCachedUserRooms(user.uid)
     const cachedJoined = getCachedJoinedRooms(user.uid)
 
     if (cachedOwned || cachedJoined) {
       setRooms(mergeRooms(cachedOwned || [], cachedJoined || []))
-      hasLoadedRef.current = true
-      lastLoadFailedRef.current = false
+      // A cached value for both collections is a complete room list. If either
+      // collection is absent, wait for the existing Firebase reads before
+      // deciding whether to show the empty state.
+      if (cachedOwned && cachedJoined) {
+        hasLoadedRef.current = true
+        lastLoadFailedRef.current = false
+        setAreRoomsResolved(true)
 
-      // Check if joined rooms cache is older than freshness window (10 min) or never fetched
-      if (isJoinedRoomsCacheStale(user.uid) || !cachedJoined) {
-        refreshJoinedData(user.uid, cachedJoined)
-      }
-      if (!cachedOwned) {
-        loadOwnedFromServer(user.uid)
+        // Check if joined rooms cache is older than freshness window (10 min).
+        if (isJoinedRoomsCacheStale(user.uid)) {
+          refreshJoinedData(user.uid, cachedJoined)
+        }
+      } else {
+        loadAllFromServer(user.uid)
       }
     } else {
       // First login in this browser / device: execute ONE server read then cache
@@ -100,6 +118,7 @@ export default function RoomsDashboard() {
     window.addEventListener('online', handleOnline)
     return () => {
       window.removeEventListener('online', handleOnline)
+      unsubscribeRooms()
     }
   }, [user?.uid])
 
@@ -157,6 +176,7 @@ export default function RoomsDashboard() {
       setRooms(mergeRooms(serverOwned || [], serverJoined || []))
       hasLoadedRef.current = true
       lastLoadFailedRef.current = false
+      setAreRoomsResolved(true)
     } catch (err) {
       console.warn('Failed to load rooms from server:', err)
       lastLoadFailedRef.current = true
@@ -172,7 +192,26 @@ export default function RoomsDashboard() {
   }
 
   const handleAddRoom = () => {
+    setDialogInitialMode('create')
     setIsCreateRoomOpen(true)
+  }
+
+  const handleJoinRoom = () => {
+    setDialogInitialMode('join')
+    setIsCreateRoomOpen(true)
+  }
+
+  const handleRemoveRoom = async (room) => {
+    const roomCode = room?.roomCode || room?.id
+    if (!user?.uid || !roomCode) return
+
+    try {
+      await removeJoinedRoom(user.uid, roomCode)
+      setRooms((prev) => prev.filter((item) => (item.roomCode || item.id) !== roomCode))
+    } catch (err) {
+      const msg = isNetworkError(err) ? getNetworkMessage(err) : (err.message || 'Failed to remove room.')
+      setErrorMessage(msg)
+    }
   }
 
   // Refresh icon on dashboard: performs ONE server read on demand
@@ -213,6 +252,8 @@ export default function RoomsDashboard() {
     }
   }
 
+  const showEmptyState = areRoomsResolved && rooms.length === 0
+
   return (
     <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
       {/* Icon Sidebar: Desktop/Tablet 72px rail (> 768px) */}
@@ -248,7 +289,7 @@ export default function RoomsDashboard() {
                 </button>
 
                 {/* Add Room Button */}
-                <button
+                {!showEmptyState && <button
                   type="button"
                   onClick={handleAddRoom}
                   className="addRoomBtn_2DoBD primaryBtn_1oeBc mx-1.5 pl-3 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
@@ -257,7 +298,7 @@ export default function RoomsDashboard() {
                     <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
                   </svg>
                   <span>Add Room</span>
-                </button>
+                </button>}
 
                 {/* Upgrade to Premium Button */}
                 <button
@@ -284,14 +325,14 @@ export default function RoomsDashboard() {
             {/* Mobile Actions */}
             <div className="flex items-center gap-4">
               {/* Add Room Button */}
-              <button
+              {!showEmptyState && <button
                 type="button"
                 onClick={handleAddRoom}
                 className="flex items-center gap-1 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Add Room</span>
-              </button>
+              </button>}
 
               {/* Share Icon Button */}
               <button
@@ -314,6 +355,35 @@ export default function RoomsDashboard() {
 
         {/* Content Container: Exactly ONE content container between header and bottom tab bar */}
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar md:overflow-visible md:flex md:flex-col md:justify-between md:pb-[80px]">
+          {showEmptyState ? (
+            <section className="flex min-h-full flex-1 flex-col items-center justify-center px-4 py-8 text-center md:pb-[80px]" aria-labelledby="empty-rooms-heading">
+              <img src="/assets/images/wall.png" alt="" className="mb-6 w-full max-w-[22rem] sm:max-w-sm" />
+              <h2 id="empty-rooms-heading" className="font-lato text-[20px] font-bold text-white sm:text-[24px]">
+                Welcome! You aren't in any rooms yet
+              </h2>
+              <p className="mt-2 max-w-xl font-lato text-[16px] text-[hsla(0,0%,100%,0.66)] sm:text-[18px]">
+                Create or join a room to start browsing the web with others.
+              </p>
+              <div className="mt-7 flex w-full max-w-md flex-col gap-3 sm:w-auto sm:flex-row sm:gap-4">
+                <button
+                  type="button"
+                  onClick={handleAddRoom}
+                  className="addRoomBtn_2DoBD primaryBtn_1oeBc h-[38px] bg-[#a888ff] px-3 pr-3.5 text-[16px] font-semibold text-black transition-colors hover:bg-[#bba2ff] rounded-[4px] flex items-center justify-center cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="mr-0.5 h-6 w-6 stroke-[2.5]" />
+                  <span>Create Room</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleJoinRoom}
+                  className="addRoomBtn_2DoBD primaryBtn_1oeBc h-[38px] bg-[#a888ff] px-3 pr-3.5 text-[16px] font-semibold text-black transition-colors hover:bg-[#bba2ff] rounded-[4px] flex items-center justify-center cursor-pointer whitespace-nowrap"
+                >
+                  <Link2 className="mr-1 h-5 w-5 stroke-[2.5]" />
+                  <span>Join Room</span>
+                </button>
+              </div>
+            </section>
+          ) : <>
           <div>
             {/* Subheader: "YOUR OFFLINE ROOMS" + Reload Button */}
             <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block select-none relative">
@@ -356,6 +426,7 @@ export default function RoomsDashboard() {
                   room={room}
                   onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
                   onDelete={(r) => setRoomToDelete(r)}
+                  onRemove={handleRemoveRoom}
                 />
               ))}
             </div>
@@ -479,7 +550,8 @@ export default function RoomsDashboard() {
               </a>
             </div>
           </div>
-        </footer>
+          </footer>
+          </>}
         </div>
       </div>
 
@@ -491,6 +563,7 @@ export default function RoomsDashboard() {
         isOpen={isCreateRoomOpen}
         onClose={() => setIsCreateRoomOpen(false)}
         initialRoomName={`${displayName || 'User'}'s Room`}
+        initialMode={dialogInitialMode}
       />
 
       {/* Delete Room Dialog */}

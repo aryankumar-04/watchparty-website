@@ -37,6 +37,10 @@ import {
   setCachedRoom,
 } from './roomCache';
 import { getUserRooms } from './roomService';
+import {
+  createCurrentUserFriendCard,
+  fanoutFriendProfileChange,
+} from './friendsService';
 
 /**
  * Helper to get the owner's room codes from cache or server for mirror sync.
@@ -157,16 +161,16 @@ export async function ensureSettingsDocs(user) {
           tx.get(profileRef),
         ]);
 
+        const currentAccount = txAccountSnap.exists() ? txAccountSnap.data() : null;
+        const username = currentAccount?.username || generatedUsername?.username;
+        const usernameLower = currentAccount?.usernameLower || generatedUsername?.usernameLower;
+        const usernameRef = usernameLower ? doc(db, 'usernames', usernameLower) : null;
+        const usernameSnap = usernameRef ? await tx.get(usernameRef) : null;
+
         guard.assertActive();
 
         // 1. Account Settings Doc
         if (!txAccountSnap.exists() && generatedUsername) {
-          // Claim username in global index
-          tx.set(doc(db, 'usernames', generatedUsername.usernameLower), {
-            uid,
-            createdAt: serverTimestamp(),
-          });
-
           // Write settings/account doc
           tx.set(accountRef, {
             username: generatedUsername.username,
@@ -207,14 +211,40 @@ export async function ensureSettingsDocs(user) {
           };
 
           const pData = txProfileSnap.data();
+          const displayName = pData?.displayName || user.displayName || (user.email ? user.email.split('@')[0] : 'User');
+          const photoURL = user.photoURL || pData?.photoURL || null;
           if (!pData?.displayName) {
-            profileUpdates.displayName = user.displayName || (user.email ? user.email.split('@')[0] : 'User');
+            profileUpdates.displayName = displayName;
           }
-          if (!pData?.photoURL && user.photoURL) {
-            profileUpdates.photoURL = user.photoURL;
+          if (pData?.photoURL !== photoURL) {
+            profileUpdates.photoURL = photoURL;
           }
 
           tx.update(profileRef, profileUpdates);
+        }
+
+        if (usernameRef) {
+          const profileData = txProfileSnap.exists() ? txProfileSnap.data() : {};
+          const displayName = profileData?.displayName || user.displayName || (user.email ? user.email.split('@')[0] : 'User');
+          const photoURL = user.photoURL || profileData?.photoURL || null;
+          const oldIndex = usernameSnap?.exists() ? usernameSnap.data() : null;
+          const nextIndex = {
+            uid,
+            createdAt: oldIndex?.createdAt || serverTimestamp(),
+            username,
+            usernameLower,
+            publicName: displayName,
+            displayName,
+            photoURL,
+          };
+          const needsIndexSync = !oldIndex ||
+            !oldIndex.createdAt ||
+            oldIndex.username !== nextIndex.username ||
+            oldIndex.usernameLower !== nextIndex.usernameLower ||
+            oldIndex.publicName !== nextIndex.publicName ||
+            oldIndex.displayName !== nextIndex.displayName ||
+            (oldIndex.photoURL || null) !== nextIndex.photoURL;
+          if (needsIndexSync) tx.set(usernameRef, nextIndex, { merge: true });
         }
       });
     },
@@ -252,7 +282,7 @@ export async function ensureSettingsDocs(user) {
   const finalProfile = {
     ...pData,
     displayName: pData.displayName || user.displayName || (user.email ? user.email.split('@')[0] : 'User'),
-    photoURL: pData.photoURL || user.photoURL || null,
+    photoURL: user.photoURL || pData.photoURL || null,
     hasPassword: hasPass,
     providers: liveProviders.length > 0 ? liveProviders : (hasPass ? ['password'] : ['google.com']),
   };
@@ -263,7 +293,104 @@ export async function ensureSettingsDocs(user) {
     notifications: finalNotif,
     subscription: finalSub,
     docsEnsured: true,
+    friendsIndexSynced: true,
   });
+}
+
+/**
+ * Keeps the existing username index's public friend-card fields in sync with
+ * the user's canonical account and profile documents.
+ */
+export async function syncUsernamePublicFields(user, currentDocs = {}) {
+  if (!user?.uid) return
+  const uid = user.uid
+  const cached = getUserCache(uid)
+  const serverProfile = currentDocs.profile || cached?.profile || {}
+  const serverAccount = currentDocs.account || cached?.account || {}
+
+  const profileRef = doc(db, 'users', uid, 'loginDetails', 'profile')
+  const accountRef = doc(db, 'users', uid, 'settings', 'account')
+  let syncedProfile = serverProfile
+  let previousFriendCard = null
+  let nextFriendCard = null
+
+  await withNetworkWrite(
+    async (guard) => {
+      await runGuardedTransaction(db, guard, async (tx) => {
+        guard.assertActive()
+        const [accountSnap, profileSnap] = await Promise.all([
+          tx.get(accountRef),
+          tx.get(profileRef),
+        ])
+        if (!accountSnap.exists() || !profileSnap.exists()) return
+
+        const account = accountSnap.data()
+        const profile = profileSnap.data()
+        const usernameLower = account.usernameLower
+        if (!usernameLower || !account.username) return
+        const usernameRef = doc(db, 'usernames', usernameLower)
+        const indexSnap = await tx.get(usernameRef)
+        guard.assertActive()
+
+        const displayName = profile.displayName || user.displayName || (user.email ? user.email.split('@')[0] : 'User')
+        const photoURL = user.photoURL || profile.photoURL || null
+        const index = indexSnap.exists() ? indexSnap.data() : null
+        const oldUsername = index?.username || cached?.account?.username || account.username
+        const oldName = index?.publicName || index?.displayName || cached?.profile?.displayName || profile.displayName
+        const oldDisplayName = oldName || user.displayName || (user.email ? user.email.split('@')[0] : undefined)
+        const oldPhotoURL = index && Object.prototype.hasOwnProperty.call(index, 'photoURL')
+          ? index.photoURL
+          : (cached?.profile?.photoURL || profile.photoURL || null)
+        previousFriendCard = createCurrentUserFriendCard({
+          uid,
+          username: oldUsername,
+          profile: { displayName: oldName, photoURL: oldPhotoURL },
+          displayName: oldDisplayName,
+          user: { ...user, photoURL: oldPhotoURL },
+        })
+        const profileNeedsSync = profile.displayName !== displayName || (profile.photoURL || null) !== photoURL
+        if (profileNeedsSync) {
+          tx.set(profileRef, { displayName, photoURL }, { merge: true })
+        }
+
+        const nextIndex = {
+          uid,
+          createdAt: index?.createdAt || serverTimestamp(),
+          username: account.username,
+          usernameLower,
+          publicName: displayName,
+          displayName,
+          photoURL,
+        }
+        nextFriendCard = createCurrentUserFriendCard({
+          uid,
+          username: account.username,
+          profile: { ...profile, displayName, photoURL },
+          user,
+        })
+        const indexNeedsSync = !index ||
+          !index.createdAt ||
+          index.username !== nextIndex.username ||
+          index.usernameLower !== nextIndex.usernameLower ||
+          index.publicName !== nextIndex.publicName ||
+          index.displayName !== nextIndex.displayName ||
+          (index.photoURL || null) !== nextIndex.photoURL
+        if (indexNeedsSync) tx.set(usernameRef, nextIndex, { merge: true })
+
+        syncedProfile = { ...profile, displayName, photoURL }
+      })
+    },
+    { timeoutMs: READ_WRITE_TIMEOUT_MS }
+  )
+
+  updateUserCache(uid, {
+    friendsIndexSynced: true,
+    profile: syncedProfile,
+  })
+  if (previousFriendCard && nextFriendCard) {
+    void fanoutFriendProfileChange(uid, previousFriendCard, nextFriendCard).catch(() => {})
+  }
+  return syncedProfile
 }
 
 /**
@@ -291,6 +418,9 @@ export async function setUsername(uid, newUsername) {
 
   const roomCodes = await getOwnerRoomCodesForSync(uid);
   const roomCodeRefs = roomCodes.map((c) => doc(db, 'roomCodes', c));
+  let publicProfile = cached?.profile || {};
+  let previousFriendCard = null;
+  let nextFriendCard = null;
 
   await withNetworkWrite(
     async (guard) => {
@@ -299,10 +429,12 @@ export async function setUsername(uid, newUsername) {
 
         const newUsernameRef = doc(db, 'usernames', newLower);
         const accountRef = doc(db, 'users', uid, 'settings', 'account');
+        const profileRef = doc(db, 'users', uid, 'loginDetails', 'profile');
 
-        const [newUsernameSnap, accountSnap, ...roomSnaps] = await Promise.all([
+        const [newUsernameSnap, accountSnap, profileSnap, ...roomSnaps] = await Promise.all([
           tx.get(newUsernameRef),
           tx.get(accountRef),
+          tx.get(profileRef),
           ...roomCodeRefs.map((r) => tx.get(r)),
         ]);
 
@@ -314,8 +446,40 @@ export async function setUsername(uid, newUsername) {
         }
 
         const currentLower = accountSnap.exists() ? accountSnap.data()?.usernameLower : null;
+        const currentUsername = accountSnap.exists() ? accountSnap.data()?.username : cached?.account?.username;
+        const profileData = profileSnap.exists() ? profileSnap.data() : {};
+        const displayName = profileData.displayName || cached?.profile?.displayName || auth.currentUser?.displayName || trimmed.split('#')[0];
+        const photoURL = auth.currentUser?.photoURL || profileData.photoURL || null;
+        publicProfile = { ...profileData, displayName, photoURL };
+        previousFriendCard = createCurrentUserFriendCard({
+          uid,
+          username: currentUsername,
+          profile: {
+            ...profileData,
+            displayName: profileData.displayName || cached?.profile?.displayName,
+            photoURL: profileData.photoURL || cached?.profile?.photoURL || null,
+          },
+          displayName: cached?.profile?.displayName || profileData.displayName || auth.currentUser?.displayName,
+          user: {
+            ...auth.currentUser,
+            photoURL: profileData.photoURL || cached?.profile?.photoURL || null,
+          },
+        });
+        nextFriendCard = createCurrentUserFriendCard({
+          uid,
+          username: trimmed,
+          profile: publicProfile,
+          user: auth.currentUser,
+        });
+        const profileUpdates = {};
+        if (profileData.displayName !== displayName) profileUpdates.displayName = displayName;
+        if ((profileData.photoURL || null) !== photoURL) profileUpdates.photoURL = photoURL;
 
         guard.assertActive();
+
+        if (Object.keys(profileUpdates).length > 0) {
+          tx.set(profileRef, profileUpdates, { merge: true });
+        }
 
         // Delete old index doc if different
         if (currentLower && currentLower !== newLower) {
@@ -325,7 +489,12 @@ export async function setUsername(uid, newUsername) {
         // Set new index doc
         tx.set(newUsernameRef, {
           uid,
-          createdAt: serverTimestamp(),
+          createdAt: newUsernameSnap.exists() ? (newUsernameSnap.data()?.createdAt || serverTimestamp()) : serverTimestamp(),
+          username: trimmed,
+          usernameLower: newLower,
+          publicName: displayName,
+          displayName,
+          photoURL,
         });
 
         // Update settings/account doc
@@ -353,12 +522,19 @@ export async function setUsername(uid, newUsername) {
   );
 
   updateUserCache(uid, {
+    profile: {
+      ...publicProfile,
+    },
     account: {
       ...(cached?.account || {}),
       username: trimmed,
       usernameLower: newLower,
     },
+    friendsIndexSynced: true,
   });
+  if (previousFriendCard && nextFriendCard) {
+    void fanoutFriendProfileChange(uid, previousFriendCard, nextFriendCard).catch(() => {});
+  }
 
   const cachedRooms = getCachedUserRooms(uid);
   if (cachedRooms && cachedRooms.length > 0) {
@@ -405,26 +581,76 @@ export async function setDisplayName(uid, name) {
 
   const roomCodes = await getOwnerRoomCodesForSync(uid);
   const roomCodeRefs = roomCodes.map((c) => doc(db, 'roomCodes', c));
+  let previousFriendCard = null;
+  let nextFriendCard = null;
 
   // 1. Firestore transaction FIRST
   await withNetworkWrite(
     async (guard) => {
       await runGuardedTransaction(db, guard, async (tx) => {
         guard.assertActive();
-        const [snap, ...roomSnaps] = await Promise.all([
+        const [snap, accountSnap, ...roomSnaps] = await Promise.all([
           tx.get(profileRef),
+          tx.get(doc(db, 'users', uid, 'settings', 'account')),
           ...roomCodeRefs.map((r) => tx.get(r)),
         ]);
+        const accountData = accountSnap.exists() ? accountSnap.data() : null;
+        const usernameLower = accountData?.usernameLower;
+        const usernameRef = usernameLower ? doc(db, 'usernames', usernameLower) : null;
+        const usernameSnap = usernameRef ? await tx.get(usernameRef) : null;
         guard.assertActive();
+
+        const profileData = snap.exists() ? snap.data() : {};
+        const photoURL = auth.currentUser?.photoURL || profileData.photoURL || null;
+        const username = accountData?.username || cached?.account?.username;
+        const usernameIndex = usernameSnap?.exists() ? usernameSnap.data() : null;
+        const oldPhotoURL = usernameIndex && Object.prototype.hasOwnProperty.call(usernameIndex, 'photoURL')
+          ? usernameIndex.photoURL
+          : (cached?.profile?.photoURL || profileData.photoURL || null);
+        const oldDisplayName = usernameIndex?.publicName || usernameIndex?.displayName ||
+          cached?.profile?.displayName || profileData.displayName || auth.currentUser?.displayName;
+        previousFriendCard = createCurrentUserFriendCard({
+          uid,
+          username,
+          profile: {
+            ...profileData,
+            displayName: usernameIndex?.publicName || usernameIndex?.displayName || cached?.profile?.displayName || profileData.displayName,
+            photoURL: oldPhotoURL,
+          },
+          displayName: oldDisplayName,
+          user: {
+            ...auth.currentUser,
+            photoURL: oldPhotoURL,
+          },
+        });
+        nextFriendCard = createCurrentUserFriendCard({
+          uid,
+          username,
+          profile: { ...profileData, displayName: trimmed, photoURL },
+          user: auth.currentUser,
+        });
 
         tx.set(
           profileRef,
           {
             displayName: trimmed,
+            photoURL,
             lastLoginAt: serverTimestamp(),
           },
           { merge: true }
         );
+
+        if (usernameRef && accountData?.username) {
+          tx.set(usernameRef, {
+            uid,
+            createdAt: usernameSnap?.exists() ? (usernameSnap.data()?.createdAt || serverTimestamp()) : serverTimestamp(),
+            username: accountData.username,
+            usernameLower,
+            publicName: trimmed,
+            displayName: trimmed,
+            photoURL,
+          });
+        }
 
         // Update ownerName on owner's roomCodes documents with new mirror fields
         roomSnaps.forEach((roomSnap) => {
@@ -471,8 +697,13 @@ export async function setDisplayName(uid, name) {
     profile: {
       ...(cached?.profile || {}),
       displayName: trimmed,
+      photoURL: auth.currentUser?.photoURL || cached?.profile?.photoURL || null,
     },
+    friendsIndexSynced: true,
   });
+  if (previousFriendCard && nextFriendCard) {
+    void fanoutFriendProfileChange(uid, previousFriendCard, nextFriendCard).catch(() => {});
+  }
 
   const cachedRooms = getCachedUserRooms(uid);
   if (cachedRooms && cachedRooms.length > 0) {

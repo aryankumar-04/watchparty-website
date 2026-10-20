@@ -1,9 +1,11 @@
 import {
   collection,
   collectionGroup,
+  deleteDoc,
   doc,
   getDocFromServer,
   getDocsFromServer,
+  onSnapshot,
   query,
   where,
   serverTimestamp,
@@ -22,6 +24,7 @@ import {
   resolveRoomsWithBanners,
   getUserCache,
   getCachedJoinedRooms,
+  setCachedUserRooms,
   setCachedJoinedRooms,
   addJoinedRoomToCache,
   removeRoomFromCache,
@@ -318,6 +321,58 @@ export async function getUserRooms(uid) {
 }
 
 /**
+ * Subscribes to both room collections for a user so the dashboard stays in
+ * sync when a room is created, joined, or removed.
+ */
+export function subscribeToUserRooms(uid, onUpdate, onError) {
+  if (!uid) return () => {};
+
+  let ownedRooms = null;
+  let joinedRooms = null;
+  let ownedFromServer = false;
+  let joinedFromServer = false;
+  const publish = () => {
+    if (ownedRooms !== null && joinedRooms !== null && ownedFromServer && joinedFromServer) {
+      onUpdate?.({ ownedRooms, joinedRooms });
+    }
+  };
+
+  const unsubscribeOwned = onSnapshot(
+    collection(db, 'users', uid, 'rooms'),
+    (snapshot) => {
+      ownedRooms = resolveRoomsWithBanners(snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      })));
+      ownedFromServer = !snapshot.metadata.fromCache;
+      setCachedUserRooms(uid, ownedRooms);
+      publish();
+    },
+    onError
+  );
+
+  const unsubscribeJoined = onSnapshot(
+    collection(db, 'users', uid, 'joinedRooms'),
+    (snapshot) => {
+      joinedRooms = resolveRoomsWithBanners(snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+        isJoined: true,
+      })));
+      joinedFromServer = !snapshot.metadata.fromCache;
+      setCachedJoinedRooms(uid, joinedRooms);
+      publish();
+    },
+    onError
+  );
+
+  return () => {
+    unsubscribeOwned();
+    unsubscribeJoined();
+  };
+}
+
+/**
  * Joins a room by roomCode using the roomCodes mirror document.
  * Reads roomCodes/<code> once (cache first) for validation, not-found and private checks.
  * Inside guarded transaction: reads original room document only for memberCount check/increment and duplicate check.
@@ -491,6 +546,24 @@ export async function getJoinedRooms(uid) {
   const resolved = resolveRoomsWithBanners(raw);
   setCachedJoinedRooms(uid, resolved);
   return resolved;
+}
+
+/**
+ * Removes only the current user's joined-room record.
+ */
+export async function removeJoinedRoom(uid, roomCode) {
+  if (!uid || !roomCode) {
+    throw new Error('Room membership is required to remove this room.');
+  }
+
+  const joinedDocRef = doc(db, 'users', uid, 'joinedRooms', roomCode);
+  await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+    await deleteDoc(joinedDocRef);
+    guard.assertActive();
+  });
+
+  removeJoinedRoomFromCache(uid, roomCode);
 }
 
 /**

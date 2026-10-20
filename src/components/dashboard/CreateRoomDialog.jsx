@@ -8,7 +8,7 @@ import { isNetworkError, getNetworkMessage } from '../../services/networkUtils'
 import { addRoomToUserCache } from '../../services/roomCache'
 import RoomImageEditorModal from './RoomImageEditorModal'
 
-export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = '' }) {
+export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = '', initialMode = 'create' }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { displayName, username, avatarMode, profile } = useSettings()
@@ -72,7 +72,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
   useEffect(() => {
     if (isOpen) {
       if (!wasOpenRef.current) {
-        setDialogMode('create')
+        setDialogMode(initialMode === 'join' ? 'join' : 'create')
         setIsTransitioning(false)
         if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current)
         setRoomName(initialRoomName || '')
@@ -91,11 +91,12 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
           containerRef.current.scrollTop = 0
         }
 
-        // Focus input on fresh open
+        // Focus the active view on fresh open.
         setTimeout(() => {
-          if (inputRef.current) {
-            inputRef.current.focus()
-            inputRef.current.select()
+          const activeInput = initialMode === 'join' ? joinInputRef.current : inputRef.current
+          if (activeInput) {
+            activeInput.focus()
+            activeInput.select()
           }
         }, 50)
       }
@@ -122,7 +123,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
       document.body.style.overflow = ''
       if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current)
     }
-  }, [isOpen, initialRoomName])
+  }, [isOpen, initialRoomName, initialMode])
 
   // Handle escape key
   useEffect(() => {

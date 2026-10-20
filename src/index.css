@@ -20,7 +20,6 @@ html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  overscroll-behavior: none;
   background-color: #17181c;
 }
 
@@ -50,7 +49,6 @@ body {
   width: 100%;
   max-width: 100%;
   overflow: hidden;
-  overscroll-behavior: none;
 }
 
 h1, h2, h3, h4, h5, h6, p, a, span {
@@ -1743,6 +1741,48 @@ h1, h2, h3, h4, h5, h6, p, a, span {
 
 .animate-fadeIn {
   animation: fadeIn 0.15s ease-out forwards;
+}
+
+.sidebar-tooltip-trigger {
+  overflow: visible;
+}
+
+.sidebar-tooltip {
+  @apply absolute left-full top-1/2 z-50 ml-2 whitespace-nowrap rounded-md border border-white/10 bg-hb-notification px-2 py-1 font-lato text-xs font-medium text-white shadow-lg pointer-events-none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(theme('spacing.1'), -50%);
+  transition: opacity 80ms ease-out, transform 80ms ease-out, visibility 80ms ease-out;
+}
+
+.sidebar-tooltip-arrow {
+  @apply absolute right-full top-1/2 h-3 w-2 -translate-y-1/2 bg-hb-notification;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+@media (hover: hover) and (min-width: theme('screens.md')) {
+  .sidebar-tooltip-trigger:hover .sidebar-tooltip,
+  .sidebar-tooltip-trigger:focus-visible .sidebar-tooltip {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(0, -50%);
+    transition-duration: 140ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-tooltip {
+    transition: opacity 80ms ease-out, visibility 80ms ease-out;
+    transform: translateY(-50%);
+  }
+}
+
+@media (hover: hover) and (min-width: theme('screens.md')) and (prefers-reduced-motion: reduce) {
+  .sidebar-tooltip-trigger:hover .sidebar-tooltip,
+  .sidebar-tooltip-trigger:focus-visible .sidebar-tooltip {
+    transform: translateY(-50%);
+    transition-duration: 140ms;
+  }
 }
 
 

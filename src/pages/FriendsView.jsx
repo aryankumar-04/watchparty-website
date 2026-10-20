@@ -1,375 +1,671 @@
-import React, { useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import AppSidebar from '../components/common/AppSidebar'
 import MobileBottomNav from '../components/common/MobileBottomNav'
-import { friendsList } from '../data/mockData'
 import { useSettings } from '../context/SettingsContext'
-import { Check, X, Clock } from 'lucide-react'
+import { useFriends } from '../context/FriendsContext'
+import { createCurrentUserFriendCard } from '../services/friendsService'
+import { getNetworkMessage, isNetworkError } from '../services/networkUtils'
+import {
+  Check,
+  LoaderCircle,
+  MoreVertical,
+  UserRoundMinus,
+  UserRoundPlus,
+  X,
+} from 'lucide-react'
+
+const DEFAULT_AVATAR = '/assets/icons/avatar-mute-shadow.png'
+
+function getFriendErrorMessage(error, fallback) {
+  if (isNetworkError(error)) return getNetworkMessage(error)
+
+  const code = String(error?.code || '').replace(/^firestore\//, '')
+  if (code === 'permission-denied') {
+    return 'Access to this friend action was denied. Please refresh and try again.'
+  }
+  if (code === 'not-found' || error?.message === 'User not found.') {
+    return 'User not found.'
+  }
+  return error?.message || fallback
+}
+
+function FriendActionMenu({ actions, busy, onAction, label }) {
+  const [open, setOpen] = useState(false)
+  const menuRef = useRef(null)
+  const triggerRef = useRef(null)
+  const actionMenuRef = useRef(null)
+
+  useLayoutEffect(() => {
+    if (!open) return undefined
+
+    const positionActionMenu = () => {
+      const trigger = triggerRef.current
+      const actionMenu = actionMenuRef.current
+      const mobileNav = document.querySelector('[aria-label="Mobile Navigation Bar"]')
+      if (!trigger || !actionMenu) return
+
+      const rootFontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16
+      const spacingUnit = rootFontSize * 0.5
+      const isMobile = mobileNav && window.getComputedStyle(mobileNav).display !== 'none'
+
+      const clearPositionStyles = () => {
+        actionMenu.style.removeProperty('position')
+        actionMenu.style.removeProperty('left')
+        actionMenu.style.removeProperty('right')
+        actionMenu.style.removeProperty('top')
+        actionMenu.style.removeProperty('max-height')
+        actionMenu.style.removeProperty('max-width')
+        actionMenu.style.removeProperty('overflow-y')
+        actionMenu.style.removeProperty('transform')
+        actionMenu.style.removeProperty('margin-right')
+      }
+
+      if (!isMobile) clearPositionStyles()
+
+      const triggerRect = trigger.getBoundingClientRect()
+      const actionMenuRect = actionMenu.getBoundingClientRect()
+      const name = menuRef.current?.parentElement?.querySelector('[data-friend-name]')
+      const nameRect = name?.getBoundingClientRect()
+      const overlapsName = Boolean(nameRect &&
+        actionMenuRect.left < nameRect.right &&
+        actionMenuRect.right > nameRect.left &&
+        actionMenuRect.top < nameRect.bottom &&
+        actionMenuRect.bottom > nameRect.top)
+      const leavesViewport = actionMenuRect.left < spacingUnit ||
+        actionMenuRect.right > window.innerWidth - spacingUnit ||
+        actionMenuRect.top < spacingUnit ||
+        actionMenuRect.bottom > window.innerHeight - spacingUnit
+
+      if (!isMobile && !overlapsName && !leavesViewport) return
+
+      const visibleBottom = (isMobile ? mobileNav.getBoundingClientRect().top : window.innerHeight) - spacingUnit
+      const fitsBelow = visibleBottom - triggerRect.bottom >= actionMenuRect.height + spacingUnit
+      const fitsAbove = triggerRect.top >= actionMenuRect.height + spacingUnit * 2
+
+      let top
+      if (fitsBelow) {
+        top = triggerRect.bottom + spacingUnit
+      } else if (fitsAbove) {
+        top = triggerRect.top - actionMenuRect.height - spacingUnit
+      } else {
+        top = Math.max(spacingUnit, Math.min(triggerRect.bottom + spacingUnit, visibleBottom - actionMenuRect.height))
+      }
+
+      const left = Math.max(
+        spacingUnit,
+        Math.min(triggerRect.right - actionMenuRect.width, window.innerWidth - actionMenuRect.width - spacingUnit)
+      )
+      const maxHeight = Math.max(0, visibleBottom - top - spacingUnit)
+      actionMenu.style.position = 'fixed'
+      actionMenu.style.left = `${left}px`
+      actionMenu.style.right = 'auto'
+      actionMenu.style.top = `${top}px`
+      actionMenu.style.maxHeight = `${maxHeight}px`
+      actionMenu.style.maxWidth = `${Math.max(0, window.innerWidth - spacingUnit * 2)}px`
+      actionMenu.style.overflowY = 'auto'
+      actionMenu.style.transform = 'none'
+      actionMenu.style.marginRight = '0'
+    }
+
+    positionActionMenu()
+    document.addEventListener('scroll', positionActionMenu, true)
+    window.addEventListener('resize', positionActionMenu)
+    return () => {
+      document.removeEventListener('scroll', positionActionMenu, true)
+      window.removeEventListener('resize', positionActionMenu)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return undefined
+
+    const handlePointerDown = (event) => {
+      if (!menuRef.current?.contains(event.target)) setOpen(false)
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div className="relative shrink-0" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-9 h-9 rounded-full flex items-center justify-center text-white/65 hover:text-[#a888ff] hover:bg-white/[0.08] transition-colors cursor-pointer"
+        ref={triggerRef}
+        aria-label={label}
+        aria-expanded={open}
+      >
+        <MoreVertical className="w-5 h-5" />
+      </button>
+      {open && (
+        <div ref={actionMenuRef} className="fixed right-0 top-full mt-0 md:absolute md:right-full md:top-1/2 md:-translate-y-1/2 md:mr-2 min-w-40 bg-[#25272f] border border-white/10 rounded-lg shadow-2xl py-1 z-[100] animate-fadeIn">
+          {actions.map((action) => {
+            const Icon = action.icon
+            return (
+              <button
+                key={action.label}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false)
+                  onAction(action.onClick)
+                }}
+                className={`w-full flex items-center justify-between gap-5 px-3 py-2 text-sm text-left transition-colors disabled:opacity-50 disabled:cursor-wait cursor-pointer ${action.tone}`}
+              >
+                <span>{action.label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FriendAvatar({ src, name }) {
+  return (
+    <img
+      src={src || DEFAULT_AVATAR}
+      alt={name || 'Friend'}
+      referrerPolicy="no-referrer"
+      onError={(event) => {
+        if (event.currentTarget.src.endsWith(DEFAULT_AVATAR)) return
+        event.currentTarget.src = DEFAULT_AVATAR
+      }}
+      className="w-16 h-16 rounded-full object-cover border border-white/10 shrink-0"
+    />
+  )
+}
+
+function FilledUserPlusIcon({ className = 'w-6 h-6' }) {
+  return (
+    <svg className={`${className} fill-current`} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zM9 11H6V8H4v3H1v2h3v3h2v-3h3v-2zm6 3c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+    </svg>
+  )
+}
 
 export default function FriendsView() {
-  const { tag, username } = useSettings()
-  const [activeTab, setActiveTab] = useState('all') // 'all' | 'pending'
-  const [friends, setFriends] = useState(friendsList.all || [])
-  const [pendingRequests, setPendingRequests] = useState(friendsList.pending || [])
+  const { username, tag, user, displayName, profile } = useSettings()
+  const {
+    friends,
+    incoming,
+    outgoing,
+    loading,
+    refreshing,
+    listenerError,
+    refresh,
+    sendRequest,
+    acceptRequest,
+    rejectRequest,
+    cancelRequest,
+    dismissRejected,
+    removeFriend,
+  } = useFriends()
+
+  const [activeTab, setActiveTab] = useState('all')
   const [showAddModal, setShowAddModal] = useState(false)
   const [friendUsername, setFriendUsername] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState(false)
-  const [addFeedback, setAddFeedback] = useState('')
+  const [busyAction, setBusyAction] = useState('')
+  const [toast, setToast] = useState(null)
+  const toastTimerRef = useRef(null)
+  const showToastRef = useRef(null)
 
-  const handleShare = () => {
+  const pendingCount = incoming.length + outgoing.length
+  const sender = useMemo(
+    () => createCurrentUserFriendCard({ uid: user?.uid, username, displayName, profile, user }),
+    [user, username, displayName, profile]
+  )
+
+  const closeToast = () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = null
+    setToast(null)
+  }
+
+  const showToast = (nextToast) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    setToast(nextToast)
+    toastTimerRef.current = setTimeout(() => setToast(null), 6000)
+  }
+  showToastRef.current = showToast
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (!listenerError) return
+    showToastRef.current?.({
+      type: 'error',
+      title: 'Could not load friends',
+      message: getFriendErrorMessage(listenerError, 'Please refresh and try again.'),
+    })
+  }, [listenerError])
+
+  useEffect(() => {
+    if (!showAddModal) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowAddModal(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [showAddModal])
+
+  const handleShare = async () => {
     const inviteParam = tag ? tag.replace('#', '') : (username || 'user')
     const inviteUrl = `${window.location.origin}/friends?invite=${inviteParam}`
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(inviteUrl)
+    try {
+      await navigator.clipboard?.writeText(inviteUrl)
       setCopyFeedback(true)
       setTimeout(() => setCopyFeedback(false), 2000)
+    } catch {
+      showToast({ type: 'error', title: 'Could not copy invite link', message: 'Please try again.' })
     }
   }
 
-  const handleSendFriendRequest = (e) => {
-    e.preventDefault()
-    if (!friendUsername.trim()) return
+  const handleSendFriendRequest = async (event) => {
+    event.preventDefault()
+    if (!friendUsername.trim() || isSubmitting) return
+    setIsSubmitting(true)
 
-    const newPending = {
-      id: `req-${Date.now()}`,
-      username: friendUsername.trim(),
-      tag: friendUsername.includes('#') ? friendUsername.split('#')[1] : '0001',
-      avatarUrl: '/assets/icons/avatar-mute-shadow.png',
-      sentAt: 'Just now',
-    }
-
-    setPendingRequests((prev) => [...prev, newPending])
-    setAddFeedback(`Friend request sent to ${friendUsername.trim()}!`)
-    setFriendUsername('')
-    setTimeout(() => {
-      setAddFeedback('')
+    try {
+      const result = await sendRequest(friendUsername, sender)
+      const receiverUsername = result.outgoing.toUsername
       setShowAddModal(false)
-    }, 1500)
+      setFriendUsername('')
+      showToast({
+        type: 'success',
+        title: 'Sent friend request!',
+        message: `A friend request has been sent to ${receiverUsername}.`,
+      })
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Could not send friend request',
+        message: getFriendErrorMessage(err, 'Please try again.'),
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
-  const handleCancelPending = (id) => {
-    setPendingRequests((prev) => prev.filter((req) => req.id !== id))
+  const runAction = async (key, action, successMessage) => {
+    if (busyAction) return
+    setBusyAction(key)
+    try {
+      await action()
+      if (successMessage) showToast({ type: 'success', title: successMessage, message: '' })
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Friend update failed',
+        message: getFriendErrorMessage(err, 'Please try again.'),
+      })
+    } finally {
+      setBusyAction('')
+    }
   }
+
+  const runRefresh = async () => {
+    try {
+      await refresh()
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Could not refresh friends',
+        message: getFriendErrorMessage(err, 'Please try again.'),
+      })
+    }
+  }
+
+  const actionFor = (kind, id, action, message) => () =>
+    runAction(`${kind}:${id}`, action, message)
 
   return (
     <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
-      {/* Icon Sidebar: Desktop/Tablet 72px rail (> 768px) */}
       <AppSidebar />
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-h-0 md:min-h-screen overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
-          {/* Desktop & Tablet Header Bar (> 768px) */}
-          <header className="hidden md:flex items-center justify-between px-8 pt-6 pb-3 select-none bg-[#17181c]">
-            {/* Title */}
-            <h1 className="font-sans font-semibold text-[20px] text-white tracking-normal">
-              Friends
-            </h1>
-
-            {/* Desktop Action Buttons */}
-            <div className="flex items-center gap-4">
-              {/* Add Friend Button */}
-              <button
-                type="button"
-                onClick={() => setShowAddModal(true)}
-                className="flex items-center gap-1.5 text-[#a888ff] hover:text-[#bca4ff] font-semibold text-sm transition-colors cursor-pointer"
-              >
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                  <path d="M15 14c-2.67 0-8 1.33-8 4v2h16v-2c0-2.67-5.33-4-8-4zm-9-4V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 2a4 4 0 100-8 4 4 0 000 8z" />
-                </svg>
-                <span>Add Friend</span>
-              </button>
-
-              {/* Share Button */}
-              <button
-                type="button"
-                onClick={handleShare}
-                className="p-1 text-[#a888ff] hover:text-[#bca4ff] transition-colors cursor-pointer"
-                title="Share invite link"
-                aria-label="Share"
-              >
-                {copyFeedback ? (
-                  <Check className="w-5 h-5 text-emerald-400" />
-                ) : (
-                  <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                    <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          </header>
-
-          {/* Mobile Header Bar (<= 768px, matching Image 6 / mobile (2).jpg) */}
-          <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] select-none flex-shrink-0">
-            {/* Title */}
-            <h1 className="font-sans font-semibold text-[20px] text-white">
-              Friends
-            </h1>
-
-            {/* Mobile Actions */}
-            <div className="flex items-center gap-4">
-              {/* Add Friend Button */}
-              <button
-                type="button"
-                onClick={() => setShowAddModal(true)}
-                className="flex items-center gap-1.5 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer"
-              >
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                  <path d="M15 14c-2.67 0-8 1.33-8 4v2h16v-2c0-2.67-5.33-4-8-4zm-9-4V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 2a4 4 0 100-8 4 4 0 000 8z" />
-                </svg>
-                <span>Add Friend</span>
-              </button>
-
-              {/* Share Icon Button */}
-              <button
-                type="button"
-                onClick={handleShare}
-                className="p-1 text-[#a888ff] transition-colors cursor-pointer"
-                title="Share"
-                aria-label="Share"
-              >
-                {copyFeedback ? (
-                  <Check className="w-5 h-5 text-emerald-400" />
-                ) : (
-                  <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                    <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          </header>
-
-          {/* Toast for copy feedback */}
-          {copyFeedback && (
-            <div className="mx-4 md:mx-8 my-2 px-3 py-1.5 bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs rounded-lg flex items-center gap-2 flex-shrink-0">
-              <Check className="w-4 h-4 flex-shrink-0" />
-              <span>Invite link copied to clipboard!</span>
-            </div>
-          )}
-
-          {/* Tabs: "All Friends (0)" & "Pending (0)" directly below header */}
-          <div className="flex border-b border-white/[0.08] px-4 md:px-8 select-none bg-[#212328] md:bg-transparent flex-shrink-0">
+        <header className="hidden md:flex items-center justify-between h-[72px] px-6 select-none bg-[#17181c] z-[150] flex-shrink-0">
+          <h1 className="font-lato font-bold text-[20px] text-white tracking-normal">Friends</h1>
+          <div className="flex items-center">
             <button
               type="button"
-              onClick={() => setActiveTab('all')}
-              className={`flex-1 sm:flex-none text-center pb-3 pt-2 text-sm sm:text-base font-semibold transition-colors relative cursor-pointer sm:px-6 ${
-                activeTab === 'all'
-                  ? 'text-[#a888ff]'
-                  : 'text-white/60 hover:text-white/80'
-              }`}
+              onClick={handleShare}
+              className="flex items-center h-[38px] px-2.5 text-[#a888ff] hover:text-[#bba2ff] text-[16px] font-semibold rounded-[4px] border border-white/20 hover:border-[#a888ff]/40 focus:border-[#a888ff]/60 focus:outline-none transition-colors cursor-pointer bg-transparent mr-1"
+              title="Share invite link"
             >
-              All Friends ({friends.length})
-              {activeTab === 'all' && (
-                <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[#a888ff]" />
+              {copyFeedback ? (
+                <Check className="w-6 h-6 mr-1.5 text-emerald-400" />
+              ) : (
+                <svg className="w-6 h-6 mr-1.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7 0-.24-.04-.47-.09-.7l7.05-4.11a2.987 2.987 0 004.161-.069A3 3 0 1015 5c0 .24.04.47.09.7L8.04 9.81a2.987 2.987 0 00-4.161.069A3 3 0 106 15c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91a2.915 2.915 0 100-5.83z" />
+                </svg>
               )}
+              <span>{copyFeedback ? 'Copied Link' : 'Share'}</span>
             </button>
-
             <button
               type="button"
-              onClick={() => setActiveTab('pending')}
-              className={`flex-1 sm:flex-none text-center pb-3 pt-2 text-sm sm:text-base font-semibold transition-colors relative cursor-pointer sm:px-6 ${
-                activeTab === 'pending'
-                  ? 'text-[#a888ff]'
-                  : 'text-white/60 hover:text-white/80'
-              }`}
+              onClick={() => setShowAddModal(true)}
+              className="mx-1.5 pl-3 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
             >
-              Pending ({pendingRequests.length})
-              {activeTab === 'pending' && (
-                <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[#a888ff]" />
+              <FilledUserPlusIcon className="w-6 h-6 mr-0.5" />
+              <span>Add Friend</span>
+            </button>
+            <Link
+              to="/settings/subscription"
+              title="Upgrade to Premium"
+              className="mx-1.5 pl-2 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <svg className="w-6 h-6 mr-0.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.45 4.73L5.82 21 12 17.27z" />
+              </svg>
+              <span>Upgrade to Premium</span>
+            </Link>
+          </div>
+        </header>
+
+        <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] select-none flex-shrink-0">
+          <h1 className="font-sans font-semibold text-[20px] text-white">Friends</h1>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="flex items-center gap-1.5 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FilledUserPlusIcon className="w-6 h-6" />
+              <span>Add Friend</span>
+            </button>
+            <button
+              type="button"
+              onClick={runRefresh}
+              disabled={refreshing}
+              className="w-9 h-9 flex items-center justify-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+              aria-label="Refresh friends"
+              title="Refresh"
+            >
+              <svg
+                className={`w-7 h-7 fill-current ${
+                  refreshing
+                    ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out'
+                    : 'transition-transform duration-[600ms]'
+                }`}
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="p-1 text-[#a888ff] transition-colors cursor-pointer"
+              title="Share"
+              aria-label="Share"
+            >
+              {copyFeedback ? (
+                <Check className="w-5 h-5 text-emerald-400" />
+              ) : (
+                <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7 0-.24-.04-.47-.09-.7l7.05-4.11a2.987 2.987 0 004.161-.069A3 3 0 1015 5c0 .24.04.47.09.7L8.04 9.81a2.987 2.987 0 00-4.161.069A3 3 0 106 15c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91a2.915 2.915 0 100-5.83z" />
+                </svg>
               )}
             </button>
           </div>
+        </header>
 
-          {/* Tab Content: Scrollable content area */}
-          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar md:overflow-visible p-4 md:p-8 flex flex-col items-center pb-6 md:pb-8">
+        {copyFeedback && (
+          <div className="mx-4 md:mx-8 my-2 px-3 py-1.5 bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs rounded-lg flex items-center gap-2 flex-shrink-0">
+            <Check className="w-4 h-4 flex-shrink-0" />
+            <span>Invite link copied to clipboard!</span>
+          </div>
+        )}
+
+        <div className="flex-shrink-0 bg-[#212328] md:bg-transparent">
+          <div className="mx-auto w-full max-w-4xl">
+            <div className="flex w-full items-stretch">
+              <div className="flex w-full md:max-w-xl border-b border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('all')}
+                  className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'all' ? 'text-[#a888ff]' : 'text-white/60 hover:text-white/80'}`}
+                >
+                  All Friends ({friends.length})
+                  {activeTab === 'all' && <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[#a888ff]" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pending')}
+                  className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'pending' ? 'text-[#a888ff]' : 'text-white/60 hover:text-white/80'}`}
+                >
+                  Pending ({pendingCount})
+                  {activeTab === 'pending' && <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[#a888ff]" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={runRefresh}
+                disabled={refreshing}
+                className="hidden md:flex ml-auto w-10 h-10 items-center justify-center self-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+                aria-label="Refresh friends"
+                title="Refresh"
+              >
+                <svg
+                  className={`w-7 h-7 fill-current ${
+                    refreshing
+                      ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out'
+                      : 'transition-transform duration-[600ms]'
+                  }`}
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar md:overflow-visible p-4 md:p-8 flex flex-col items-center pb-6 md:pb-8">
+          <div className="w-full max-w-4xl">
             {activeTab === 'all' && (
-              <>
-                {friends.length === 0 ? (
-                  /* Empty State Matching Image 6 (mobile (2).jpg) */
-                  <div className="max-w-md w-full flex flex-col items-center text-center px-4 pt-10 sm:pt-14 select-none">
-                    <h2 className="text-white text-base sm:text-lg font-semibold mb-6 max-w-xs sm:max-w-sm leading-snug">
-                      Add your friends to make inviting and joining rooms easier!
-                    </h2>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowAddModal(true)}
-                      className="bg-[#a888ff] hover:bg-[#956fff] active:translate-y-[1px] text-black font-semibold px-5 py-2.5 rounded-md text-sm flex items-center gap-2 transition-all shadow-md cursor-pointer"
-                    >
-                      <svg className="w-4 h-4 fill-black" viewBox="0 0 24 24">
-                        <path d="M15 14c-2.67 0-8 1.33-8 4v2h16v-2c0-2.67-5.33-4-8-4zm-9-4V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 2a4 4 0 100-8 4 4 0 000 8z" />
-                      </svg>
-                      <span>Add Friend</span>
-                    </button>
-                  </div>
-                ) : (
-                  /* Friends List (if friends exist) */
-                  <div className="w-full max-w-2xl grid gap-3">
-                    {friends.map((friend) => (
-                      <div
-                        key={friend.id}
-                        className="bg-[#1e1f25] border border-white/5 hover:border-white/10 rounded-xl p-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={friend.avatarUrl || '/assets/icons/avatar-mute-shadow.png'}
-                            alt={friend.name}
-                            className="w-10 h-10 rounded-full object-cover"
-                          />
-                          <div>
-                            <span className="text-white font-semibold text-sm block">
-                              {friend.name}
-                            </span>
-                            <span className="text-white/40 text-xs">{friend.status || 'Offline'}</span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-medium transition-colors"
-                        >
-                          Invite to Room
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
+              loading ? (
+                <div className="flex items-center justify-center py-12 text-white/50" aria-label="Loading friends">
+                  <LoaderCircle className="w-6 h-6 animate-spin" />
+                </div>
+              ) : friends.length === 0 ? (
+                <div className="max-w-md w-full mx-auto flex flex-col items-center text-center px-4 pt-10 sm:pt-14 select-none">
+                  <h2 className="text-white text-base sm:text-lg font-semibold mb-6 max-w-xs sm:max-w-sm leading-snug">
+                    Add your friends to make inviting and joining rooms easier!
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(true)}
+                    className="bg-[#a888ff] hover:bg-[#956fff] active:translate-y-[1px] text-black font-semibold px-5 py-2.5 rounded-md text-sm flex items-center gap-2 transition-all shadow-md cursor-pointer"
+                  >
+                    <UserRoundPlus className="w-4 h-4" />
+                    <span>Add Friend</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="w-full grid gap-2">
+                  {friends.map((friend) => (
+                    <div key={friend.id} className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                      <FriendAvatar src={friend.friendAvatar} name={friend.friendName} />
+                      <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">
+                        {friend.friendUsername || friend.friendName}
+                      </span>
+                      <FriendActionMenu
+                        label={`Options for ${friend.friendUsername || friend.friendName}`}
+                        busy={busyAction === `friend:${friend.id}`}
+                        actions={[
+                          { label: 'Remove friend', icon: UserRoundMinus, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('friend', friend.id, () => removeFriend(friend.id), 'Friend removed') },
+                        ]}
+                        onAction={(action) => action()}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )
             )}
 
             {activeTab === 'pending' && (
-              <>
-                {pendingRequests.length === 0 ? (
-                  <div className="max-w-md w-full flex flex-col items-center text-center px-4 pt-10 sm:pt-14 select-none">
-                    <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-white/40">
-                      <Clock className="w-8 h-8" />
-                    </div>
-                    <h2 className="text-white text-base sm:text-lg font-bold mb-1">
-                      No pending requests
-                    </h2>
-                    <p className="text-white/60 text-xs sm:text-sm max-w-xs mb-5">
-                      Incoming and outgoing friend requests will appear here.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setShowAddModal(true)}
-                      className="text-[#a888ff] hover:underline text-sm font-semibold cursor-pointer"
-                    >
-                      + Send a friend request
-                    </button>
-                  </div>
-                ) : (
-                  <div className="w-full max-w-2xl grid gap-3">
-                    {pendingRequests.map((req) => (
-                      <div
-                        key={req.id}
-                        className="bg-[#1e1f25] border border-white/5 rounded-xl p-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={req.avatarUrl}
-                            alt={req.username}
-                            className="w-10 h-10 rounded-full object-cover border border-white/10"
-                          />
-                          <div>
-                            <span className="text-white font-semibold text-sm block">
-                              {req.username}
-                            </span>
-                            <span className="text-white/40 text-xs">Outgoing request • {req.sentAt}</span>
+              loading ? (
+                <div className="flex items-center justify-center py-12 text-white/50" aria-label="Loading friends">
+                  <LoaderCircle className="w-6 h-6 animate-spin" />
+                </div>
+              ) : pendingCount === 0 ? (
+                <div className="w-full pt-10 text-center select-none">
+                  <p className="text-lg sm:text-xl leading-normal text-white/60">No pending friend requests.</p>
+                </div>
+              ) : (
+                <div className="w-full flex flex-col gap-7">
+                  {outgoing.length > 0 && (
+                    <section aria-label="Outgoing friend requests">
+                      <h2 className="text-white/65 text-sm font-semibold tracking-wide mb-3">OUTGOING</h2>
+                      <div className="grid gap-1">
+                        {outgoing.map((request) => (
+                          <div key={request.id} className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                            <FriendAvatar src={request.toAvatar} name={request.toName} />
+                            <div className="min-w-0 flex-1">
+                              <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl block truncate">{request.toUsername || request.toName}</span>
+                              {request.status === 'rejected' && <span className="text-white/50 text-xs">Rejected</span>}
+                            </div>
+                            <FriendActionMenu
+                              label={`Options for ${request.toUsername || request.toName}`}
+                              busy={busyAction === `outgoing:${request.id}`}
+                              actions={request.status === 'rejected' ? [
+                                { label: 'Dismiss', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('outgoing', request.id, () => dismissRejected(request.id), '') },
+                              ] : [
+                                { label: 'Cancel request', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('outgoing', request.id, () => cancelRequest(request.id), '') },
+                              ]}
+                              onAction={(action) => action()}
+                            />
                           </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCancelPending(req.id)}
-                          className="px-3 py-1.5 bg-white/5 hover:bg-rose-500/20 text-white/70 hover:text-rose-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                        >
-                          Cancel
-                        </button>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </>
+                    </section>
+                  )}
+
+                  {incoming.length > 0 && (
+                    <section aria-label="Incoming friend requests">
+                      <h2 className="text-white/65 text-sm font-semibold tracking-wide mb-3">INCOMING</h2>
+                      <div className="grid gap-1">
+                        {incoming.map((request) => (
+                          <div key={request.id} className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                            <FriendAvatar src={request.fromAvatar} name={request.fromName} />
+                            <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">{request.fromUsername || request.fromName}</span>
+                            <FriendActionMenu
+                              label={`Options for ${request.fromUsername || request.fromName}`}
+                              busy={busyAction === `incoming:${request.id}`}
+                              actions={[
+                                { label: 'Accept', icon: Check, tone: 'text-[#45d65c] hover:bg-white/[0.06]', onClick: actionFor('incoming', request.id, () => acceptRequest(request.id), 'Friend request accepted') },
+                                { label: 'Reject', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('incoming', request.id, () => rejectRequest(request.id), '') },
+                              ]}
+                              onAction={(action) => action()}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              )
             )}
           </div>
+        </div>
       </div>
 
-      {/* Add Friend Interactive Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs select-none">
-          <div className="bg-[#1e1f25] border border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
-            {/* Close button */}
+        <div
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 select-none"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setShowAddModal(false)
+          }}
+        >
+          <div
+            className="bg-[#25272f] rounded-lg p-6 max-w-lg w-full shadow-2xl relative animate-in fade-in zoom-in-95 duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-friend-title"
+            onClick={(event) => event.stopPropagation()}
+          >
             <button
               type="button"
-              onClick={() => {
-                setShowAddModal(false)
-                setAddFeedback('')
-              }}
-              className="absolute top-4 right-4 p-1.5 text-white/50 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+              onClick={() => setShowAddModal(false)}
+              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
             </button>
-
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-[#a888ff]/15 border border-[#a888ff]/30 flex items-center justify-center text-[#a888ff]">
-                <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                  <path d="M15 14c-2.67 0-8 1.33-8 4v2h16v-2c0-2.67-5.33-4-8-4zm-9-4V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 2a4 4 0 100-8 4 4 0 000 8z" />
-                </svg>
+            <h2 id="add-friend-title" className="text-xl font-semibold text-white mb-4 pr-8">Add Friend</h2>
+            <form onSubmit={handleSendFriendRequest}>
+              <label htmlFor="friend-input" className="block text-sm font-semibold text-white/70 mb-2 tracking-wide">
+                ENTER YOUR FRIEND&apos;S USERNAME
+              </label>
+              <input
+                id="friend-input"
+                type="text"
+                value={friendUsername}
+                onChange={(event) => setFriendUsername(event.target.value)}
+                placeholder="DekDek#9999"
+                className="w-full bg-white/[0.08] border border-white/15 focus:border-[#a888ff] focus:ring-1 focus:ring-[#a888ff] rounded px-3 py-3 text-base text-white placeholder-white/40 outline-none transition-all"
+                autoFocus
+                autoComplete="off"
+              />
+              <div className="flex items-center justify-between gap-3 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="text-[#a888ff] hover:text-[#c0aaff] font-semibold text-sm transition-colors cursor-pointer px-1 py-2"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={!friendUsername.trim() || isSubmitting}
+                  className="bg-[#a888ff] hover:bg-[#b89fff] disabled:opacity-50 disabled:cursor-not-allowed text-black font-semibold px-4 py-2.5 rounded text-sm transition-all cursor-pointer flex items-center gap-2"
+                >
+                  {isSubmitting && <LoaderCircle className="w-4 h-4 animate-spin" />}
+                  <span>{isSubmitting ? 'Sending...' : 'Send Request'}</span>
+                </button>
               </div>
-              <div>
-                <h3 className="text-lg font-bold text-white">Add a Friend</h3>
-                <p className="text-xs text-white/50">Send an invitation to watch together</p>
-              </div>
-            </div>
-
-            {addFeedback ? (
-              <div className="p-4 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-emerald-300 text-sm flex items-center gap-2 mb-4">
-                <Check className="w-5 h-5 flex-shrink-0" />
-                <span>{addFeedback}</span>
-              </div>
-            ) : (
-              <form onSubmit={handleSendFriendRequest}>
-                <div className="mb-4">
-                  <label htmlFor="friend-input" className="block text-xs font-semibold text-white/70 mb-2 uppercase tracking-wider">
-                    Friend Username or Tag
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="friend-input"
-                      type="text"
-                      value={friendUsername}
-                      onChange={(e) => setFriendUsername(e.target.value)}
-                      placeholder="e.g. Shadow#5533 or username"
-                      className="w-full bg-[#17181c] border border-white/15 focus:border-[#a888ff] focus:ring-1 focus:ring-[#a888ff] rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/30 outline-hidden transition-all"
-                      autoFocus
-                    />
-                  </div>
-                  <p className="text-[11px] text-white/40 mt-1.5">
-                    Your username: <span className="text-white/70 font-semibold">{currentUser?.username || 'Mute Shadow#5533'}</span>
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="px-4 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!friendUsername.trim()}
-                    className="bg-[#a888ff] hover:bg-[#956fff] disabled:opacity-50 disabled:cursor-not-allowed text-black font-semibold px-4 py-2 rounded-lg text-sm transition-all shadow-sm cursor-pointer"
-                  >
-                    Send Request
-                  </button>
-                </div>
-              </form>
-            )}
+            </form>
           </div>
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar (Fixed at bottom on <= 768px) */}
+      {toast && (
+        <div
+          className={`fixed top-4 right-4 z-[1200] w-[min(500px,calc(100vw-2rem))] rounded-md px-4 py-4 shadow-xl flex items-start gap-3 animate-fadeIn ${toast.type === 'success' ? 'bg-[#4dcc57] text-black' : 'bg-[#e85b63] text-white'}`}
+          role="status"
+          aria-live="polite"
+        >
+          {toast.type === 'success' ? <Check className="w-8 h-8 mt-1 shrink-0" /> : <X className="w-6 h-6 mt-0.5 shrink-0" />}
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-base">{toast.title}</div>
+            {toast.message && <div className="mt-1 text-sm leading-snug">{toast.message}</div>}
+          </div>
+          <button type="button" onClick={closeToast} className="shrink-0 p-1 -mr-1 -mt-1 hover:bg-black/10 rounded transition-colors" aria-label="Dismiss notification">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+
       <MobileBottomNav activeTab="friends" />
     </div>
   )

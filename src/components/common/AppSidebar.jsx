@@ -2,7 +2,17 @@ import React, { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useSettings } from '../../context/SettingsContext'
+import { useFriends } from '../../context/FriendsContext'
 import InboxPopover from './InboxPopover'
+
+function SidebarTooltip({ id, children }) {
+  return (
+    <span id={id} role="tooltip" className="sidebar-tooltip">
+      {children}
+      <span className="sidebar-tooltip-arrow" aria-hidden="true" />
+    </span>
+  )
+}
 
 export default function AppSidebar({
   activeRoom = false,
@@ -13,6 +23,8 @@ export default function AppSidebar({
 }) {
   const location = useLocation()
   const { displayName, avatarSrc } = useSettings()
+  const { incoming } = useFriends()
+  const hasIncomingRequests = incoming.length > 0
   const [isInboxOpen, setIsInboxOpen] = useState(false)
 
   return (
@@ -35,11 +47,11 @@ export default function AppSidebar({
           {/* Friends (68x44px button, 36x36px icon wrapper, 24x24px icon) */}
           <Link
             to="/friends"
-            className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all"
-            title="Friends"
+            className="sidebar-tooltip-trigger relative w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all"
+            aria-describedby="sidebar-friends-tooltip"
           >
             <div
-              className={`w-[36px] h-[36px] rounded-full flex items-center justify-center transition-colors ${
+              className={`w-[36px] h-[36px] rounded-full flex items-center justify-center transition-colors relative ${
                 location.pathname.startsWith('/friends')
                   ? 'text-[#a888ff]'
                   : 'text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff]'
@@ -48,7 +60,11 @@ export default function AppSidebar({
               <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
                 <path d="M16 17v2H2v-2s0-4 7-4 7 4 7 4zm-3.5-9.5a3.5 3.5 0 10-7 0 3.5 3.5 0 007 0zm3.44 5.5A5.32 5.32 0 0118 17v2h4v-2s0-3.63-6.06-4zM15 4a3.39 3.39 0 00-1.93.59 5 5 0 010 5.82A3.39 3.39 0 0015 11a3.5 3.5 0 100-7z" />
               </svg>
+              {hasIncomingRequests && (
+                <span className="absolute right-0.5 top-0.5 w-2.5 h-2.5 rounded-full bg-[#f0626e] border-2 border-[#17181c]" aria-label="Incoming friend requests" />
+              )}
             </div>
+            <SidebarTooltip id="sidebar-friends-tooltip">Friends</SidebarTooltip>
           </Link>
 
           {/* Active Room Indicator (if in a room) */}
@@ -216,9 +232,12 @@ export default function AppSidebar({
                       : 'text-white/70 hover:text-white hover:bg-white/5'
                   }`}
                 >
-                  <svg className="w-5 h-5 text-white/70" viewBox="0 0 24 24" fill="currentColor">
+                  <span className="relative flex shrink-0">
+                    <svg className="w-5 h-5 text-white/70" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M16 17v2H2v-2s0-4 7-4 7 4 7 4zm-3.5-9.5a3.5 3.5 0 10-7 0 3.5 3.5 0 007 0zm3.44 5.5A5.32 5.32 0 0118 17v2h4v-2s0-3.63-6.06-4zM15 4a3.39 3.39 0 00-1.93.59 5 5 0 010 5.82A3.39 3.39 0 0015 11a3.5 3.5 0 100-7z" />
-                  </svg>
+                    </svg>
+                    {hasIncomingRequests && <span className="absolute -right-0.5 -top-0.5 w-2.5 h-2.5 rounded-full bg-[#f0626e] border-2 border-[#17181c]" aria-label="Incoming friend requests" />}
+                  </span>
                   <span>Friends</span>
                 </Link>
 

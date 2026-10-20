@@ -72,6 +72,7 @@ export default function RoomRightPanel({
   showMobileTabs = false,
   isOwner = false,
   onDeleteRoom = () => {},
+  onRemoveRoom = () => {},
 }) {
   const isMobilePortraitLayout = isMobilePortrait || (isMobile && hideHeader)
   const currentRoom = {
@@ -221,18 +222,17 @@ export default function RoomRightPanel({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    if (!isOwner) return
                     setIsMenuOpen((prev) => !prev)
                   }}
                   className="p-1.5 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
-                  title={isOwner ? 'Room options' : ''}
+                  title="Room options"
                   aria-label="Room options"
                 >
                   <SvgMoreVertical className="w-6 h-6" />
                 </button>
 
-                {/* Image 3 style Room Options Dropdown (Owner only for Delete room) */}
-                {isMenuOpen && isOwner && (
+                {/* Image 3 style Room Options Dropdown */}
+                {isMenuOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className="absolute right-0 top-full mt-2 min-w-[200px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn select-none"
@@ -295,17 +295,21 @@ export default function RoomRightPanel({
                     {/* Divider */}
                     <div className="h-[1px] bg-white/[0.08] my-1" />
 
-                    {/* 6. Delete room (Owner only) */}
+                    {/* 6. Delete or remove room */}
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
                         setIsMenuOpen(false)
-                        onDeleteRoom()
+                        if (isOwner) {
+                          onDeleteRoom()
+                        } else {
+                          onRemoveRoom()
+                        }
                       }}
                       className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[#e66868] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
                     >
-                      <span>Delete room</span>
+                      <span>{isOwner ? 'Delete room' : 'Remove room'}</span>
                       <svg className="w-4 h-4 fill-current text-[#e66868] shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
                       </svg>

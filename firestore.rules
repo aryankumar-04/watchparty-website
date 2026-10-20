@@ -24,15 +24,22 @@ rules_version = '2';
 // Subcollection: users/{uid}/settings
 // Document IDs: account, notifications, subscription
 //
-// Subcollections: users/{uid}/**
-// Any further subcollections under users/{uid} are covered for that user
-// by {document=**}, strictly requiring request.auth != null && request.auth.uid == uid.
+// Subcollections: users/{uid}/requests, sentRequests, friends
+// requests/{senderUid}: fromUsername, fromName, fromAvatar, createdAt
+// sentRequests/{receiverUid}: toUsername, toName, toAvatar, createdAt, status
+// friends/{friendUid}: friendUsername, friendName, friendAvatar, since
+// Friend documents have validated snapshot fields and paired-write workflows.
+// Other user-owned subcollections remain owner-readable/writable.
 //
 // Collection: usernames/{name}
 // Document ID: {name} (lowercase username string)
 // Fields:
 //   - uid: string - user's uid
-//   - createdAt: timestamp
+//   - createdAt: timestamp - immutable index creation time
+//   - username: string - canonical username
+//   - usernameLower: string - lowercase document ID
+//   - publicName: string - public profile name
+//   - photoURL: string | null - Google profile photo URL
 //
 // Global Policy:
 // All other documents and collections in Firestore are denied by default.
@@ -100,6 +107,172 @@ service cloud.firestore {
         newData.createdAt == oldData.createdAt;
     }
 
+    function userSubdocument(uid, collectionName, documentId) {
+      return /databases/$(database)/documents/users/$(uid)/$(collectionName)/$(documentId);
+    }
+
+    // Incoming requests are authored by the signed-in sender, so validate their
+    // card against only their own profile/account documents and Auth claims.
+    function matchesOwnProfileCard(uid, username, name, avatar) {
+      let account = get(userSubdocument(uid, 'settings', 'account')).data;
+      let profile = get(userSubdocument(uid, 'loginDetails', 'profile')).data;
+      let fallbackName = ('name' in request.auth.token && request.auth.token.name is string && request.auth.token.name.size() > 0)
+        ? request.auth.token.name
+        : (('email' in request.auth.token && request.auth.token.email is string)
+          ? request.auth.token.email.split('@')[0]
+          : account.username.split('#')[0]);
+      let fallbackAvatar = ('picture' in request.auth.token && request.auth.token.picture is string && request.auth.token.picture.size() > 0)
+        ? request.auth.token.picture
+        : '/assets/icons/avatar-mute-shadow.png';
+      return account.username == username &&
+        name == (('displayName' in profile && profile.displayName is string && profile.displayName.size() > 0) ? profile.displayName : fallbackName) &&
+        avatar == (('photoURL' in profile && profile.photoURL is string && profile.photoURL.size() > 0) ? profile.photoURL : fallbackAvatar);
+    }
+
+    // Receiver cards are validated only against the public username index. Old
+    // index entries without public fields use the documented username/default
+    // avatar fallback, so they can still receive requests before backfill.
+    function matchesUsernameIndexCard(uid, username, name, avatar) {
+      let indexPath = /databases/$(database)/documents/usernames/$(username.lower());
+      let index = get(indexPath).data;
+      let indexedName = ('publicName' in index && index.publicName is string && index.publicName.size() > 0)
+        ? index.publicName
+        : (('username' in index && index.username is string && index.username.size() > 0)
+          ? index.username.split('#')[0]
+          : username.split('#')[0]);
+      let indexedAvatar = ('photoURL' in index && index.photoURL is string && index.photoURL.size() > 0)
+        ? index.photoURL
+        : '/assets/icons/avatar-mute-shadow.png';
+      return exists(indexPath) && index.uid == uid &&
+        (!('username' in index) || index.username == username) &&
+        (!('usernameLower' in index) || index.usernameLower == username.lower()) &&
+        name == indexedName && avatar == indexedAvatar;
+    }
+
+    function validFriendCardFields(data, usernameField, nameField, avatarField) {
+      return data[usernameField] is string && data[usernameField].size() > 0 && data[usernameField].size() <= 64 &&
+        data[nameField] is string && data[nameField].size() > 0 && data[nameField].size() <= 100 &&
+        data[avatarField] is string && data[avatarField].size() > 0 && data[avatarField].size() <= 2048;
+    }
+
+    function validIncomingRequest(data) {
+      return data.keys().hasAll(['fromUsername', 'fromName', 'fromAvatar', 'createdAt']) &&
+        data.keys().hasOnly(['fromUsername', 'fromName', 'fromAvatar', 'createdAt']) &&
+        validFriendCardFields(data, 'fromUsername', 'fromName', 'fromAvatar') &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function validOutgoingRequest(data) {
+      return data.keys().hasAll(['toUsername', 'toName', 'toAvatar', 'createdAt', 'status']) &&
+        data.keys().hasOnly(['toUsername', 'toName', 'toAvatar', 'createdAt', 'status']) &&
+        validFriendCardFields(data, 'toUsername', 'toName', 'toAvatar') &&
+        data.createdAt is timestamp && data.createdAt == request.time &&
+        data.status == 'pending';
+    }
+
+    function validFriendRecord(data) {
+      return data.keys().hasAll(['friendUsername', 'friendName', 'friendAvatar', 'since']) &&
+        data.keys().hasOnly(['friendUsername', 'friendName', 'friendAvatar', 'since']) &&
+        validFriendCardFields(data, 'friendUsername', 'friendName', 'friendAvatar') &&
+        data.since is timestamp && data.since == request.time;
+    }
+
+    function matchingOutgoingAfter(receiverUid, senderUid, incomingData) {
+      let outgoingPath = userSubdocument(senderUid, 'sentRequests', receiverUid);
+      return existsAfter(outgoingPath) &&
+        getAfter(outgoingPath).data.status == 'pending' &&
+        getAfter(outgoingPath).data.createdAt == incomingData.createdAt;
+    }
+
+    function matchingIncomingAfter(senderUid, receiverUid, outgoingData) {
+      let incomingPath = userSubdocument(receiverUid, 'requests', senderUid);
+      return existsAfter(incomingPath) &&
+        getAfter(incomingPath).data.createdAt == outgoingData.createdAt;
+    }
+
+    function canStartFriendRequest(senderUid, receiverUid) {
+      let senderFriendPath = userSubdocument(senderUid, 'friends', receiverUid);
+      let reverseIncomingPath = userSubdocument(senderUid, 'requests', receiverUid);
+      let outgoingPath = userSubdocument(senderUid, 'sentRequests', receiverUid);
+      return !exists(senderFriendPath) && !exists(reverseIncomingPath) &&
+        (!exists(outgoingPath) || get(outgoingPath).data.status == 'rejected');
+    }
+
+    function acceptedFriendPairAfter(receiverUid, senderUid) {
+      let incomingPath = userSubdocument(receiverUid, 'requests', senderUid);
+      let outgoingPath = userSubdocument(senderUid, 'sentRequests', receiverUid);
+      let receiverFriendPath = userSubdocument(receiverUid, 'friends', senderUid);
+      let senderFriendPath = userSubdocument(senderUid, 'friends', receiverUid);
+      let incoming = get(incomingPath).data;
+      let outgoing = get(outgoingPath).data;
+      let receiverFriend = getAfter(receiverFriendPath).data;
+      let senderFriend = getAfter(senderFriendPath).data;
+      return request.auth.uid == receiverUid &&
+        exists(incomingPath) && exists(outgoingPath) && outgoing.status == 'pending' &&
+        !exists(receiverFriendPath) && !exists(senderFriendPath) &&
+        !existsAfter(incomingPath) && !existsAfter(outgoingPath) &&
+        existsAfter(receiverFriendPath) && existsAfter(senderFriendPath) &&
+        receiverFriend.friendUsername == incoming.fromUsername &&
+        receiverFriend.friendName == incoming.fromName &&
+        receiverFriend.friendAvatar == incoming.fromAvatar &&
+        senderFriend.friendUsername == outgoing.toUsername &&
+        senderFriend.friendName == outgoing.toName &&
+        senderFriend.friendAvatar == outgoing.toAvatar &&
+        receiverFriend.since == request.time && senderFriend.since == request.time;
+    }
+
+    function canCreateFriendRecord(ownerUid, friendUid, data) {
+      let receiverUid = request.auth.uid;
+      let senderUid = ownerUid == receiverUid ? friendUid : ownerUid;
+      let incomingPath = userSubdocument(receiverUid, 'requests', senderUid);
+      let outgoingPath = userSubdocument(senderUid, 'sentRequests', receiverUid);
+      let incoming = get(incomingPath).data;
+      let outgoing = get(outgoingPath).data;
+      return isAuthenticated() && (ownerUid == receiverUid || friendUid == receiverUid) &&
+        validFriendRecord(data) && acceptedFriendPairAfter(receiverUid, senderUid) &&
+        (ownerUid == receiverUid
+          ? data.friendUsername == incoming.fromUsername && data.friendName == incoming.fromName && data.friendAvatar == incoming.fromAvatar
+          : data.friendUsername == outgoing.toUsername && data.friendName == outgoing.toName && data.friendAvatar == outgoing.toAvatar);
+    }
+
+    function canDeleteIncomingRequest(receiverUid, senderUid) {
+      let outgoingPath = userSubdocument(senderUid, 'sentRequests', receiverUid);
+      let receiverUidInRequest = userSubdocument(receiverUid, 'requests', senderUid);
+      let receiverFriendPath = userSubdocument(receiverUid, 'friends', senderUid);
+      let senderFriendPath = userSubdocument(senderUid, 'friends', receiverUid);
+      let outgoing = get(outgoingPath).data;
+      return (
+          request.auth.uid == receiverUid &&
+          (existsAfter(outgoingPath) && getAfter(outgoingPath).data.status == 'rejected' ||
+            acceptedFriendPairAfter(receiverUid, senderUid))
+        ) || (
+          request.auth.uid == senderUid &&
+          outgoing.status == 'pending' &&
+          !existsAfter(outgoingPath) &&
+          !existsAfter(receiverUidInRequest) &&
+          !existsAfter(receiverFriendPath) && !existsAfter(senderFriendPath)
+        );
+    }
+
+    function canDeleteSentRequest(senderUid, receiverUid) {
+      let incomingPath = userSubdocument(receiverUid, 'requests', senderUid);
+      let outgoingPath = userSubdocument(senderUid, 'sentRequests', receiverUid);
+      let outgoing = resource.data;
+      return (
+          request.auth.uid == senderUid && outgoing.status == 'rejected'
+        ) || (
+          request.auth.uid == senderUid && outgoing.status == 'pending' &&
+          !existsAfter(incomingPath) && !existsAfter(outgoingPath)
+        ) || acceptedFriendPairAfter(receiverUid, senderUid);
+    }
+
+    function canRemoveFriendPair(ownerUid, friendUid) {
+      let currentFriendPath = userSubdocument(ownerUid, 'friends', friendUid);
+      let otherFriendPath = userSubdocument(friendUid, 'friends', ownerUid);
+      return isAuthenticated() && (request.auth.uid == ownerUid || request.auth.uid == friendUid) &&
+        !existsAfter(currentFriendPath) && !existsAfter(otherFriendPath);
+    }
+
     // ===============================================================
     // Rules
     // ===============================================================
@@ -143,15 +316,88 @@ service cloud.firestore {
         allow read, create, delete, update: if isOwner(uid);
       }
 
-      // Any further subcollections under users/{uid} covered by {document=**} for that user (settings/account, settings/notifications, settings/subscription, etc.)
-      match /{document=**} {
-        allow read, delete: if isOwner(uid);
-        allow create: if isOwner(uid) && (
-          document == /loginDetails/profile ? isValidProfile(request.resource.data) : true
+      // Incoming friend requests are keyed by the authenticated sender UID.
+      match /requests/{senderUid} {
+        allow read: if isOwner(uid);
+        allow create: if isAuthenticated() && senderUid == request.auth.uid && senderUid != uid &&
+          validIncomingRequest(request.resource.data) &&
+          canStartFriendRequest(senderUid, uid) &&
+          matchesOwnProfileCard(senderUid,
+            request.resource.data.fromUsername,
+            request.resource.data.fromName,
+            request.resource.data.fromAvatar) &&
+          matchingOutgoingAfter(uid, senderUid, request.resource.data);
+        allow delete: if canDeleteIncomingRequest(uid, senderUid);
+        allow update: if isAuthenticated() && request.auth.uid == senderUid && senderUid != uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fromUsername', 'fromName', 'fromAvatar']) &&
+          validFriendCardFields(request.resource.data, 'fromUsername', 'fromName', 'fromAvatar');
+      }
+
+      // Outgoing requests are stored by the sender and keyed by recipient UID.
+      match /sentRequests/{receiverUid} {
+        allow read: if isOwner(uid) || (
+          isAuthenticated() && request.auth.uid == receiverUid &&
+          exists(userSubdocument(receiverUid, 'requests', uid))
         );
-        allow update: if isOwner(uid) && (
-          document == /loginDetails/profile ? isValidProfileUpdate(request.resource.data, resource.data) : true
-        );
+        allow create: if isOwner(uid) && receiverUid != uid &&
+          validOutgoingRequest(request.resource.data) &&
+          canStartFriendRequest(uid, receiverUid) &&
+          matchesUsernameIndexCard(receiverUid,
+            request.resource.data.toUsername,
+            request.resource.data.toName,
+            request.resource.data.toAvatar) &&
+          matchingIncomingAfter(uid, receiverUid, request.resource.data);
+        allow update: if (
+            isAuthenticated() &&
+            request.auth.uid == receiverUid &&
+            (!('status' in resource.data) || resource.data.status == 'pending') &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+            request.resource.data.status == 'rejected' &&
+            exists(userSubdocument(receiverUid, 'requests', uid)) &&
+            !existsAfter(userSubdocument(receiverUid, 'requests', uid))
+          ) || (
+            isOwner(uid) && resource.data.status == 'rejected' &&
+            validOutgoingRequest(request.resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['toUsername', 'toName', 'toAvatar', 'createdAt', 'status']) &&
+            canStartFriendRequest(uid, receiverUid) &&
+            matchesUsernameIndexCard(receiverUid,
+              request.resource.data.toUsername,
+              request.resource.data.toName,
+              request.resource.data.toAvatar) &&
+            matchingIncomingAfter(uid, receiverUid, request.resource.data)
+          ) || (
+            isAuthenticated() && request.auth.uid == receiverUid && receiverUid != uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['toUsername', 'toName', 'toAvatar']) &&
+            validFriendCardFields(request.resource.data, 'toUsername', 'toName', 'toAvatar')
+          );
+        allow delete: if canDeleteSentRequest(uid, receiverUid);
+      }
+
+      match /friends/{friendUid} {
+        allow read: if isOwner(uid);
+        allow create: if canCreateFriendRecord(uid, friendUid, request.resource.data);
+        allow delete: if canRemoveFriendPair(uid, friendUid);
+        allow update: if isAuthenticated() && request.auth.uid == friendUid && friendUid != uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['friendUsername', 'friendName', 'friendAvatar']) &&
+          validFriendCardFields(request.resource.data, 'friendUsername', 'friendName', 'friendAvatar');
+      }
+
+      // Preserve owner access for the existing direct user subcollections while
+      // keeping Friends writes governed by the paired-document checks above.
+      match /{collectionName}/{documentId} {
+        allow read, delete: if isOwner(uid) &&
+          collectionName != 'requests' && collectionName != 'sentRequests' && collectionName != 'friends' &&
+          !(collectionName == 'loginDetails' && documentId == 'profile');
+        allow create, update: if isOwner(uid) &&
+          collectionName != 'requests' && collectionName != 'sentRequests' && collectionName != 'friends' &&
+          !(collectionName == 'loginDetails' && documentId == 'profile');
+      }
+
+      // Preserve the existing owner access for deeper subcollections while
+      // keeping profile validation and Friends collections scoped above.
+      match /{collectionName}/{documentId}/{nestedCollection}/{nestedDocument=**} {
+        allow read, write: if isOwner(uid) &&
+          collectionName != 'requests' && collectionName != 'sentRequests' && collectionName != 'friends';
       }
     }
 
@@ -164,9 +410,36 @@ service cloud.firestore {
     // Global uniqueness index for usernames
     match /usernames/{name} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      function matchesCanonicalIndex(data) {
+        let account = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/settings/account).data;
+        let profile = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/loginDetails/profile).data;
+        let canonicalName = ('displayName' in profile && profile.displayName is string && profile.displayName.size() > 0)
+          ? profile.displayName
+          : data.username.split('#')[0];
+        return data.keys().hasAll(['uid', 'createdAt', 'username', 'usernameLower', 'publicName', 'photoURL']) &&
+          data.keys().hasOnly(['uid', 'createdAt', 'username', 'usernameLower', 'publicName', 'displayName', 'photoURL']) &&
+          data.uid is string && data.uid == request.auth.uid &&
+          data.createdAt is timestamp &&
+          data.username is string && data.username.size() > 0 && data.username.size() <= 64 &&
+          data.usernameLower is string && data.usernameLower.size() > 0 && data.usernameLower.size() <= 64 &&
+          data.publicName is string && data.publicName.size() > 0 && data.publicName.size() <= 100 &&
+          (!('displayName' in data) || data.displayName == data.publicName) &&
+          (data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 2048)) &&
+          data.usernameLower == name &&
+          data.usernameLower == account.usernameLower &&
+          data.username == account.username &&
+          data.publicName == canonicalName &&
+          data.photoURL == (('photoURL' in profile) ? profile.photoURL : null);
+      }
+
+      allow create: if isAuthenticated() && matchesCanonicalIndex(request.resource.data) &&
+        request.resource.data.createdAt == request.time;
       allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
-      allow update: if false;
+      allow update: if isAuthenticated() && resource.data.uid == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdAt', 'username', 'usernameLower', 'publicName', 'displayName', 'photoURL']) &&
+        (request.resource.data.createdAt == resource.data.createdAt ||
+          (!('createdAt' in resource.data) && request.resource.data.createdAt == request.time)) &&
+        matchesCanonicalIndex(request.resource.data);
     }
 
     // Global uniqueness index and lookup for roomCodes

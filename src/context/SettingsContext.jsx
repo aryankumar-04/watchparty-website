@@ -13,7 +13,9 @@ import {
   createPasswordForGoogleUser as apiCreatePassword,
   hasPasswordProvider,
   deleteUserAccountCompletely as apiDeleteAccount,
+  syncUsernamePublicFields,
 } from '../services/settingsService';
+import { retryPendingFriendProfileFanout } from '../services/friendsService';
 import { getAvatarBlob, saveAvatarBlob, deleteAvatarBlob } from '../services/avatarStorage';
 import {
   isNetworkError,
@@ -140,10 +142,15 @@ export function SettingsProvider({ children }) {
       const newAccount = aSnap?.exists() ? aSnap.data() : (cached?.account || null);
       const newNotif = nSnap?.exists() ? nSnap.data() : (cached?.notifications || null);
       const newSub = sSnap?.exists() ? sSnap.data() : (cached?.subscription || null);
+      const syncedProfile = await syncUsernamePublicFields(user, {
+        profile: newProfile,
+        account: newAccount,
+      }) || newProfile;
+      void retryPendingFriendProfileFanout(uid).catch(() => {});
 
-      if (newProfile) {
-        lastServerProfileRef.current = newProfile;
-        setProfile(newProfile);
+      if (syncedProfile) {
+        lastServerProfileRef.current = syncedProfile;
+        setProfile(syncedProfile);
       }
       if (newAccount) {
         lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...newAccount };
@@ -159,7 +166,7 @@ export function SettingsProvider({ children }) {
       }
 
       updateUserCache(uid, {
-        profile: newProfile,
+        profile: syncedProfile,
         account: newAccount,
         notifications: newNotif,
         subscription: newSub,
@@ -231,6 +238,8 @@ export function SettingsProvider({ children }) {
       if (auth.currentUser) {
         await auth.currentUser.reload().catch(() => {});
       }
+
+      void retryPendingFriendProfileFanout(user.uid).catch(() => {});
 
       // Re-read any ambiguous documents directly from the server
       if (ambiguousDocsRef.current.size > 0) {

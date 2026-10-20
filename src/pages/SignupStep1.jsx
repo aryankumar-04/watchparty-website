@@ -82,6 +82,10 @@ export default function SignupStep1() {
   const handleContinue = (e) => {
     e.preventDefault()
     if (validateDOB()) {
+      const formattedMonth = String(month).padStart(2, '0')
+      const formattedDay = String(day).padStart(2, '0')
+      const dob = `${year}-${formattedMonth}-${formattedDay}`
+      sessionStorage.setItem('signup_dob', dob)
       navigate('/signup/step-2')
     }
   }

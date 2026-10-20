@@ -7,6 +7,8 @@ import SubscriptionSettings from '../components/settings/SubscriptionSettings'
 import NotificationSettings from '../components/settings/NotificationSettings'
 import IntegrationSettings from '../components/settings/IntegrationSettings'
 import { ChevronRight, ChevronLeft } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import { useSettings } from '../context/SettingsContext'
 
 // Filled / Exact SVG Icons matching Hyperbeam web specification
 function AccountIcon({ className = 'w-5 h-5 mr-4 flex-shrink-0' }) {
@@ -108,27 +110,52 @@ export default function SettingsView() {
     navigate(`/settings/${tabId}`)
   }
 
+  const { logout } = useAuth()
+  const { settingsLoadError } = useSettings()
+
   const handleMobileBack = () => {
     navigate('/settings')
   }
 
-  const handleLogout = () => {
-    navigate('/login')
+  const handleLogout = async () => {
+    try {
+      await logout()
+    } catch (err) {
+      console.error('Logout error:', err)
+    }
+    navigate('/')
   }
 
   const renderActiveContent = () => {
+    let content = null
     switch (activeTab) {
       case 'account':
-        return <AccountSettings />
+        content = <AccountSettings />
+        break
       case 'subscription':
-        return <SubscriptionSettings />
+        content = <SubscriptionSettings />
+        break
       case 'notifications':
-        return <NotificationSettings />
+        content = <NotificationSettings />
+        break
       case 'integrations':
-        return <IntegrationSettings />
+        content = <IntegrationSettings />
+        break
       default:
-        return <AccountSettings />
+        content = <AccountSettings />
+        break
     }
+
+    return (
+      <>
+        {settingsLoadError && (
+          <div className="text-[#e66868] text-sm mb-4 font-normal">
+            {settingsLoadError}
+          </div>
+        )}
+        {content}
+      </>
+    )
   }
 
   // Active subpage on mobile is only active if tab is in URL

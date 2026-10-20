@@ -1,10 +1,14 @@
-import React, { useState } from 'react'
-import { subscriptionPlan, premiumPerks } from '../../data/mockData'
-import { Check, X, Sparkles } from 'lucide-react'
+import React from 'react'
+import { premiumPerks } from '../../data/mockData'
+import { useSettings } from '../../context/SettingsContext'
+import ComingSoonPopover from '../common/ComingSoonPopover'
 
 export default function SubscriptionSettings() {
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
-  const [currentPlan, setCurrentPlan] = useState(subscriptionPlan)
+  const { subscriptionSettings } = useSettings()
+
+  const planName = subscriptionSettings?.plan
+    ? subscriptionSettings.plan.charAt(0).toUpperCase() + subscriptionSettings.plan.slice(1)
+    : 'Free'
 
   const renderPerkIcon = (iconKey) => {
     switch (iconKey) {
@@ -83,16 +87,17 @@ export default function SubscriptionSettings() {
         {/* Content row */}
         <div className="flex items-center justify-between min-w-0 gap-3">
           <span className="text-[16px] font-normal text-white truncate min-w-0">
-            {currentPlan.name || 'Free'}
+            {planName}
           </span>
 
-          <button
-            type="button"
-            onClick={() => setShowUpgradeModal(true)}
-            className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors flex items-center justify-center cursor-pointer flex-shrink-0"
-          >
-            Upgrade
-          </button>
+          <ComingSoonPopover>
+            <button
+              type="button"
+              className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors flex items-center justify-center cursor-pointer flex-shrink-0"
+            >
+              Upgrade
+            </button>
+          </ComingSoonPopover>
         </div>
       </section>
 
@@ -129,72 +134,6 @@ export default function SubscriptionSettings() {
           ))}
         </div>
       </div>
-
-      {/* Upgrade Modal */}
-      {showUpgradeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className="bg-[#1e2026] border border-white/10 rounded-2xl p-6 md:p-8 max-w-lg w-full shadow-2xl animate-in fade-in zoom-in-95 relative">
-            <button
-              type="button"
-              onClick={() => setShowUpgradeModal(false)}
-              className="absolute top-4 right-4 p-1.5 text-white/50 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-[#a888ff]/15 flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-[#a888ff]" />
-              </div>
-              <h3 className="text-xl font-bold font-plein text-white">
-                Upgrade to Hyperbeam Premium
-              </h3>
-            </div>
-
-            <p className="text-sm text-white/70 mb-6 leading-relaxed">
-              Unlock the complete Hyperbeam experience for you and all your room members!
-            </p>
-
-            <div className="flex flex-col gap-2.5 mb-6">
-              {[
-                'Unlimited streaming with zero timeouts',
-                'Ultra HD video & high-bitrate audio',
-                'Save states for your web tabs & extensions',
-                'Custom vanity room URLs',
-                'Exclusive Discord subscriber role & perks',
-              ].map((benefit, i) => (
-                <div key={i} className="flex items-center gap-2.5 text-sm text-white/90">
-                  <div className="w-4 h-4 rounded-full bg-[#a888ff]/20 flex items-center justify-center flex-shrink-0">
-                    <Check className="w-3 h-3 text-[#a888ff] stroke-[3]" />
-                  </div>
-                  <span>{benefit}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentPlan({ name: 'Subscriber', badge: 'Subscriber', canUpgrade: false })
-                  setShowUpgradeModal(false)
-                }}
-                className="w-full bg-[#a888ff] hover:bg-[#9674ff] text-black font-semibold text-sm py-3 rounded-[6px] cursor-pointer transition-all shadow-md text-center"
-              >
-                Start Premium Trial ($4.99 / mo)
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowUpgradeModal(false)}
-                className="w-full text-white/60 hover:text-white text-xs py-2 transition-colors cursor-pointer"
-              >
-                Maybe later
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

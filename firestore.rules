@@ -1,0 +1,147 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Must match request.auth.uid)
+// Fields:
+//   - uid: string (required, immutable) - The user's Firebase Auth UID
+//   - createdAt: timestamp (required, immutable) - Account creation timestamp
+//
+// Subcollection: users/{uid}/loginDetails
+// Document ID: profile
+// Fields:
+//   - dateOfBirth: string | timestamp (optional/required) - Date of birth
+//   - email: string (required) - User's email address
+//   - displayName: string (optional) - User's display name
+//   - photoURL: string (optional) - User's avatar URL
+//   - provider: string (required) - Auth provider identifier
+//   - createdAt: timestamp (required, immutable) - Profile creation timestamp
+//   - lastLoginAt: timestamp (required) - Last login timestamp
+//
+// Subcollection: users/{uid}/settings
+// Document IDs: account, notifications, subscription
+//
+// Subcollections: users/{uid}/**
+// Any further subcollections under users/{uid} are covered for that user
+// by {document=**}, strictly requiring request.auth != null && request.auth.uid == uid.
+//
+// Collection: usernames/{name}
+// Document ID: {name} (lowercase username string)
+// Fields:
+//   - uid: string - user's uid
+//   - createdAt: timestamp
+//
+// Global Policy:
+// All other documents and collections in Firestore are denied by default.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the document path
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate root user document: users/{uid}
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'createdAt']) &&
+        data.uid is string &&
+        data.uid == uid &&
+        data.uid == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    // Validate update on root user document: users/{uid}
+    function isValidUserUpdate(newData, oldData, uid) {
+      return isValidUser(newData, uid) &&
+        newData.uid == oldData.uid &&
+        newData.createdAt == oldData.createdAt;
+    }
+
+    // Validate profile document: users/{uid}/loginDetails/profile
+    function isValidProfile(data) {
+      return data.keys().hasAll(['email', 'provider', 'createdAt', 'lastLoginAt']) &&
+        (data.dateOfBirth == null || (data.dateOfBirth is string && data.dateOfBirth.size() > 0 && data.dateOfBirth.size() <= 50) || data.dateOfBirth is timestamp) &&
+        data.email is string && isValidEmail(data.email) && data.email.size() <= 255 &&
+        data.provider is string && data.provider.size() > 0 && data.provider.size() <= 50 &&
+        data.createdAt is timestamp &&
+        data.lastLoginAt is timestamp &&
+        (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 2048));
+    }
+
+    // Validate update on profile document: users/{uid}/loginDetails/profile
+    function isValidProfileUpdate(newData, oldData) {
+      return isValidProfile(newData) &&
+        newData.createdAt == oldData.createdAt;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    // Global Default Deny: all documents denied by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // User document and all nested paths under users/{uid}/**
+    match /users/{uid} {
+      // Document: users/{uid}
+      allow read, delete: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUser(request.resource.data, uid);
+      allow update: if isOwner(uid) && isValidUserUpdate(request.resource.data, resource.data, uid);
+
+      // Subcollection: users/{uid}/loginDetails
+      // Document: profile
+      match /loginDetails/profile {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidProfile(request.resource.data);
+        allow update: if isOwner(uid) && isValidProfileUpdate(request.resource.data, resource.data);
+      }
+
+      // Any further subcollections under users/{uid} covered by {document=**} for that user (settings/account, settings/notifications, settings/subscription, etc.)
+      match /{document=**} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && (
+          document == /loginDetails/profile ? isValidProfile(request.resource.data) : true
+        );
+        allow update: if isOwner(uid) && (
+          document == /loginDetails/profile ? isValidProfileUpdate(request.resource.data, resource.data) : true
+        );
+      }
+    }
+
+    // Global uniqueness index for usernames
+    match /usernames/{name} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+  }
+}

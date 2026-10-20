@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import AppSidebar from '../components/common/AppSidebar'
 import MobileBottomNav from '../components/common/MobileBottomNav'
 import RoomCard from '../components/dashboard/RoomCard'
-import { currentUser, initialRooms, bannerOptions } from '../data/mockData'
+import { initialRooms, bannerOptions } from '../data/mockData'
+import { useSettings } from '../context/SettingsContext'
 import { Plus, Check } from 'lucide-react'
 
 export default function RoomsDashboard() {
   const navigate = useNavigate()
+  const { displayName, avatarSrc, user } = useSettings()
   const [rooms, setRooms] = useState(initialRooms)
   const [isRotating, setIsRotating] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState(false)
@@ -17,13 +19,13 @@ export default function RoomsDashboard() {
     const nextBanner = bannerOptions[(nextIndex - 1) % bannerOptions.length]
     const newRoom = {
       id: `room-${Date.now()}`,
-      name: `${currentUser?.name || 'Mute Shadow'}'s Room ${nextIndex}`,
+      name: `${displayName || 'User'}'s Room ${nextIndex}`,
       bannerUrl: nextBanner,
       avatarUrl: '/assets/icons/room-avatar.png',
       owner: {
-        id: currentUser?.id || 'user-mute-shadow',
-        name: currentUser?.name || 'Mute Shadow',
-        avatarUrl: currentUser?.avatarUrl || '/assets/icons/avatar-mute-shadow.png',
+        id: user?.uid || 'user',
+        name: displayName || 'User',
+        avatarUrl: avatarSrc,
       },
       status: 'offline',
       onlineCount: 1,

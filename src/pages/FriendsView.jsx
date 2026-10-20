@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
 import AppSidebar from '../components/common/AppSidebar'
 import MobileBottomNav from '../components/common/MobileBottomNav'
-import { currentUser, friendsList } from '../data/mockData'
+import { friendsList } from '../data/mockData'
+import { useSettings } from '../context/SettingsContext'
 import { Check, X, Clock } from 'lucide-react'
 
 export default function FriendsView() {
+  const { tag, username } = useSettings()
   const [activeTab, setActiveTab] = useState('all') // 'all' | 'pending'
   const [friends, setFriends] = useState(friendsList.all || [])
   const [pendingRequests, setPendingRequests] = useState(friendsList.pending || [])
@@ -14,7 +16,8 @@ export default function FriendsView() {
   const [addFeedback, setAddFeedback] = useState('')
 
   const handleShare = () => {
-    const inviteUrl = `${window.location.origin}/friends?invite=${currentUser?.tag ? currentUser.tag.replace('#', '') : 'mute-shadow'}`
+    const inviteParam = tag ? tag.replace('#', '') : (username || 'user')
+    const inviteUrl = `${window.location.origin}/friends?invite=${inviteParam}`
     if (navigator.clipboard) {
       navigator.clipboard.writeText(inviteUrl)
       setCopyFeedback(true)

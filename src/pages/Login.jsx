@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthHeader from '../components/common/AuthHeader'
 import FloatInput from '../components/common/FloatInput'
+import { loginWithEmail, loginWithGoogle, getAuthErrorMessage } from '../services/authService'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -11,6 +12,8 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [emailError, setEmailError] = useState('')
   const [passwordError, setPasswordError] = useState('')
+  const [googleError, setGoogleError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [touched, setTouched] = useState({ email: false, password: false })
 
   // Validation Logic
@@ -42,6 +45,7 @@ export default function Login() {
         setEmailError('')
       }
     }
+    if (googleError) setGoogleError('')
   }
 
   const handlePasswordChange = (e) => {
@@ -53,6 +57,7 @@ export default function Login() {
         setPasswordError('')
       }
     }
+    if (googleError) setGoogleError('')
   }
 
   // Handlers for Blur - validate after user touches the field
@@ -69,9 +74,12 @@ export default function Login() {
   }
 
   // Form Submission Handler
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    if (isSubmitting) return
+
     setTouched({ email: true, password: true })
+    setGoogleError('')
 
     const eErr = validateEmail(email)
     const pErr = validatePassword(password)
@@ -80,12 +88,39 @@ export default function Login() {
     setPasswordError(pErr)
 
     if (!eErr && !pErr) {
-      navigate('/rooms')
+      setIsSubmitting(true)
+      try {
+        await loginWithEmail(email, password)
+        navigate('/room')
+      } catch (err) {
+        const message = getAuthErrorMessage(err)
+        if (message) {
+          setPasswordError(message)
+        }
+      } finally {
+        setIsSubmitting(false)
+      }
     }
   }
 
-  const handleGoogleLogin = () => {
-    navigate('/rooms')
+  const handleGoogleLogin = async () => {
+    if (isSubmitting) return
+    setIsSubmitting(true)
+    setGoogleError('')
+    setEmailError('')
+    setPasswordError('')
+
+    try {
+      await loginWithGoogle()
+      navigate('/room')
+    } catch (err) {
+      const message = getAuthErrorMessage(err)
+      if (message) {
+        setGoogleError(message)
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -115,6 +150,7 @@ export default function Login() {
                 onChange={handleEmailChange}
                 onBlur={handleEmailBlur}
                 error={emailError}
+                autoComplete="email"
                 autoFocus
               />
 
@@ -126,20 +162,25 @@ export default function Login() {
                 onChange={handlePasswordChange}
                 onBlur={handlePasswordBlur}
                 error={passwordError}
+                autoComplete="current-password"
               />
 
               {/* Actions Row */}
               <div className="flex items-center justify-between w-full h-[56px] mt-2 mb-4 select-none">
                 <a
                   href="#forgot-password"
-                  onClick={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setGoogleError('')
+                  }}
                   className="h-[44px] flex items-center text-[#a888ff] hover:underline text-sm md:text-base font-semibold select-none cursor-pointer"
                 >
                   Forgot password?
                 </a>
                 <button
                   type="submit"
-                  className="w-[74.16px] min-w-[74.16px] h-[44px] bg-[#a888ff] hover:bg-[#956fff] active:translate-y-[1px] text-black font-semibold text-base px-[16px] py-0 rounded-[4px] flex items-center justify-center transition-all select-none shadow-sm cursor-pointer"
+                  disabled={isSubmitting}
+                  className="w-[74.16px] min-w-[74.16px] h-[44px] bg-[#a888ff] hover:bg-[#956fff] active:translate-y-[1px] text-black font-semibold text-base px-[16px] py-0 rounded-[4px] flex items-center justify-center transition-all select-none shadow-sm cursor-pointer disabled:opacity-70"
                 >
                   Log in
                 </button>
@@ -157,7 +198,8 @@ export default function Login() {
               <button
                 type="button"
                 onClick={handleGoogleLogin}
-                className="w-full h-[44px] bg-white/[0.08] hover:bg-white/[0.12] active:translate-y-[1px] border border-white/[0.16] text-white font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none mb-6"
+                disabled={isSubmitting}
+                className="w-full h-[44px] bg-white/[0.08] hover:bg-white/[0.12] active:translate-y-[1px] border border-white/[0.16] text-white font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none mb-6 disabled:opacity-70"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path
@@ -179,6 +221,12 @@ export default function Login() {
                 </svg>
                 <span>Log in with Google</span>
               </button>
+
+              {googleError && (
+                <small className="text-[#e66868] text-xs -mt-4 mb-4 text-left select-none block font-normal">
+                  {googleError}
+                </small>
+              )}
             </form>
           </div>
 
@@ -187,6 +235,7 @@ export default function Login() {
             <span>New to Hyperbeam? </span>
             <Link
               to="/signup"
+              onClick={() => setGoogleError('')}
               className="text-[#a888ff] hover:underline font-semibold"
             >
               Create an account.

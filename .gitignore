@@ -1,5 +1,25 @@
+# Dependencies
+node_modules/
+
+# Production builds
+dist/
+dist-ssr/
+build/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+*.local
+
+# Firebase
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
 # Logs
-logs
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -7,14 +27,26 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Dependencies
-node_modules/
-dist/
-dist-ssr/
-*.local
+# Testing & Coverage
+coverage/
+*.lcov
 
-# Editor directories and files
-.vscode/
+# TypeScript / Build cache
+*.tsbuildinfo
+.eslintcache
+.cache/
+tmp/
+temp/
+
+# Deployments & Cloud
+.vercel/
+
+# Editor & IDE directories
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
 .idea/
 *.suo
 *.ntvs*
@@ -22,7 +54,7 @@ dist-ssr/
 *.sln
 *.sw?
 
-# OS generated files
+# Operating System files
 .DS_Store
 .DS_Store?
 ._*
@@ -31,14 +63,7 @@ dist-ssr/
 ehthumbs.db
 Thumbs.db
 
-# Environment variables
-.env
-.env.*
-!.env.example
-
-# Temporary / Cache
-.eslintcache
-*.tsbuildinfo
-.cache/
-tmp/
-temp/
+# Scratch / Local analysis outputs
+scratch/
+*.report.json
+*recon*.json

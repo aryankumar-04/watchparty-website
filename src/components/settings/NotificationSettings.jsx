@@ -1,5 +1,6 @@
-import React, { useState } from 'react'
-import { initialNotificationSettings } from '../../data/mockData'
+import React, { useState, useEffect } from 'react'
+import { useSettings } from '../../context/SettingsContext'
+import { getNetworkMessage } from '../../services/networkUtils'
 
 function Checkbox({ checked, onChange, disabled = false, ariaLabel }) {
   return (
@@ -31,14 +32,54 @@ function Checkbox({ checked, onChange, disabled = false, ariaLabel }) {
 }
 
 export default function NotificationSettings() {
-  const [pushOnSessionStart, setPushOnSessionStart] = useState(
-    initialNotificationSettings.pushOnSessionStart || false
-  )
-  const [emailOnSessionStart, setEmailOnSessionStart] = useState(
-    initialNotificationSettings.emailOnSessionStart !== undefined
-      ? initialNotificationSettings.emailOnSessionStart
+  const { notificationSettings, updateNotifications } = useSettings()
+
+  const [pushError, setPushError] = useState('')
+  const [emailError, setEmailError] = useState('')
+  const [isUpdatingPush, setIsUpdatingPush] = useState(false)
+  const [isUpdatingEmail, setIsUpdatingEmail] = useState(false)
+
+  // Immediately stop spinners and disabled states when browser goes offline
+  useEffect(() => {
+    const handleOffline = () => {
+      setIsUpdatingPush(false)
+      setIsUpdatingEmail(false)
+    }
+    window.addEventListener('offline', handleOffline)
+    return () => window.removeEventListener('offline', handleOffline)
+  }, [])
+
+  const pushSessionStart = Boolean(notificationSettings?.pushSessionStart)
+  const emailSessionStart =
+    notificationSettings?.emailSessionStart !== undefined
+      ? Boolean(notificationSettings.emailSessionStart)
       : true
-  )
+
+  const handleTogglePush = async (newValue) => {
+    if (isUpdatingPush) return
+    setIsUpdatingPush(true)
+    setPushError('')
+    try {
+      await updateNotifications({ pushSessionStart: newValue })
+    } catch (err) {
+      setPushError(getNetworkMessage(err))
+    } finally {
+      setIsUpdatingPush(false)
+    }
+  }
+
+  const handleToggleEmail = async (newValue) => {
+    if (isUpdatingEmail) return
+    setIsUpdatingEmail(true)
+    setEmailError('')
+    try {
+      await updateNotifications({ emailSessionStart: newValue })
+    } catch (err) {
+      setEmailError(getNetworkMessage(err))
+    } finally {
+      setIsUpdatingEmail(false)
+    }
+  }
 
   return (
     <div className="flex flex-col select-none w-full max-w-[720px]">
@@ -53,12 +94,13 @@ export default function NotificationSettings() {
         {/* Toggle checkbox row */}
         <div
           className="flex items-start gap-3.5 cursor-pointer group min-w-0"
-          onClick={() => setPushOnSessionStart(!pushOnSessionStart)}
+          onClick={() => handleTogglePush(!pushSessionStart)}
         >
           <div className="mt-0.5 flex-shrink-0">
             <Checkbox
-              checked={pushOnSessionStart}
-              onChange={setPushOnSessionStart}
+              checked={pushSessionStart}
+              onChange={handleTogglePush}
+              disabled={isUpdatingPush}
               ariaLabel="Notify me when a session starts (push)"
             />
           </div>
@@ -72,6 +114,12 @@ export default function NotificationSettings() {
             </span>
           </div>
         </div>
+
+        {pushError && (
+          <span className="text-[#e66868] text-xs mt-2 ml-10 font-normal block">
+            {pushError}
+          </span>
+        )}
       </section>
 
       {/* ======================================================== */}
@@ -85,12 +133,13 @@ export default function NotificationSettings() {
         {/* Toggle checkbox row */}
         <div
           className="flex items-start gap-3.5 cursor-pointer group min-w-0"
-          onClick={() => setEmailOnSessionStart(!emailOnSessionStart)}
+          onClick={() => handleToggleEmail(!emailSessionStart)}
         >
           <div className="mt-0.5 flex-shrink-0">
             <Checkbox
-              checked={emailOnSessionStart}
-              onChange={setEmailOnSessionStart}
+              checked={emailSessionStart}
+              onChange={handleToggleEmail}
+              disabled={isUpdatingEmail}
               ariaLabel="Notify me when a session starts (email)"
             />
           </div>
@@ -104,8 +153,13 @@ export default function NotificationSettings() {
             </span>
           </div>
         </div>
+
+        {emailError && (
+          <span className="text-[#e66868] text-xs mt-2 ml-10 font-normal block">
+            {emailError}
+          </span>
+        )}
       </section>
     </div>
   )
 }
-

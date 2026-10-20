@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react'
-import {
-  currentUser,
-  profileColors,
-  themeOptions,
-} from '../../data/mockData'
+import { useNavigate } from 'react-router-dom'
+import { profileColors, themeOptions } from '../../data/mockData'
+import { useSettings } from '../../context/SettingsContext'
+import { auth, googleProvider } from '../../services/firebase'
+import { reauthenticateWithPopup } from 'firebase/auth'
+import getCroppedImg from '../../utils/cropImage'
+import Cropper from 'react-easy-crop'
 import {
   Star,
   MoreVertical,
@@ -11,19 +13,32 @@ import {
   ChevronDown,
   X,
   AlertTriangle,
+  Pencil,
 } from 'lucide-react'
+import { isNetworkError, getNetworkMessage } from '../../services/networkUtils'
 
 export default function AccountSettings() {
-  // Current user state
-  const [user, setUser] = useState(currentUser)
-
-  // Profile appearance state
-  const [selectedColorName, setSelectedColorName] = useState(currentUser.profileColor || 'Purple')
-  const [selectedTheme, setSelectedTheme] = useState(currentUser.theme || 'Default')
-  const [forceAutoplayChat, setForceAutoplayChat] = useState(currentUser.forceAutoplayChat || false)
-  const [autoplayAnimatedAvatars, setAutoplayAnimatedAvatars] = useState(
-    currentUser.autoplayAnimatedAvatars !== undefined ? currentUser.autoplayAnimatedAvatars : true
-  )
+  const navigate = useNavigate()
+  const {
+    displayName,
+    username,
+    email,
+    avatarSrc,
+    profileColor,
+    theme,
+    forceAutoplayMedia,
+    autoplayAnimatedAvatars,
+    hasPassword,
+    updateAccount,
+    changeUsername,
+    changeDisplayName,
+    changePassword,
+    verifyPassword,
+    createPassword,
+    deleteAccount,
+    uploadCustomAvatar,
+    removeAvatar,
+  } = useSettings()
 
   // Dropdown & menu open states
   const [isColorDropdownOpen, setIsColorDropdownOpen] = useState(false)
@@ -36,40 +51,70 @@ export default function AccountSettings() {
   const avatarMenuRef = useRef(null)
   const fileInputRef = useRef(null)
 
-  // Modal visibility states
+  // Modals visibility states
+  const [showNameModal, setShowNameModal] = useState(false)
   const [showUsernameModal, setShowUsernameModal] = useState(false)
-  const [showEmailModal, setShowEmailModal] = useState(false)
   const [showPasswordModal, setShowPasswordModal] = useState(false)
+  const [showCreatePasswordModal, setShowCreatePasswordModal] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [showCropperModal, setShowCropperModal] = useState(false)
+
+  // Modal 0: Update Display Name state
+  const [nameModalInput, setNameModalInput] = useState('')
+  const [nameModalError, setNameModalError] = useState('')
+  const [isSavingName, setIsSavingName] = useState(false)
 
   // Modal 1: Update Username state
   const [usernameModalInput, setUsernameModalInput] = useState('')
   const [tagModalInput, setTagModalInput] = useState('')
   const [usernameModalError, setUsernameModalError] = useState('')
-  const [usernameModalTouched, setUsernameModalTouched] = useState(false)
+  const [isSavingUsername, setIsSavingUsername] = useState(false)
 
-  // Modal 2: Update Email state
-  const [emailModalInput, setEmailModalInput] = useState('')
-  const [emailCurrentPassword, setEmailCurrentPassword] = useState('')
-  const [emailModalError, setEmailModalError] = useState('')
-  const [emailPasswordError, setEmailPasswordError] = useState('')
-  const [emailModalTouched, setEmailModalTouched] = useState(false)
-  const [emailPasswordTouched, setEmailPasswordTouched] = useState(false)
+  // Modal 2: Create Password state (Google-only user)
+  const [createPasswordStep, setCreatePasswordStep] = useState(1) // 1 = Verify Google, 2 = Set Password
+  const [isVerifyingGoogle, setIsVerifyingGoogle] = useState(false)
+  const [createPasswordGoogleError, setCreatePasswordGoogleError] = useState('')
+  const [createPasswordInput, setCreatePasswordInput] = useState('')
+  const [createConfirmInput, setCreateConfirmInput] = useState('')
+  const [createPasswordError, setCreatePasswordError] = useState('')
+  const [createConfirmError, setCreateConfirmError] = useState('')
+  const [isSavingCreatePassword, setIsSavingCreatePassword] = useState(false)
 
   // Modal 3: Update Password state
-  const [newPasswordInput, setNewPasswordInput] = useState('')
   const [passwordCurrentPassword, setPasswordCurrentPassword] = useState('')
-  const [newPasswordModalError, setNewPasswordModalError] = useState('')
-  const [passwordModalError, setPasswordModalError] = useState('')
-  const [newPasswordModalTouched, setNewPasswordModalTouched] = useState(false)
-  const [passwordModalTouched, setPasswordModalTouched] = useState(false)
+  const [newPasswordInput, setNewPasswordInput] = useState('')
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('')
+  const [passwordCurrentError, setPasswordCurrentError] = useState('')
+  const [newPasswordError, setNewPasswordError] = useState('')
+  const [confirmPasswordError, setConfirmPasswordError] = useState('')
+  const [isSavingPassword, setIsSavingPassword] = useState(false)
+  const [isCurrentPasswordVerified, setIsCurrentPasswordVerified] = useState(false)
+  const [isCheckingCurrentPassword, setIsCheckingCurrentPassword] = useState(false)
+
+  const currentPasswordDebounceRef = useRef(null)
+  const currentPasswordSeqRef = useRef(0)
+  const newPasswordInputRef = useRef(null)
 
   // Modal 4: Delete Account state
   const [deleteCurrentPassword, setDeleteCurrentPassword] = useState('')
   const [deleteModalError, setDeleteModalError] = useState('')
-  const [deleteModalTouched, setDeleteModalTouched] = useState(false)
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false)
 
-  // Success toast
+  // Avatar Cropper state
+  const [cropperImage, setCropperImage] = useState(null)
+  const [crop, setCrop] = useState({ x: 0, y: 0 })
+  const [zoom, setZoom] = useState(1)
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null)
+  const [isCropping, setIsCropping] = useState(false)
+  const [cropperModalError, setCropperModalError] = useState('')
+  const [avatarOverviewError, setAvatarOverviewError] = useState('')
+  const [isCurrentPasswordNetworkError, setIsCurrentPasswordNetworkError] = useState(false)
+  const [profileColorError, setProfileColorError] = useState('')
+  const [themeError, setThemeError] = useState('')
+  const [autoplayMediaError, setAutoplayMediaError] = useState('')
+  const [autoplayAvatarsError, setAutoplayAvatarsError] = useState('')
+
+  // Toast
   const [successToast, setSuccessToast] = useState('')
 
   const triggerToast = (msg) => {
@@ -79,20 +124,8 @@ export default function AccountSettings() {
 
   // Active color item
   const activeColorObj =
-    profileColors.find((c) => c.value === selectedColorName) || profileColors[0]
+    profileColors.find((c) => c.value === profileColor) || profileColors[0]
   const activeColorHex = activeColorObj ? activeColorObj.hex : '#a888ff'
-
-  // Email validation helper
-  const validateEmail = (val) => {
-    if (!val || val.trim().length === 0) {
-      return 'Email cannot be empty'
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(val.trim())) {
-      return 'Invalid email format'
-    }
-    return ''
-  }
 
   // Close menus/dropdowns on outside click
   useEffect(() => {
@@ -118,156 +151,514 @@ export default function AccountSettings() {
         setIsColorDropdownOpen(false)
         setIsThemeDropdownOpen(false)
         setIsAvatarMenuOpen(false)
+        setShowNameModal(false)
         setShowUsernameModal(false)
-        setShowEmailModal(false)
-        setShowPasswordModal(false)
+        handleClosePasswordModal()
+        handleCloseCreatePasswordModal()
         setShowDeleteModal(false)
+        setShowCropperModal(false)
       }
     }
     document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      if (currentPasswordDebounceRef.current) {
+        clearTimeout(currentPasswordDebounceRef.current)
+      }
+    }
+  }, [])
+
+  // Immediately stop spinners and disabled states when browser goes offline
+  useEffect(() => {
+    const handleOffline = () => {
+      setIsSavingName(false)
+      setIsSavingUsername(false)
+      setIsSavingPassword(false)
+      setIsSavingCreatePassword(false)
+      setIsDeletingAccount(false)
+      setIsCropping(false)
+      setIsVerifyingGoogle(false)
+      setIsCheckingCurrentPassword(false)
+    }
+    window.addEventListener('offline', handleOffline)
+    return () => window.removeEventListener('offline', handleOffline)
   }, [])
 
   // Avatar handlers
-  const handleAvatarChange = (e) => {
+  const handleAvatarFileSelected = (e) => {
     const file = e.target.files?.[0]
     if (file) {
-      const url = URL.createObjectURL(file)
-      setUser((prev) => ({ ...prev, avatarUrl: url }))
+      const reader = new FileReader()
+      reader.addEventListener('load', () => {
+        setCropperImage(reader.result)
+        setCrop({ x: 0, y: 0 })
+        setZoom(1)
+        setShowCropperModal(true)
+      })
+      reader.readAsDataURL(file)
+    }
+    e.target.value = ''
+  }
+
+  const handleSaveCroppedAvatar = async () => {
+    if (!cropperImage || !croppedAreaPixels) return
+    setCropperModalError('')
+    try {
+      setIsCropping(true)
+      const blob = await getCroppedImg(cropperImage, croppedAreaPixels)
+      await uploadCustomAvatar(blob)
+      setShowCropperModal(false)
+      setCropperImage(null)
       triggerToast('Avatar updated successfully')
+    } catch (err) {
+      setCropperModalError(getNetworkMessage(err) || 'Failed to update avatar')
+    } finally {
+      setIsCropping(false)
     }
   }
 
-  const handleRemoveAvatar = () => {
+  const handleRemoveAvatar = async () => {
     setIsAvatarMenuOpen(false)
-    setUser((prev) => ({
-      ...prev,
-      avatarUrl: '/assets/icons/avatar-mute-shadow.png',
-    }))
-    triggerToast('Avatar reset to default')
+    setAvatarOverviewError('')
+    try {
+      await removeAvatar()
+      triggerToast('Avatar reset to default')
+    } catch (err) {
+      setAvatarOverviewError(getNetworkMessage(err) || 'Failed to remove avatar')
+    }
   }
 
-  // Modal open triggers
+  // Name Modal triggers & handler
+  const handleOpenNameModal = () => {
+    setNameModalInput(displayName || '')
+    setNameModalError('')
+    setShowNameModal(true)
+  }
+
+  const handleSaveNameModal = async (e) => {
+    e.preventDefault()
+    const trimmed = nameModalInput.trim()
+    if (!trimmed) {
+      setNameModalError('Display name cannot be empty')
+      return
+    }
+    if (trimmed.length > 32) {
+      setNameModalError('Display name cannot exceed 32 characters')
+      return
+    }
+
+    try {
+      setIsSavingName(true)
+      await changeDisplayName(trimmed)
+      setShowNameModal(false)
+      triggerToast('Display name updated successfully')
+    } catch (err) {
+      setNameModalError(getNetworkMessage(err) || err.message || 'Failed to update name')
+    } finally {
+      setIsSavingName(false)
+    }
+  }
+
+  // Username Modal triggers & handler
   const handleOpenUsernameModal = () => {
-    const parts = (user.username || 'Mute Shadow#5533').split('#')
-    setUsernameModalInput(parts[0] || user.name || 'Mute Shadow')
-    setTagModalInput(parts[1] || (user.tag ? user.tag.replace('#', '') : '5533'))
+    const parts = (username || '').split('#')
+    setUsernameModalInput(parts[0] || displayName || 'User')
+    setTagModalInput(parts[1] || '0000')
     setUsernameModalError('')
-    setUsernameModalTouched(false)
     setShowUsernameModal(true)
   }
 
-  const handleOpenEmailModal = () => {
-    setEmailModalInput(user.email || 'theunrealuser3@gmail.com')
-    setEmailCurrentPassword('')
-    setEmailModalError('')
-    setEmailPasswordError('')
-    setEmailModalTouched(false)
-    setEmailPasswordTouched(false)
-    setShowEmailModal(true)
-  }
-
-  const handleOpenPasswordModal = () => {
-    setNewPasswordInput('')
-    setPasswordCurrentPassword('')
-    setNewPasswordModalError('')
-    setPasswordModalError('')
-    setNewPasswordModalTouched(false)
-    setPasswordModalTouched(false)
-    setShowPasswordModal(true)
-  }
-
-  const handleOpenDeleteModal = () => {
-    setDeleteCurrentPassword('')
-    setDeleteModalError('')
-    setDeleteModalTouched(false)
-    setShowDeleteModal(true)
-  }
-
-  // Modal save handlers
-  const handleSaveUsernameModal = (e) => {
+  const handleSaveUsernameModal = async (e) => {
     e.preventDefault()
-    setUsernameModalTouched(true)
-    const trimmed = usernameModalInput.trim()
-    if (!trimmed) {
+    const trimmedName = usernameModalInput.trim()
+    if (!trimmedName) {
       setUsernameModalError('Username cannot be empty')
       return
     }
-    if (trimmed.length < 3) {
-      setUsernameModalError('Username must be at least 3 characters')
+    if (trimmedName.length < 2) {
+      setUsernameModalError('Username must be at least 2 characters')
+      return
+    }
+    if (trimmedName.length > 32) {
+      setUsernameModalError('Username cannot exceed 32 characters')
       return
     }
 
-    const tag = tagModalInput ? `#${tagModalInput}` : (user.tag || '#5533')
-    setUser((prev) => ({
-      ...prev,
-      name: trimmed,
-      tag,
-      username: `${trimmed}${tag}`,
-    }))
-    setShowUsernameModal(false)
-    triggerToast('Username updated successfully')
+    const tag = tagModalInput.trim() ? `#${tagModalInput.trim()}` : ''
+    const candidate = `${trimmedName}${tag}`
+
+    try {
+      setIsSavingUsername(true)
+      setUsernameModalError('')
+      await changeUsername(candidate)
+      setShowUsernameModal(false)
+      triggerToast('Username updated successfully')
+    } catch (err) {
+      setUsernameModalError(getNetworkMessage(err) || err.message || 'Failed to update username')
+    } finally {
+      setIsSavingUsername(false)
+    }
   }
 
-  const handleSaveEmailModal = (e) => {
-    e.preventDefault()
-    setEmailModalTouched(true)
-    setEmailPasswordTouched(true)
-
-    const err = validateEmail(emailModalInput)
-    if (err) {
-      setEmailModalError(err)
-      return
-    }
-    if (!emailCurrentPassword) {
-      setEmailPasswordError('Current password is required')
-      return
-    }
-
-    setUser((prev) => ({
-      ...prev,
-      email: emailModalInput.trim(),
-    }))
-    setShowEmailModal(false)
-    triggerToast('Email updated successfully')
+  // Create Password Modal triggers & handlers (Google-only user)
+  const handleOpenCreatePasswordModal = () => {
+    setCreatePasswordStep(1)
+    setCreatePasswordGoogleError('')
+    setCreatePasswordInput('')
+    setCreateConfirmInput('')
+    setCreatePasswordError('')
+    setCreateConfirmError('')
+    setShowCreatePasswordModal(true)
   }
 
-  const handleSavePasswordModal = (e) => {
+  const handleCloseCreatePasswordModal = () => {
+    setShowCreatePasswordModal(false)
+    setCreatePasswordStep(1)
+    setCreatePasswordGoogleError('')
+    setCreatePasswordInput('')
+    setCreateConfirmInput('')
+    setCreatePasswordError('')
+    setCreateConfirmError('')
+  }
+
+  const handleVerifyGoogleForCreatePassword = async () => {
+    try {
+      setIsVerifyingGoogle(true)
+      setCreatePasswordGoogleError('')
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setCreatePasswordGoogleError(getNetworkMessage('offline'))
+        return
+      }
+      await reauthenticateWithPopup(auth.currentUser, googleProvider)
+      setCreatePasswordStep(2)
+    } catch (err) {
+      if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
+        return
+      }
+      if (isNetworkError(err)) {
+        setCreatePasswordGoogleError(getNetworkMessage(err))
+        return
+      }
+      if (err.code === 'auth/user-mismatch') {
+        setCreatePasswordGoogleError('Please sign in with the same Google account.')
+        return
+      }
+      setCreatePasswordGoogleError(err.message || 'Verification failed. Please try again.')
+    } finally {
+      setIsVerifyingGoogle(false)
+    }
+  }
+
+  const handleSaveCreatePassword = async (e) => {
     e.preventDefault()
-    setNewPasswordModalTouched(true)
-    setPasswordModalTouched(true)
+    setCreatePasswordError('')
+    setCreateConfirmError('')
 
     let hasErr = false
-    if (!newPasswordInput) {
-      setNewPasswordModalError('New password is required')
+    if (!createPasswordInput) {
+      setCreatePasswordError('Password is required')
       hasErr = true
-    } else if (newPasswordInput.length < 8) {
-      setNewPasswordModalError('Password must be at least 8 characters')
+    } else if (createPasswordInput.length < 8) {
+      setCreatePasswordError('Password must be at least 8 characters')
       hasErr = true
     }
 
-    if (!passwordCurrentPassword) {
-      setPasswordModalError('Current password is required')
+    if (!createConfirmInput) {
+      setCreateConfirmError('Please confirm your password')
+      hasErr = true
+    } else if (createPasswordInput !== createConfirmInput) {
+      setCreateConfirmError('Passwords do not match')
       hasErr = true
     }
 
     if (hasErr) return
 
-    setShowPasswordModal(false)
-    triggerToast('Password updated successfully')
+    try {
+      setIsSavingCreatePassword(true)
+      await createPassword(createPasswordInput)
+      handleCloseCreatePasswordModal()
+      triggerToast('Password created successfully')
+    } catch (err) {
+      if (isNetworkError(err)) {
+        setCreatePasswordError(getNetworkMessage(err))
+      } else if (err.code === 'requires-recent-login') {
+        setCreatePasswordStep(1)
+        setCreatePasswordGoogleError('Session expired. Please confirm with Google again.')
+      } else {
+        setCreatePasswordError(err.message || 'Failed to create password')
+      }
+    } finally {
+      setIsSavingCreatePassword(false)
+    }
   }
 
-  const handleDeleteAccountModal = (e) => {
-    e.preventDefault()
-    setDeleteModalTouched(true)
+  // Update Password Modal triggers & handler (For users with an existing password)
+  const handleClosePasswordModal = () => {
+    if (currentPasswordDebounceRef.current) {
+      clearTimeout(currentPasswordDebounceRef.current)
+      currentPasswordDebounceRef.current = null
+    }
+    currentPasswordSeqRef.current += 1
+    setShowPasswordModal(false)
+    setPasswordCurrentPassword('')
+    setNewPasswordInput('')
+    setConfirmPasswordInput('')
+    setPasswordCurrentError('')
+    setNewPasswordError('')
+    setConfirmPasswordError('')
+    setIsCurrentPasswordVerified(false)
+    setIsCurrentPasswordNetworkError(false)
+    setIsCheckingCurrentPassword(false)
+  }
 
-    if (!deleteCurrentPassword) {
+  const handleOpenPasswordModal = () => {
+    if (currentPasswordDebounceRef.current) {
+      clearTimeout(currentPasswordDebounceRef.current)
+      currentPasswordDebounceRef.current = null
+    }
+    currentPasswordSeqRef.current += 1
+    setPasswordCurrentPassword('')
+    setNewPasswordInput('')
+    setConfirmPasswordInput('')
+    setPasswordCurrentError('')
+    setNewPasswordError('')
+    setConfirmPasswordError('')
+    setIsCurrentPasswordVerified(false)
+    setIsCurrentPasswordNetworkError(false)
+    setIsCheckingCurrentPassword(false)
+    setShowPasswordModal(true)
+  }
+
+  const runVerifyCurrentPassword = async (pwd) => {
+    const trimmed = (pwd || '')
+    if (!trimmed) {
+      setIsCurrentPasswordVerified(false)
+      setIsCheckingCurrentPassword(false)
+      setIsCurrentPasswordNetworkError(false)
+      setPasswordCurrentError('')
+      return
+    }
+
+    const seq = ++currentPasswordSeqRef.current
+    setIsCheckingCurrentPassword(true)
+
+    try {
+      await verifyPassword(trimmed)
+      if (currentPasswordSeqRef.current !== seq) return
+
+      setIsCurrentPasswordVerified(true)
+      setIsCurrentPasswordNetworkError(false)
+      setPasswordCurrentError('')
+      setIsCheckingCurrentPassword(false)
+      setTimeout(() => {
+        newPasswordInputRef.current?.focus()
+      }, 50)
+    } catch (err) {
+      if (currentPasswordSeqRef.current !== seq) return
+
+      setIsCurrentPasswordVerified(false)
+      setIsCheckingCurrentPassword(false)
+
+      if (isNetworkError(err)) {
+        setIsCurrentPasswordNetworkError(true)
+        setPasswordCurrentError(getNetworkMessage(err))
+      } else if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+        setIsCurrentPasswordNetworkError(false)
+        setPasswordCurrentError('Incorrect password.')
+      } else if (err.code === 'auth/too-many-requests') {
+        setIsCurrentPasswordNetworkError(false)
+        setPasswordCurrentError('Too many attempts. Try again later.')
+      } else {
+        setIsCurrentPasswordNetworkError(false)
+        setPasswordCurrentError(err.message || 'Incorrect password.')
+      }
+    }
+  }
+
+  const handleCurrentPasswordChange = (val) => {
+    setPasswordCurrentPassword(val)
+
+    // If previously verified, editing immediately locks and clears the new password fields
+    if (isCurrentPasswordVerified) {
+      setIsCurrentPasswordVerified(false)
+      setNewPasswordInput('')
+      setConfirmPasswordInput('')
+      setNewPasswordError('')
+      setConfirmPasswordError('')
+    }
+
+    setIsCurrentPasswordNetworkError(false)
+    setPasswordCurrentError('')
+
+    if (currentPasswordDebounceRef.current) {
+      clearTimeout(currentPasswordDebounceRef.current)
+    }
+
+    if (!val) {
+      currentPasswordSeqRef.current += 1
+      setIsCheckingCurrentPassword(false)
+      setIsCurrentPasswordVerified(false)
+      setIsCurrentPasswordNetworkError(false)
+      return
+    }
+
+    currentPasswordDebounceRef.current = setTimeout(() => {
+      runVerifyCurrentPassword(val)
+    }, 700)
+  }
+
+  const handleCurrentPasswordKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (currentPasswordDebounceRef.current) {
+        clearTimeout(currentPasswordDebounceRef.current)
+        currentPasswordDebounceRef.current = null
+      }
+      if (passwordCurrentPassword && !isCurrentPasswordVerified) {
+        runVerifyCurrentPassword(passwordCurrentPassword)
+      }
+    }
+  }
+
+  const handleCurrentPasswordBlur = () => {
+    if (passwordCurrentPassword && !isCurrentPasswordVerified && !isCheckingCurrentPassword) {
+      if (currentPasswordDebounceRef.current) {
+        clearTimeout(currentPasswordDebounceRef.current)
+        currentPasswordDebounceRef.current = null
+      }
+      runVerifyCurrentPassword(passwordCurrentPassword)
+    }
+  }
+
+  const handleSavePasswordModal = async (e) => {
+    e.preventDefault()
+    setPasswordCurrentError('')
+    setNewPasswordError('')
+    setConfirmPasswordError('')
+
+    if (!isCurrentPasswordVerified) {
+      if (!passwordCurrentPassword) {
+        setPasswordCurrentError('Current password is required')
+      } else {
+        await runVerifyCurrentPassword(passwordCurrentPassword)
+      }
+      return
+    }
+
+    let hasError = false
+    if (!newPasswordInput) {
+      setNewPasswordError('New password is required')
+      hasError = true
+    } else if (newPasswordInput.length < 8) {
+      setNewPasswordError('Password must be at least 8 characters')
+      hasError = true
+    } else if (newPasswordInput === passwordCurrentPassword) {
+      setNewPasswordError('New password must be different from current password.')
+      hasError = true
+    }
+
+    if (confirmPasswordInput !== newPasswordInput) {
+      setConfirmPasswordError('Passwords do not match.')
+      hasError = true
+    }
+
+    if (hasError) return
+
+    try {
+      setIsSavingPassword(true)
+      await changePassword(passwordCurrentPassword, newPasswordInput)
+      handleClosePasswordModal()
+      triggerToast('Password updated successfully')
+    } catch (err) {
+      if (isNetworkError(err)) {
+        setPasswordCurrentError(getNetworkMessage(err))
+      } else if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+        setPasswordCurrentError('Incorrect password.')
+      } else if (err.code === 'auth/too-many-requests') {
+        setPasswordCurrentError('Too many attempts. Try again later.')
+      } else {
+        setPasswordCurrentError(err.message || 'Failed to update password')
+      }
+    } finally {
+      setIsSavingPassword(false)
+    }
+  }
+
+  // Delete Account Modal triggers & handler
+  const handleOpenDeleteModal = () => {
+    setDeleteCurrentPassword('')
+    setDeleteModalError('')
+    setShowDeleteModal(true)
+  }
+
+  const handleDeleteAccountConfirm = async (e) => {
+    if (e && e.preventDefault) e.preventDefault()
+    setDeleteModalError('')
+
+    if (hasPassword && !deleteCurrentPassword) {
       setDeleteModalError('Password is required to confirm deletion')
       return
     }
 
-    setShowDeleteModal(false)
-    triggerToast('Account deletion request registered.')
+    try {
+      setIsDeletingAccount(true)
+      await deleteAccount(hasPassword ? deleteCurrentPassword : null)
+      setShowDeleteModal(false)
+      navigate('/')
+    } catch (err) {
+      if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
+        return
+      }
+      if (isNetworkError(err)) {
+        setDeleteModalError(getNetworkMessage(err))
+        return
+      }
+      if (err.code === 'auth/user-mismatch') {
+        setDeleteModalError('Please sign in with the same Google account.')
+        return
+      }
+      setDeleteModalError(err.message || 'Failed to delete account')
+    } finally {
+      setIsDeletingAccount(false)
+    }
+  }
+
+  const handleSelectProfileColor = async (colValue) => {
+    setIsColorDropdownOpen(false)
+    setProfileColorError('')
+    try {
+      await updateAccount({ profileColor: colValue })
+    } catch (err) {
+      setProfileColorError(getNetworkMessage(err))
+    }
+  }
+
+  const handleSelectTheme = async (themeValue) => {
+    setIsThemeDropdownOpen(false)
+    setThemeError('')
+    try {
+      await updateAccount({ theme: themeValue })
+    } catch (err) {
+      setThemeError(getNetworkMessage(err))
+    }
+  }
+
+  const handleToggleForceAutoplayMedia = async () => {
+    setAutoplayMediaError('')
+    try {
+      await updateAccount({ forceAutoplayMedia: !forceAutoplayMedia })
+    } catch (err) {
+      setAutoplayMediaError(getNetworkMessage(err))
+    }
+  }
+
+  const handleToggleAutoplayAnimatedAvatars = async () => {
+    setAutoplayAvatarsError('')
+    try {
+      await updateAccount({ autoplayAnimatedAvatars: !autoplayAnimatedAvatars })
+    } catch (err) {
+      setAutoplayAvatarsError(getNetworkMessage(err))
+    }
   }
 
   return (
@@ -292,13 +683,13 @@ export default function AccountSettings() {
         {/* User Profile Overview */}
         <div className="flex items-center justify-between pb-6 border-b border-white/[0.08] min-w-0 gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
-            {/* Hidden file input */}
+            {/* Hidden file input for avatar upload */}
             <input
               ref={fileInputRef}
               type="file"
               accept="image/*"
               className="hidden"
-              onChange={handleAvatarChange}
+              onChange={handleAvatarFileSelected}
             />
 
             {/* Avatar with selected profile color border */}
@@ -312,17 +703,29 @@ export default function AccountSettings() {
               title="Change Avatar"
             >
               <img
-                src={user.avatarUrl || '/assets/icons/avatar-mute-shadow.png'}
-                alt={user.name || 'User'}
+                src={avatarSrc}
+                alt={displayName || 'User'}
+                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
 
-            {/* Username label */}
+            {/* Display Name and edit pencil icon */}
             <div className="flex flex-col min-w-0">
-              <span className="text-white font-medium text-[16px] leading-tight truncate">
-                {user.username}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-white font-medium text-[16px] leading-tight truncate">
+                  {displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenNameModal}
+                  className="p-1 text-white/40 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer flex-shrink-0"
+                  title="Update Name"
+                  aria-label="Update Name"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -362,11 +765,17 @@ export default function AccountSettings() {
           </div>
         </div>
 
+        {avatarOverviewError && (
+          <span className="text-[#e66868] text-xs mt-2 font-normal block">
+            {avatarOverviewError}
+          </span>
+        )}
+
         {/* Username Row */}
         <div className="py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 min-w-0">
           <div className="flex flex-col min-w-0 mr-2">
             <span className="text-[14px] font-semibold text-white/[0.66] mb-1">Username</span>
-            <span className="text-[16px] font-[500] text-white truncate">{user.username}</span>
+            <span className="text-[16px] font-[500] text-white truncate">{username}</span>
           </div>
           <button
             type="button"
@@ -377,19 +786,12 @@ export default function AccountSettings() {
           </button>
         </div>
 
-        {/* Email Row */}
+        {/* Email Row (Real Email, No Change Button) */}
         <div className="pt-4 flex items-center justify-between gap-3 min-w-0">
           <div className="flex flex-col min-w-0 mr-2">
             <span className="text-[14px] font-semibold text-white/[0.66] mb-1">Email</span>
-            <span className="text-[16px] font-[500] text-white truncate">{user.email}</span>
+            <span className="text-[16px] font-[500] text-white truncate">{email}</span>
           </div>
-          <button
-            type="button"
-            onClick={handleOpenEmailModal}
-            className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base flex items-center justify-center cursor-pointer transition-colors shadow-sm flex-shrink-0"
-          >
-            Change
-          </button>
         </div>
       </section>
 
@@ -409,7 +811,7 @@ export default function AccountSettings() {
               <span className="text-base font-semibold text-white">Profile Color</span>
             </div>
 
-            {/* Dropdown trigger: w-[180px] h-[50px] rounded bg-white/[0.08] border border-white/[0.16] px-3 flex items-center justify-between */}
+            {/* Dropdown trigger */}
             <div className="relative max-w-full" ref={colorDropdownRef}>
               <button
                 type="button"
@@ -421,7 +823,7 @@ export default function AccountSettings() {
                     className="w-3.5 h-3.5 rounded-full flex-shrink-0"
                     style={{ backgroundColor: activeColorHex }}
                   />
-                  <span className="text-sm text-white font-medium">{selectedColorName}</span>
+                  <span className="text-sm text-white font-medium">{profileColor}</span>
                 </div>
                 <ChevronDown
                   className={`w-4 h-4 text-white/50 transition-transform ${
@@ -436,12 +838,9 @@ export default function AccountSettings() {
                     <button
                       key={col.value}
                       type="button"
-                      onClick={() => {
-                        setSelectedColorName(col.value)
-                        setIsColorDropdownOpen(false)
-                      }}
+                      onClick={() => handleSelectProfileColor(col.value)}
                       className={`w-full px-3 py-2 text-left text-sm flex items-center justify-between hover:bg-white/5 transition-colors cursor-pointer ${
-                        selectedColorName === col.value ? 'bg-white/[0.08]' : ''
+                        profileColor === col.value ? 'bg-white/[0.08]' : ''
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -451,7 +850,7 @@ export default function AccountSettings() {
                         />
                         <span className="text-white font-medium">{col.label}</span>
                       </div>
-                      {selectedColorName === col.value && (
+                      {profileColor === col.value && (
                         <Check className="w-4 h-4 text-[#a888ff]" />
                       )}
                     </button>
@@ -459,9 +858,14 @@ export default function AccountSettings() {
                 </div>
               )}
             </div>
+            {profileColorError && (
+              <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                {profileColorError}
+              </span>
+            )}
           </div>
 
-          {/* Live Chat message preview card: w-[280px] p-4 bg-[#17181c] rounded-xl flex items-start gap-3 */}
+          {/* Live Chat message preview card */}
           <div className="w-full sm:w-[280px] max-w-full p-4 bg-[#17181c] rounded-xl flex items-start gap-3 shadow-inner min-w-0">
             <div
               className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 transition-all duration-200"
@@ -471,8 +875,9 @@ export default function AccountSettings() {
               }}
             >
               <img
-                src={user.avatarUrl || '/assets/icons/avatar-mute-shadow.png'}
-                alt={user.name || 'User'}
+                src={avatarSrc}
+                alt={displayName || 'User'}
+                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -481,7 +886,7 @@ export default function AccountSettings() {
                 className="text-sm font-semibold transition-colors truncate"
                 style={{ color: activeColorHex }}
               >
-                {user.name || 'Mute Shadow'}
+                {displayName || 'User'}
               </span>
               <span className="text-xs text-white/80 mt-0.5 break-words">Check out my new color!</span>
             </div>
@@ -501,7 +906,7 @@ export default function AccountSettings() {
               onClick={() => setIsThemeDropdownOpen(!isThemeDropdownOpen)}
               className="w-[180px] max-w-full h-[50px] rounded bg-white/[0.08] border border-white/[0.16] hover:border-white/30 px-3 flex items-center justify-between cursor-pointer transition-colors text-left"
             >
-              <span className="text-sm text-white font-medium">{selectedTheme}</span>
+              <span className="text-sm text-white font-medium">{theme}</span>
               <ChevronDown
                 className={`w-4 h-4 text-white/50 transition-transform ${
                   isThemeDropdownOpen ? 'rotate-180' : ''
@@ -515,16 +920,13 @@ export default function AccountSettings() {
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => {
-                      setSelectedTheme(opt.value)
-                      setIsThemeDropdownOpen(false)
-                    }}
+                    onClick={() => handleSelectTheme(opt.value)}
                     className={`w-full px-3 py-2 text-left text-sm flex items-center justify-between hover:bg-white/5 transition-colors cursor-pointer ${
-                      selectedTheme === opt.value ? 'bg-white/[0.08]' : ''
+                      theme === opt.value ? 'bg-white/[0.08]' : ''
                     }`}
                   >
                     <span className="text-white font-medium">{opt.label}</span>
-                    {selectedTheme === opt.value && (
+                    {theme === opt.value && (
                       <Check className="w-4 h-4 text-[#a888ff]" />
                     )}
                   </button>
@@ -532,30 +934,35 @@ export default function AccountSettings() {
               </div>
             )}
           </div>
+          {themeError && (
+            <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+              {themeError}
+            </span>
+          )}
         </div>
 
-        {/* Chat toggles (custom check switches) */}
+        {/* Chat toggles */}
         <div
           className="flex items-start gap-3 py-3 cursor-pointer group min-w-0"
-          onClick={() => setForceAutoplayChat(!forceAutoplayChat)}
+          onClick={handleToggleForceAutoplayMedia}
           role="checkbox"
-          aria-checked={forceAutoplayChat}
+          aria-checked={forceAutoplayMedia}
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === ' ' || e.key === 'Enter') {
               e.preventDefault()
-              setForceAutoplayChat(!forceAutoplayChat)
+              handleToggleForceAutoplayMedia()
             }
           }}
         >
           <div
             className={`w-7 h-7 rounded-[4px] mt-0.5 flex-shrink-0 flex items-center justify-center transition-colors ${
-              forceAutoplayChat
+              forceAutoplayMedia
                 ? 'bg-[#a888ff] border-[1.6px] border-[#a888ff] text-black'
                 : 'bg-white/[0.08] border-[1.6px] border-[#ced4da]/40 group-hover:border-white/70'
             }`}
           >
-            {forceAutoplayChat && <Check className="w-4 h-4 stroke-[3]" />}
+            {forceAutoplayMedia && <Check className="w-4 h-4 stroke-[3]" />}
           </div>
           <div className="flex flex-col min-w-0 flex-1">
             <span className="text-sm font-medium text-white leading-snug break-words">
@@ -566,17 +973,22 @@ export default function AccountSettings() {
             </span>
           </div>
         </div>
+        {autoplayMediaError && (
+          <span className="text-[#e66868] text-xs mt-1 ml-10 font-normal block">
+            {autoplayMediaError}
+          </span>
+        )}
 
         <div
           className="flex items-start gap-3 py-3 cursor-pointer group min-w-0"
-          onClick={() => setAutoplayAnimatedAvatars(!autoplayAnimatedAvatars)}
+          onClick={handleToggleAutoplayAnimatedAvatars}
           role="checkbox"
           aria-checked={autoplayAnimatedAvatars}
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === ' ' || e.key === 'Enter') {
               e.preventDefault()
-              setAutoplayAnimatedAvatars(!autoplayAnimatedAvatars)
+              handleToggleAutoplayAnimatedAvatars()
             }
           }}
         >
@@ -598,6 +1010,11 @@ export default function AccountSettings() {
             </span>
           </div>
         </div>
+        {autoplayAvatarsError && (
+          <span className="text-[#e66868] text-xs mt-1 ml-10 font-normal block">
+            {autoplayAvatarsError}
+          </span>
+        )}
       </section>
 
       {/* ======================================================== */}
@@ -612,15 +1029,15 @@ export default function AccountSettings() {
           <div className="flex flex-col min-w-0 mr-2">
             <span className="text-[14px] font-semibold text-white/[0.66] mb-1">Password</span>
             <span className="text-[16px] text-white tracking-widest truncate">
-              {user.passwordMasked || '*************'}
+              {hasPassword ? '*************' : ''}
             </span>
           </div>
           <button
             type="button"
-            onClick={handleOpenPasswordModal}
+            onClick={hasPassword ? handleOpenPasswordModal : handleOpenCreatePasswordModal}
             className="text-[#a888ff] hover:text-[#bba2ff] font-semibold text-base cursor-pointer transition-colors flex-shrink-0"
           >
-            Change
+            {hasPassword ? 'Change' : 'Create password'}
           </button>
         </div>
       </section>
@@ -646,6 +1063,77 @@ export default function AccountSettings() {
           </button>
         </div>
       </section>
+
+      {/* ======================================================== */}
+      {/* MODAL 0: UPDATE DISPLAY NAME                             */}
+      {/* ======================================================== */}
+      {showNameModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowNameModal(false)
+          }}
+        >
+          <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+            <button
+              type="button"
+              onClick={() => setShowNameModal(false)}
+              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <form onSubmit={handleSaveNameModal}>
+              <h3 className="text-lg font-bold text-white mb-4">Update Display Name</h3>
+
+              <div className="flex flex-col">
+                <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                  Name
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={nameModalInput}
+                  onChange={(e) => {
+                    setNameModalInput(e.target.value)
+                    if (e.target.value.trim()) setNameModalError('')
+                  }}
+                  placeholder="Your display name"
+                  className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                    nameModalError
+                      ? 'border-[#e66868]'
+                      : 'border-white/[0.16] focus:border-[#a888ff]'
+                  } text-white text-[15px] outline-none transition-colors`}
+                  autoFocus
+                />
+                {nameModalError && (
+                  <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                    {nameModalError}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-3 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setShowNameModal(false)}
+                  className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingName}
+                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                >
+                  {isSavingName ? 'Saving...' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ======================================================== */}
       {/* MODAL 1: UPDATE USERNAME                                 */}
@@ -674,7 +1162,6 @@ export default function AccountSettings() {
                 <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
                   Username
                 </label>
-                {/* Compound input for Username (Mute Shadow) and Tag (#5533) */}
                 <div
                   className={`flex items-center w-full h-[46px] rounded bg-white/[0.08] border ${
                     usernameModalError
@@ -687,16 +1174,8 @@ export default function AccountSettings() {
                     value={usernameModalInput}
                     onChange={(e) => {
                       setUsernameModalInput(e.target.value)
-                      if (e.target.value.trim().length >= 3) {
+                      if (e.target.value.trim().length >= 2) {
                         setUsernameModalError('')
-                      }
-                    }}
-                    onBlur={() => {
-                      setUsernameModalTouched(true)
-                      if (!usernameModalInput.trim()) {
-                        setUsernameModalError('Username cannot be empty')
-                      } else if (usernameModalInput.trim().length < 3) {
-                        setUsernameModalError('Username must be at least 3 characters')
                       }
                     }}
                     placeholder="Username"
@@ -713,14 +1192,14 @@ export default function AccountSettings() {
                         const val = e.target.value.replace(/\D/g, '').slice(0, 4)
                         setTagModalInput(val)
                       }}
-                      placeholder="5533"
+                      placeholder="0000"
                       className="w-11 bg-transparent text-white/90 text-[14px] font-mono outline-none ml-0.5"
                     />
                   </div>
                 </div>
 
                 {usernameModalError && (
-                  <span className="text-[#e66868] text-xs mt-1.5 font-normal">
+                  <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
                     {usernameModalError}
                   </span>
                 )}
@@ -736,9 +1215,10 @@ export default function AccountSettings() {
                 </button>
                 <button
                   type="submit"
-                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm"
+                  disabled={isSavingUsername}
+                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
                 >
-                  Save
+                  {isSavingUsername ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </form>
@@ -747,129 +1227,161 @@ export default function AccountSettings() {
       )}
 
       {/* ======================================================== */}
-      {/* MODAL 2: UPDATE EMAIL                                    */}
+      {/* MODAL 2: CREATE PASSWORD (GOOGLE-ONLY ACCOUNTS)          */}
       {/* ======================================================== */}
-      {showEmailModal && (
+      {showCreatePasswordModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowEmailModal(false)
+            if (e.target === e.currentTarget) handleCloseCreatePasswordModal()
           }}
         >
           <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
-              onClick={() => setShowEmailModal(false)}
+              onClick={handleCloseCreatePasswordModal}
               className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <form onSubmit={handleSaveEmailModal}>
-              <h3 className="text-lg font-bold text-white mb-4">Update Email</h3>
+            <h3 className="text-lg font-bold text-white mb-4">Create Password</h3>
 
-              <div className="flex flex-col gap-4">
-                {/* New Email */}
-                <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
-                    New Email
-                  </label>
-                  <input
-                    type="email"
-                    value={emailModalInput}
-                    onChange={(e) => {
-                      setEmailModalInput(e.target.value)
-                      if (!validateEmail(e.target.value)) {
-                        setEmailModalError('')
-                      }
-                    }}
-                    onBlur={() => {
-                      setEmailModalTouched(true)
-                      setEmailModalError(validateEmail(emailModalInput))
-                    }}
-                    placeholder="Enter new email"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
-                      emailModalError
-                        ? 'border-[#e66868]'
-                        : 'border-white/[0.16] focus:border-[#a888ff]'
-                    } text-white text-[15px] outline-none transition-colors`}
-                    autoFocus
-                  />
-                  {emailModalError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
-                      {emailModalError}
-                    </span>
-                  )}
-                </div>
+            {createPasswordStep === 1 ? (
+              <div>
+                <p className="text-sm text-white/70 mb-5 leading-relaxed">
+                  Confirm it's you with Google to continue.
+                </p>
 
-                {/* Current Password */}
-                <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    value={emailCurrentPassword}
-                    onChange={(e) => {
-                      setEmailCurrentPassword(e.target.value)
-                      if (e.target.value) setEmailPasswordError('')
-                    }}
-                    onBlur={() => {
-                      setEmailPasswordTouched(true)
-                      if (!emailCurrentPassword) {
-                        setEmailPasswordError('Current password is required')
-                      }
-                    }}
-                    placeholder="Enter current password"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
-                      emailPasswordError
-                        ? 'border-[#e66868]'
-                        : 'border-white/[0.16] focus:border-[#a888ff]'
-                    } text-white text-[15px] outline-none transition-colors`}
-                  />
-                  {emailPasswordError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
-                      {emailPasswordError}
-                    </span>
-                  )}
-                </div>
-              </div>
+                {createPasswordGoogleError && (
+                  <span className="text-[#e66868] text-xs mb-4 font-normal block">
+                    {createPasswordGoogleError}
+                  </span>
+                )}
 
-              <div className="flex items-center justify-end gap-3 mt-6">
                 <button
                   type="button"
-                  onClick={() => setShowEmailModal(false)}
-                  className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                  onClick={handleVerifyGoogleForCreatePassword}
+                  disabled={isVerifyingGoogle}
+                  className="w-full h-[44px] bg-white/[0.08] hover:bg-white/[0.12] active:translate-y-[1px] border border-white/[0.16] text-white font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none disabled:opacity-70"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm"
-                >
-                  Save
+                  <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                    />
+                  </svg>
+                  <span>{isVerifyingGoogle ? 'Verifying...' : 'Continue with Google'}</span>
                 </button>
               </div>
-            </form>
+            ) : (
+              <form onSubmit={handleSaveCreatePassword}>
+                <div className="flex flex-col gap-4">
+                  {/* Password */}
+                  <div>
+                    <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                      Password
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={createPasswordInput}
+                      onChange={(e) => {
+                        setCreatePasswordInput(e.target.value)
+                        if (e.target.value.length >= 8) setCreatePasswordError('')
+                      }}
+                      placeholder="At least 8 characters"
+                      className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                        createPasswordError
+                          ? 'border-[#e66868]'
+                          : 'border-white/[0.16] focus:border-[#a888ff]'
+                      } text-white text-[15px] outline-none transition-colors`}
+                      autoFocus
+                    />
+                    {createPasswordError && (
+                      <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                        {createPasswordError}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Confirm Password */}
+                  <div>
+                    <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                      Confirm Password
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={createConfirmInput}
+                      onChange={(e) => {
+                        setCreateConfirmInput(e.target.value)
+                        if (e.target.value === createPasswordInput) setCreateConfirmError('')
+                      }}
+                      placeholder="Re-enter password"
+                      className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                        createConfirmError
+                          ? 'border-[#e66868]'
+                          : 'border-white/[0.16] focus:border-[#a888ff]'
+                      } text-white text-[15px] outline-none transition-colors`}
+                    />
+                    {createConfirmError && (
+                      <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                        {createConfirmError}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-3 mt-6">
+                  <button
+                    type="button"
+                    onClick={handleCloseCreatePasswordModal}
+                    className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingCreatePassword}
+                    className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                  >
+                    {isSavingCreatePassword ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
 
       {/* ======================================================== */}
-      {/* MODAL 3: UPDATE PASSWORD                                 */}
+      {/* MODAL 3: UPDATE PASSWORD (EXISTING PASSWORD)             */}
       {/* ======================================================== */}
       {showPasswordModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowPasswordModal(false)
+            if (e.target === e.currentTarget) handleClosePasswordModal()
           }}
         >
           <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
-              onClick={() => setShowPasswordModal(false)}
+              onClick={handleClosePasswordModal}
               className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
@@ -880,43 +1392,6 @@ export default function AccountSettings() {
               <h3 className="text-lg font-bold text-white mb-4">Update Password</h3>
 
               <div className="flex flex-col gap-4">
-                {/* New Password */}
-                <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={newPasswordInput}
-                    onChange={(e) => {
-                      setNewPasswordInput(e.target.value)
-                      if (e.target.value.length >= 8) {
-                        setNewPasswordModalError('')
-                      }
-                    }}
-                    onBlur={() => {
-                      setNewPasswordModalTouched(true)
-                      if (!newPasswordInput) {
-                        setNewPasswordModalError('New password is required')
-                      } else if (newPasswordInput.length < 8) {
-                        setNewPasswordModalError('Password must be at least 8 characters')
-                      }
-                    }}
-                    placeholder="At least 8 characters"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
-                      newPasswordModalError
-                        ? 'border-[#e66868]'
-                        : 'border-white/[0.16] focus:border-[#a888ff]'
-                    } text-white text-[15px] outline-none transition-colors`}
-                    autoFocus
-                  />
-                  {newPasswordModalError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
-                      {newPasswordModalError}
-                    </span>
-                  )}
-                </div>
-
                 {/* Current Password */}
                 <div>
                   <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
@@ -924,27 +1399,81 @@ export default function AccountSettings() {
                   </label>
                   <input
                     type="password"
+                    autoComplete="current-password"
                     value={passwordCurrentPassword}
-                    onChange={(e) => {
-                      setPasswordCurrentPassword(e.target.value)
-                      if (e.target.value) setPasswordModalError('')
-                    }}
-                    onBlur={() => {
-                      setPasswordModalTouched(true)
-                      if (!passwordCurrentPassword) {
-                        setPasswordModalError('Current password is required')
-                      }
-                    }}
+                    onChange={(e) => handleCurrentPasswordChange(e.target.value)}
+                    onKeyDown={handleCurrentPasswordKeyDown}
+                    onBlur={handleCurrentPasswordBlur}
                     placeholder="Enter current password"
                     className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
-                      passwordModalError
+                      passwordCurrentError && !isCurrentPasswordNetworkError
                         ? 'border-[#e66868]'
+                        : isCurrentPasswordVerified
+                        ? 'border-[#57c95c]'
                         : 'border-white/[0.16] focus:border-[#a888ff]'
                     } text-white text-[15px] outline-none transition-colors`}
+                    autoFocus
                   />
-                  {passwordModalError && (
+                  {passwordCurrentError && (
                     <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
-                      {passwordModalError}
+                      {passwordCurrentError}
+                    </span>
+                  )}
+                </div>
+
+                {/* New Password */}
+                <div>
+                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                    New Password
+                  </label>
+                  <input
+                    ref={newPasswordInputRef}
+                    type="password"
+                    autoComplete="new-password"
+                    disabled={!isCurrentPasswordVerified}
+                    value={newPasswordInput}
+                    onChange={(e) => {
+                      setNewPasswordInput(e.target.value)
+                      if (e.target.value.length >= 8) setNewPasswordError('')
+                    }}
+                    placeholder="At least 8 characters"
+                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                      newPasswordError
+                        ? 'border-[#e66868]'
+                        : 'border-white/[0.16] focus:border-[#a888ff]'
+                    } text-white text-[15px] outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
+                  />
+                  {newPasswordError && (
+                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                      {newPasswordError}
+                    </span>
+                  )}
+                </div>
+
+                {/* Confirm New Password */}
+                <div>
+                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    disabled={!isCurrentPasswordVerified}
+                    value={confirmPasswordInput}
+                    onChange={(e) => {
+                      setConfirmPasswordInput(e.target.value)
+                      if (e.target.value === newPasswordInput) setConfirmPasswordError('')
+                    }}
+                    placeholder="Re-enter new password"
+                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                      confirmPasswordError
+                        ? 'border-[#e66868]'
+                        : 'border-white/[0.16] focus:border-[#a888ff]'
+                    } text-white text-[15px] outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
+                  />
+                  {confirmPasswordError && (
+                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                      {confirmPasswordError}
                     </span>
                   )}
                 </div>
@@ -953,16 +1482,17 @@ export default function AccountSettings() {
               <div className="flex items-center justify-end gap-3 mt-6">
                 <button
                   type="button"
-                  onClick={() => setShowPasswordModal(false)}
+                  onClick={handleClosePasswordModal}
                   className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm"
+                  disabled={isSavingPassword || !isCurrentPasswordVerified}
+                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Save
+                  {isSavingPassword ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </form>
@@ -990,7 +1520,7 @@ export default function AccountSettings() {
               <X className="w-5 h-5" />
             </button>
 
-            <form onSubmit={handleDeleteAccountModal}>
+            <form onSubmit={handleDeleteAccountConfirm}>
               <h3 className="text-lg font-bold text-white mb-3">Delete Account</h3>
 
               {/* Red caution callout */}
@@ -1003,57 +1533,177 @@ export default function AccountSettings() {
 
               <p className="text-xs text-white/70 mb-4 leading-relaxed">
                 All of your data, saved rooms, and subscriptions will be permanently erased.
-                Please enter your password to confirm.
+                {hasPassword
+                  ? ' Please enter your password to confirm.'
+                  : ' Confirm it\'s you with Google to permanently delete your account.'}
               </p>
 
-              <div>
-                <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
-                  Current Password
-                </label>
-                <input
-                  type="password"
-                  value={deleteCurrentPassword}
-                  onChange={(e) => {
-                    setDeleteCurrentPassword(e.target.value)
-                    if (e.target.value) setDeleteModalError('')
-                  }}
-                  onBlur={() => {
-                    setDeleteModalTouched(true)
-                    if (!deleteCurrentPassword) {
-                      setDeleteModalError('Password is required to confirm deletion')
-                    }
-                  }}
-                  placeholder="Enter your password"
-                  className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
-                    deleteModalError
-                      ? 'border-[#e66868]'
-                      : 'border-white/[0.16] focus:border-[#e66868]'
-                  } text-white text-[15px] outline-none transition-colors`}
-                  autoFocus
-                />
-                {deleteModalError && (
-                  <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
-                    {deleteModalError}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-3 mt-6">
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteModal(false)}
-                  className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9 px-4 rounded bg-[#e66868] hover:bg-[#ea7e7e] text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center shadow-sm"
-                >
-                  Delete Account
-                </button>
-              </div>
+              {hasPassword ? (
+                <div>
+                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    value={deleteCurrentPassword}
+                    onChange={(e) => {
+                      setDeleteCurrentPassword(e.target.value)
+                      if (e.target.value) setDeleteModalError('')
+                    }}
+                    placeholder="Enter your password"
+                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                      deleteModalError
+                        ? 'border-[#e66868]'
+                        : 'border-white/[0.16] focus:border-[#e66868]'
+                    } text-white text-[15px] outline-none transition-colors`}
+                    autoFocus
+                  />
+                  {deleteModalError && (
+                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                      {deleteModalError}
+                    </span>
+                  )}
+                  <div className="flex items-center justify-end gap-3 mt-6">
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteModal(false)}
+                      className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isDeletingAccount}
+                      className="h-9 px-4 rounded bg-[#e66868] hover:bg-[#ea7e7e] text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                    >
+                      {isDeletingAccount ? 'Deleting...' : 'Delete Account'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  {deleteModalError && (
+                    <span className="text-[#e66868] text-xs mb-3 font-normal block">
+                      {deleteModalError}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccountConfirm}
+                    disabled={isDeletingAccount}
+                    className="w-full h-[44px] bg-white/[0.08] hover:bg-white/[0.12] active:translate-y-[1px] border border-white/[0.16] text-white font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none disabled:opacity-70 mt-2"
+                  >
+                    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                      />
+                    </svg>
+                    <span>{isDeletingAccount ? 'Deleting...' : 'Continue with Google'}</span>
+                  </button>
+                  <div className="flex items-center justify-end mt-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteModal(false)}
+                      className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 5: AVATAR CROPPER (react-easy-crop)               */}
+      {/* ======================================================== */}
+      {showCropperModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCropperModal(false)
+          }}
+        >
+          <div className="bg-[#25272f] rounded-xl p-6 max-w-[440px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+            <button
+              type="button"
+              onClick={() => setShowCropperModal(false)}
+              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer z-10"
+              aria-label="Close modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <h3 className="text-lg font-bold text-white mb-4">Edit Profile Picture</h3>
+
+            {/* Cropper Container */}
+            <div className="relative w-full h-[280px] bg-black/70 rounded-lg overflow-hidden select-none">
+              <Cropper
+                image={cropperImage}
+                crop={crop}
+                zoom={zoom}
+                aspect={1}
+                cropShape="round"
+                showGrid={false}
+                onCropChange={setCrop}
+                onZoomChange={setZoom}
+                onCropComplete={(_, croppedPixels) => setCroppedAreaPixels(croppedPixels)}
+              />
+            </div>
+
+            {/* Zoom Slider */}
+            <div className="mt-4 flex items-center gap-3">
+              <span className="text-xs font-semibold text-white/70 w-10">Zoom</span>
+              <input
+                type="range"
+                min={1}
+                max={3}
+                step={0.05}
+                value={zoom}
+                onChange={(e) => setZoom(Number(e.target.value))}
+                className="flex-1 accent-[#a888ff] cursor-pointer h-1.5 bg-white/20 rounded-lg"
+              />
+            </div>
+
+            {cropperModalError && (
+              <span className="text-[#e66868] text-xs mt-2 font-normal block">
+                {cropperModalError}
+              </span>
+            )}
+
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-3 mt-6">
+              <button
+                type="button"
+                onClick={() => setShowCropperModal(false)}
+                className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCroppedAvatar}
+                disabled={isCropping}
+                className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+              >
+                {isCropping ? 'Saving...' : 'Save'}
+              </button>
+            </div>
           </div>
         </div>
       )}

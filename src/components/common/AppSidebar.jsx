@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { X } from 'lucide-react'
+import { useSettings } from '../../context/SettingsContext'
 
 export default function AppSidebar({
   activeRoom = false,
@@ -8,6 +9,7 @@ export default function AppSidebar({
   onMobileClose = () => {},
 }) {
   const location = useLocation()
+  const { displayName, avatarSrc } = useSettings()
 
   return (
     <>
@@ -123,8 +125,9 @@ export default function AppSidebar({
               }`}
             >
               <img
-                src="/assets/icons/avatar-mute-shadow.png"
-                alt="Mute Shadow"
+                src={avatarSrc}
+                alt={displayName || 'User'}
+                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -270,14 +273,15 @@ export default function AppSidebar({
               >
                 <div className="w-8 h-8 rounded-full overflow-hidden flex-shrink-0">
                   <img
-                    src="/assets/icons/avatar-mute-shadow.png"
-                    alt="Mute Shadow"
+                    src={avatarSrc}
+                    alt={displayName || 'User'}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-white text-xs font-semibold truncate">
-                    Mute Shadow
+                    {displayName || 'User'}
                   </span>
                   <span className="text-emerald-400 text-[10px] flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />

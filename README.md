@@ -1,17 +1,16 @@
-# Watch Party Website
+# Watch Party
 
-A responsive web app for creating and joining shared virtual rooms. It includes a public landing page, Firebase-backed authentication, room management, a room view with a virtual browser, friends, and account settings.
+Watch Party is a Hyperbeam-style web app for creating rooms and connecting with friends. It is a learning and clone project built with React, Vite, and Firebase.
 
 ## Features
 
-- Public landing page with product information and download prompts.
-- Email/password and Google sign-in, plus a two-step sign-up flow.
-- Protected routes for rooms, friends, and settings.
-- Room dashboard for creating, joining, and managing rooms.
-- Room view with a virtual browser, room controls, and side-panel interactions.
-- Friends page with invitations and pending requests.
-- Profile, notification, subscription, and integration settings.
-- Firebase Authentication and Cloud Firestore integration.
+- Public landing page and responsive layouts for desktop, tablet, and mobile.
+- Firebase email/password and Google authentication.
+- Account, appearance, and notification settings.
+- Create, join, and delete rooms using room codes, with a 10-member room limit.
+- Friends: send requests, view pending requests, accept or reject requests, and remove friends, with live Firestore sync.
+- Browser caching to reduce Firestore reads, plus network error handling.
+- Room interface with a virtual browser and room controls.
 
 ## Tech stack
 
@@ -24,20 +23,15 @@ A responsive web app for creating and joining shared virtual rooms. It includes 
 ## Project structure
 
 ```text
-public/                 Static assets
-src/
-  components/           Shared, dashboard, room, and settings UI
-  context/              Authentication and settings providers
-  data/                 Mock data and initial configuration
-  pages/                Route-level page components
-  services/             Firebase, room, storage, and network services
-  utils/                Helper utilities
-  App.jsx               Application routes and providers
-  main.jsx              Application entry point
-.env.example            Firebase environment-variable template
-firebase.json           Firebase project configuration
-firestore.rules         Firestore security rules
-package.json            Scripts and dependencies
+public/                 Static images, icons, fonts, and video assets
+src/components/         Landing page, shared, room, settings, and dashboard UI
+src/context/            Authentication, settings, and friends state
+src/data/                Initial data and options
+src/pages/               Landing, authentication, rooms, friends, and settings pages
+src/services/            Firebase, auth, room, friends, cache, and network helpers
+src/utils/               Shared utilities
+firestore.rules          Firestore security rules
+firebase.json            Firebase CLI configuration
 ```
 
 ## Getting started
@@ -55,43 +49,41 @@ cd watchparty-website
 npm install
 ```
 
-Copy the environment template, then add the web-app credentials for your Firebase project. Never commit `.env`.
+Create a local environment file from the example, then fill in the Firebase web app configuration values from your own Firebase project. Keep `.env` local and do not commit it.
 
 ```bash
 cp .env.example .env
 ```
 
-On Windows PowerShell:
+In Windows PowerShell, use `Copy-Item .env.example .env` instead. The required variable names are listed in `.env.example`.
 
-```powershell
-Copy-Item .env.example .env
-```
-
-`.env` must contain these placeholder-backed variables:
-
-```env
-VITE_FIREBASE_API_KEY=
-VITE_FIREBASE_AUTH_DOMAIN=
-VITE_FIREBASE_PROJECT_ID=
-VITE_FIREBASE_STORAGE_BUCKET=
-VITE_FIREBASE_MESSAGING_SENDER_ID=
-VITE_FIREBASE_APP_ID=
-VITE_FIREBASE_MEASUREMENT_ID=
-```
-
-### Run locally
+### Run and build
 
 ```bash
 npm run dev
+npm run build
 ```
 
-The available additional scripts are:
+Use `npm run preview` to serve a local preview of the production build.
+
+## Firebase setup
+
+Create a Firebase project and web app, then provide its web configuration through the `VITE_FIREBASE_*` variables in your local `.env` file. In Firebase Authentication, enable Email/Password and Google sign-in. Create a Cloud Firestore database and deploy the rules in `firestore.rules`:
 
 ```bash
-npm run build
-npm run preview
+firebase login
+firebase use <your-firebase-project-id>
+firebase deploy --only firestore:rules
 ```
 
-## Firebase
+`firebase.json` points the Firebase CLI to the rules and indexes files. Review the rules for your own deployment before inviting users. No project keys or secrets belong in this README or in source control.
 
-Firestore rules are stored in `firestore.rules`, with Firebase project configuration in `firebase.json`.
+## Status
+
+Authentication, settings, room management, and the friends system use Firebase. The room page currently provides a virtual browser interface and controls; synchronized playback and a production shared-media backend remain future work.
+
+This is an independent learning and clone project. It is not affiliated with or endorsed by Hyperbeam.
+
+## Author
+
+Aryan · [GitHub: aryankumar-04](https://github.com/aryankumar-04)

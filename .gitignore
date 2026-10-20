@@ -5,6 +5,7 @@ node_modules/
 dist/
 dist-ssr/
 build/
+.vite/
 
 # Environment variables
 .env
@@ -17,6 +18,9 @@ build/
 firebase-debug.log*
 firestore-debug.log*
 ui-debug.log*
+emulator-data/
+firebase-emulator-data/
+firestore_export/
 
 # Logs
 logs/
@@ -37,6 +41,7 @@ coverage/
 .cache/
 tmp/
 temp/
+*.tmp
 
 # Deployments & Cloud
 .vercel/
@@ -67,6 +72,16 @@ Thumbs.db
 scratch/
 *.report.json
 *recon*.json
+
+# Agent, browser automation, and local reference artifacts
+.antigravity/
+.mcp/
+.playwright-mcp/
+playwright-report/
+test-results/
+screenshots/
+reference-images/
+local-reference-images/
 
 # Firebase service account credentials and private configuration
 .firebaserc

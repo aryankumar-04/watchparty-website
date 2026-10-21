@@ -123,7 +123,7 @@ service cloud.firestore {
           : account.username.split('#')[0]);
       let fallbackAvatar = ('picture' in request.auth.token && request.auth.token.picture is string && request.auth.token.picture.size() > 0)
         ? request.auth.token.picture
-        : '/assets/icons/avatar-mute-shadow.png';
+        : '/assets/design/dprofile.svg';
       return account.username == username &&
         name == (('displayName' in profile && profile.displayName is string && profile.displayName.size() > 0) ? profile.displayName : fallbackName) &&
         avatar == (('photoURL' in profile && profile.photoURL is string && profile.photoURL.size() > 0) ? profile.photoURL : fallbackAvatar);
@@ -142,7 +142,7 @@ service cloud.firestore {
           : username.split('#')[0]);
       let indexedAvatar = ('photoURL' in index && index.photoURL is string && index.photoURL.size() > 0)
         ? index.photoURL
-        : '/assets/icons/avatar-mute-shadow.png';
+        : '/assets/design/dprofile.svg';
       return exists(indexPath) && index.uid == uid &&
         (!('username' in index) || index.username == username) &&
         (!('usernameLower' in index) || index.usernameLower == username.lower()) &&

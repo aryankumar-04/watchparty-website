@@ -1,25 +1,28 @@
 import React, { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { X } from 'lucide-react'
+import { Upload, X } from 'lucide-react'
 import { useSettings } from '../../context/SettingsContext'
 import { useFriends } from '../../context/FriendsContext'
 import InboxPopover from './InboxPopover'
+import Avatar from './Avatar'
 
-function SidebarTooltip({ id, children }) {
+export function SidebarTooltip({ id, children, className = '', style, arrowStyle, tooltipRef }) {
   return (
-    <span id={id} role="tooltip" className="sidebar-tooltip">
+    <span id={id} ref={tooltipRef} role="tooltip" className={`sidebar-tooltip ${className}`} style={style}>
       {children}
-      <span className="sidebar-tooltip-arrow" aria-hidden="true" />
+      <span className="sidebar-tooltip-arrow" style={arrowStyle} aria-hidden="true" />
     </span>
   )
 }
 
 export default function AppSidebar({
   activeRoom = false,
-  activeRoomCode = null,
-  activeRoomAvatar = null,
+  onUploadMedia,
+  railWidth,
   mobileOpen = false,
   onMobileClose = () => {},
+  mobileDrawerWidth,
+  onMobileResizeStart,
 }) {
   const location = useLocation()
   const { displayName, avatarSrc } = useSettings()
@@ -30,7 +33,7 @@ export default function AppSidebar({
   return (
     <>
       {/* Desktop 72px Dark Icon Rail (> 768px) */}
-      <aside className="hidden md:flex w-[72px] flex-shrink-0 bg-[#17181c] flex-col items-center justify-between pt-2 pb-3 select-none z-[350] min-h-screen sticky top-0 h-screen">
+      <aside className="hidden min-[769px]:flex w-[72px] flex-shrink-0 bg-[#17181c] flex-col items-center justify-between pt-2 pb-3 select-none z-[350] min-h-screen sticky top-0 h-screen" style={railWidth ? { width: railWidth } : undefined}>
         {/* Top Section */}
         <div className="flex flex-col items-center w-full">
           {/* Cat Logo / Home (68x44px, 36x36px icon wrapper, 30x30px icon) */}
@@ -67,21 +70,21 @@ export default function AppSidebar({
             <SidebarTooltip id="sidebar-friends-tooltip">Friends</SidebarTooltip>
           </Link>
 
-          {/* Active Room Indicator (if in a room) */}
-          {activeRoom && (
+          {/* Room media upload replaces the active-room avatar on the room page */}
+          {activeRoom && onUploadMedia && (
             <div className="relative w-full flex items-center justify-center my-2">
-              <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-[#a888ff] rounded-r-md" />
-              <Link
-                to={activeRoomCode ? `/room/${activeRoomCode}` : '/rooms'}
-                className="w-10 h-10 rounded-full overflow-hidden border border-[#a888ff]/40 shadow-sm hover:scale-105 transition-transform"
-                title="Active Room"
+              <button
+                type="button"
+                onClick={onUploadMedia}
+                className="sidebar-tooltip-trigger relative w-[68px] h-[44px] flex items-center justify-center rounded cursor-pointer transition-all text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff]"
+                title="Upload media"
+                aria-label="Upload media"
               >
-                <img
-                  src={activeRoomAvatar || '/assets/icons/room-avatar.png'}
-                  alt="Active Room"
-                  className="w-full h-full object-cover"
-                />
-              </Link>
+                <span className="w-[36px] h-[36px] rounded-full flex items-center justify-center">
+                  <Upload className="w-6 h-6" />
+                </span>
+                <SidebarTooltip id="sidebar-upload-media-tooltip">Upload media</SidebarTooltip>
+              </button>
             </div>
           )}
         </div>
@@ -160,10 +163,9 @@ export default function AppSidebar({
                   : 'border-transparent'
               }`}
             >
-              <img
+              <Avatar
                 src={avatarSrc}
                 alt={displayName || 'User'}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -182,7 +184,7 @@ export default function AppSidebar({
           />
 
           {/* Slide-out Drawer Menu */}
-          <aside className="relative z-10 w-64 bg-[#17181c] border-r border-white/10 h-full flex flex-col justify-between py-4 px-3 shadow-2xl overflow-y-auto">
+          <aside className="relative z-10 w-64 bg-[#17181c] border-r border-white/10 h-full flex flex-col justify-between py-4 px-3 shadow-2xl overflow-y-auto" style={mobileDrawerWidth ? { width: mobileDrawerWidth } : undefined}>
             {/* Drawer Top Header & Navigation */}
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between pb-3 border-b border-white/10 px-1">
@@ -241,22 +243,6 @@ export default function AppSidebar({
                   <span>Friends</span>
                 </Link>
 
-                {activeRoom && (
-                  <Link
-                    to={activeRoomCode ? `/room/${activeRoomCode}` : '/rooms'}
-                    onClick={onMobileClose}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white bg-[#a888ff]/15 border border-[#a888ff]/30 transition-colors"
-                  >
-                    <div className="w-6 h-6 rounded-full overflow-hidden flex-shrink-0">
-                      <img
-                        src={activeRoomAvatar || '/assets/icons/room-avatar.png'}
-                        alt="Active Room"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <span className="truncate text-[#a888ff]">Active Room</span>
-                  </Link>
-                )}
               </div>
             </div>
 
@@ -311,10 +297,9 @@ export default function AppSidebar({
                 className="mt-2 pt-2 border-t border-white/10 flex items-center gap-3 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors"
               >
                 <div className="w-8 h-8 rounded-full overflow-hidden flex-shrink-0">
-                  <img
+                  <Avatar
                     src={avatarSrc}
                     alt={displayName || 'User'}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -330,6 +315,15 @@ export default function AppSidebar({
               </Link>
             </div>
           </aside>
+          {onMobileResizeStart && (
+            <div
+              role="separator"
+              aria-label="Resize navigation panel"
+              onPointerDown={onMobileResizeStart}
+              className="absolute top-1/2 -translate-y-1/2 z-20 h-16 w-1.5 cursor-ew-resize touch-none rounded-full bg-white/10 hover:bg-[#a888ff]/70 transition-colors"
+              style={{ left: mobileDrawerWidth || '16rem' }}
+            />
+          )}
         </div>
       )}
     </>

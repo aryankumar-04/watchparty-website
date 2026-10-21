@@ -165,7 +165,7 @@ export default function SettingsView() {
   const currentTabObj = settingsTabs.find((t) => t.id === activeTab) || settingsTabs[0]
 
   return (
-    <div className="h-screen overflow-hidden flex bg-[#17181c] text-white font-lato select-none">
+    <div className="h-screen overflow-hidden flex bg-[#17181c] text-white font-lato">
       {/* 72px Left Icon Rail (Hidden on mobile <= 768px) */}
       <AppSidebar />
 

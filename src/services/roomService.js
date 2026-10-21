@@ -10,7 +10,7 @@ import {
   where,
   serverTimestamp,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import {
   withNetwork,
   withNetworkWrite,
@@ -31,6 +31,7 @@ import {
   removeJoinedRoomFromCache,
 } from './roomCache';
 import { deleteRoomAvatarBlob } from './avatarStorage';
+import { resolveUserAvatar } from './avatar';
 
 const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -123,12 +124,11 @@ export async function createRoom({
   const normalizedVisibility = visibility === 'public' ? 'public' : 'private';
 
   const userCache = getUserCache(uid);
-  const avatarMode = userCache?.account?.avatarMode || 'none';
-  const googlePhoto = userCache?.profile?.photoURL || null;
-  const resolvedOwnerAvatar = ownerAvatar || {
-    mode: (avatarMode === 'google' || avatarMode === 'custom') ? avatarMode : 'default',
-    ...(avatarMode === 'google' && googlePhoto ? { photoURL: googlePhoto } : {}),
-  };
+  const resolvedOwnerAvatar = ownerAvatar || resolveUserAvatar({
+    avatarMode: userCache?.account?.avatarMode,
+    photoURL: userCache?.profile?.photoURL,
+    googlePhotoURL: auth.currentUser?.photoURL,
+  });
 
   // Pre-validate uniqueness against server and get count for banner cycle (0 extra reads)
   const { existingCount } = await checkRoomNameUnique(uid, trimmedTitle);

@@ -262,7 +262,7 @@ export default function RoomsDashboard() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-h-0 md:min-h-screen md:justify-between overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
           {/* Desktop & Tablet Header Bar (> 768px, matching exact spec) */}
-          <header className="hidden md:flex items-center justify-between h-[72px] px-6 select-none bg-[#17181c] z-[150]">
+          <header className="hidden md:flex items-center justify-between h-[72px] px-6 bg-[#17181c] z-[150]">
             {/* Title */}
             <h1 className="font-lato font-bold text-[20px] text-white tracking-normal">
               Rooms
@@ -316,7 +316,7 @@ export default function RoomsDashboard() {
           </header>
 
           {/* Mobile Header Bar (<= 768px, matching Image 5) */}
-          <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] select-none flex-shrink-0">
+          <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] flex-shrink-0">
             {/* Title */}
             <h1 className="font-sans font-semibold text-[20px] text-white">
               Rooms
@@ -386,7 +386,7 @@ export default function RoomsDashboard() {
           ) : <>
           <div>
             {/* Subheader: "YOUR OFFLINE ROOMS" + Reload Button */}
-            <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block select-none relative">
+            <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block relative">
               <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2">
                 YOUR OFFLINE ROOMS
               </h3>
@@ -436,7 +436,7 @@ export default function RoomsDashboard() {
           <div className="md:hidden w-[calc(100%-32px)] mx-auto mt-6 mb-5 border-t border-white/[0.08]" />
 
           {/* Dashboard Footer: Fixed at bottom on Tablet and Desktop (> 768px) */}
-          <footer className="w-full md:w-auto md:fixed md:left-[72px] md:right-0 md:bottom-0 md:z-[300] md:h-[64px] md:bg-[#17181c] md:px-6 md:py-0 select-none px-4 pt-0 pb-6">
+          <footer className="w-full md:w-auto md:fixed md:left-[72px] md:right-0 md:bottom-0 md:z-[300] md:h-[64px] md:bg-[#17181c] md:px-6 md:py-0 px-4 pt-0 pb-6">
             {/* Desktop & Tablet Footer (> 768px, matching Image 4 & spec, NO divider border!) */}
             <div className="hidden md:flex items-center justify-between w-full h-full text-[14px] font-semibold text-[hsla(0,0%,100%,0.66)]">
               {/* Help Center link */}

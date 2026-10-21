@@ -1,21 +1,23 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import AppSidebar from '../components/common/AppSidebar'
+import AppSidebar, { SidebarTooltip } from '../components/common/AppSidebar'
 import MobileBottomNav from '../components/common/MobileBottomNav'
+import Avatar from '../components/common/Avatar'
 import { useSettings } from '../context/SettingsContext'
 import { useFriends } from '../context/FriendsContext'
 import { createCurrentUserFriendCard } from '../services/friendsService'
 import { getNetworkMessage, isNetworkError } from '../services/networkUtils'
+import { retryPresence, subscribeStatus } from '../services/presenceService'
 import {
   Check,
   LoaderCircle,
   MoreVertical,
+  Plus,
   UserRoundMinus,
   UserRoundPlus,
   X,
 } from 'lucide-react'
-
-const DEFAULT_AVATAR = '/assets/icons/avatar-mute-shadow.png'
 
 function getFriendErrorMessage(error, fallback) {
   if (isNetworkError(error)) return getNetworkMessage(error)
@@ -30,7 +32,7 @@ function getFriendErrorMessage(error, fallback) {
   return error?.message || fallback
 }
 
-function FriendActionMenu({ actions, busy, onAction, label }) {
+function FriendActionMenu({ actions, busy, onAction, onOpen, label }) {
   const [open, setOpen] = useState(false)
   const menuRef = useRef(null)
   const triggerRef = useRef(null)
@@ -139,9 +141,14 @@ function FriendActionMenu({ actions, busy, onAction, label }) {
     <div className="relative shrink-0" ref={menuRef}>
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          const nextOpen = !open
+          setOpen(nextOpen)
+          if (nextOpen) onOpen?.()
+        }}
         className="w-9 h-9 rounded-full flex items-center justify-center text-white/65 hover:text-[#a888ff] hover:bg-white/[0.08] transition-colors cursor-pointer"
         ref={triggerRef}
+        data-friend-menu-trigger="true"
         aria-label={label}
         aria-expanded={open}
       >
@@ -173,31 +180,257 @@ function FriendActionMenu({ actions, busy, onAction, label }) {
   )
 }
 
-function FriendAvatar({ src, name }) {
-  return (
-    <img
-      src={src || DEFAULT_AVATAR}
-      alt={name || 'Friend'}
-      referrerPolicy="no-referrer"
-      onError={(event) => {
-        if (event.currentTarget.src.endsWith(DEFAULT_AVATAR)) return
-        event.currentTarget.src = DEFAULT_AVATAR
-      }}
-      className="w-16 h-16 rounded-full object-cover border border-white/10 shrink-0"
-    />
-  )
+function formatLastSeen(timestamp) {
+  const ageMs = Math.max(0, Date.now() - timestamp)
+  const minute = 60 * 1000
+  const hour = 60 * minute
+  const day = 24 * hour
+
+  if (ageMs < minute) return 'Last seen just now'
+
+  if (ageMs < hour) {
+    const minutes = Math.floor(ageMs / minute)
+    return `Last seen ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`
+  }
+
+  if (ageMs < day) {
+    const hours = Math.floor(ageMs / hour)
+    return `Last seen ${hours} ${hours === 1 ? 'hour' : 'hours'} ago`
+  }
+
+  if (ageMs < 2 * day) {
+    const time = new Date(timestamp).toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    return `Last seen yesterday at ${time}`
+  }
+
+  const days = Math.floor(ageMs / day)
+  if (days < 7) return `Last seen ${days} days ago`
+  if (days < 28) {
+    const weeks = Math.floor(days / 7)
+    return `Last seen ${weeks} ${weeks === 1 ? 'week' : 'weeks'} ago`
+  }
+  if (days < 365) {
+    const months = Math.min(11, Math.max(1, Math.floor(days / 30)))
+    return `Last seen ${months} ${months === 1 ? 'month' : 'months'} ago`
+  }
+
+  const years = Math.max(1, Math.floor(days / 365))
+  return `Last seen ${years} ${years === 1 ? 'year' : 'years'} ago`
 }
 
-function FilledUserPlusIcon({ className = 'w-6 h-6' }) {
+function FriendAvatar({
+  uid,
+  rowId,
+  src,
+  name,
+  tooltipOpenId,
+  onTooltipOpen,
+  onTooltipClose,
+}) {
+  const [presence, setPresence] = useState({ available: false, status: 'unavailable', lastSeen: null })
+  const [tooltipText, setTooltipText] = useState('')
+  const triggerRef = useRef(null)
+  const tooltipRef = useRef(null)
+  const rowSpacingRef = useRef(null)
+  const tooltipId = `friend-last-seen-${rowId}`
+  const isOpen = tooltipOpenId === rowId
+  const canShowTooltip = presence.available && presence.status === 'offline' && presence.lastSeen !== null
+
+  useEffect(() => subscribeStatus(uid, setPresence), [uid])
+
+  useEffect(() => {
+    if (isOpen && !canShowTooltip) onTooltipClose(rowId)
+  }, [canShowTooltip, isOpen, onTooltipClose, rowId])
+
+  const openTooltip = () => {
+    if (!canShowTooltip || isOpen) return
+    setTooltipText(formatLastSeen(presence.lastSeen))
+    onTooltipOpen(rowId)
+  }
+
+  const toggleTouchTooltip = () => {
+    if (!canShowTooltip) return
+    if (isOpen) onTooltipClose(rowId)
+    else openTooltip()
+  }
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+
+    const closeIfOutside = (event) => {
+      if (triggerRef.current?.contains(event.target) || tooltipRef.current?.contains(event.target)) return
+      onTooltipClose(rowId)
+    }
+    const closeOnScroll = () => onTooltipClose(rowId)
+
+    document.addEventListener('pointerdown', closeIfOutside)
+    window.addEventListener('scroll', closeOnScroll, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeIfOutside)
+      window.removeEventListener('scroll', closeOnScroll, true)
+    }
+  }, [isOpen, onTooltipClose, rowId])
+
+  useLayoutEffect(() => {
+    if (!isOpen || !tooltipRef.current || !triggerRef.current) return undefined
+
+    const positionTooltip = () => {
+      const trigger = triggerRef.current
+      const tooltip = tooltipRef.current
+      if (!trigger || !tooltip) return
+
+      const row = trigger.closest('[data-friend-row]')
+      const nameElement = row?.querySelector('[data-friend-name]')
+      const subtextElement = row?.querySelector('[data-friend-subtext]')
+      const menu = row?.querySelector('[data-friend-menu-trigger]')
+      const mobileNav = document.querySelector('[aria-label="Mobile Navigation Bar"]')
+      const rootFontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16
+      const spacing = rootFontSize * 0.5
+      const avatarRect = trigger.getBoundingClientRect()
+      const nameRect = nameElement?.getBoundingClientRect()
+      const subtextRect = subtextElement?.getBoundingClientRect()
+      const menuRect = menu?.getBoundingClientRect()
+      const textBottom = Math.max(nameRect?.bottom || avatarRect.bottom, subtextRect?.bottom || 0)
+      const visibleBottom = mobileNav && window.getComputedStyle(mobileNav).display !== 'none'
+        ? mobileNav.getBoundingClientRect().top - spacing
+        : window.innerHeight - spacing
+      const left = Math.max(spacing, Math.min(avatarRect.right + spacing, window.innerWidth - spacing))
+      const menuLimit = menuRect ? menuRect.left - spacing : window.innerWidth - spacing
+      let maxWidth = Math.max(0, Math.min(window.innerWidth - left - spacing, menuLimit - left))
+      let top = textBottom + spacing
+
+      tooltip.style.maxWidth = 'none'
+      tooltip.style.whiteSpace = 'nowrap'
+      const naturalWidth = tooltip.getBoundingClientRect().width
+      tooltip.style.whiteSpace = 'normal'
+
+      if (maxWidth < naturalWidth && menuRect) {
+        maxWidth = Math.max(0, window.innerWidth - left - spacing)
+        top = Math.max(top, menuRect.bottom + spacing)
+      }
+
+      tooltip.style.position = 'fixed'
+      tooltip.style.left = `${left}px`
+      tooltip.style.right = 'auto'
+      tooltip.style.top = `${top}px`
+      tooltip.style.margin = '0'
+      tooltip.style.maxWidth = `${maxWidth}px`
+      tooltip.style.maxHeight = `${Math.max(0, visibleBottom - top)}px`
+      tooltip.style.whiteSpace = 'normal'
+      tooltip.style.overflow = 'auto'
+      tooltip.style.transform = 'none'
+      tooltip.style.zIndex = '1200'
+      tooltip.style.pointerEvents = 'none'
+
+      const tooltipRect = tooltip.getBoundingClientRect()
+      const clampedTop = Math.max(spacing, Math.min(top, visibleBottom - tooltipRect.height))
+      tooltip.style.top = `${clampedTop}px`
+      tooltip.style.maxHeight = `${Math.max(0, visibleBottom - clampedTop)}px`
+
+      const positionedTooltipRect = tooltip.getBoundingClientRect()
+      const arrowY = Math.max(0, Math.min(positionedTooltipRect.height, avatarRect.bottom - clampedTop - spacing / 2))
+      const arrow = tooltip.querySelector('.sidebar-tooltip-arrow')
+      if (arrow) {
+        arrow.style.top = `${arrowY}px`
+        arrow.style.transform = 'translateY(-50%)'
+      }
+
+      if (row) {
+        if (!rowSpacingRef.current || rowSpacingRef.current.row !== row) {
+          rowSpacingRef.current = {
+            row,
+            inlineMarginBottom: row.style.marginBottom,
+            computedMarginBottom: Number.parseFloat(window.getComputedStyle(row).marginBottom) || 0,
+          }
+        }
+        const rowRect = row.getBoundingClientRect()
+        const tooltipBottom = clampedTop + positionedTooltipRect.height
+        const extraSpace = Math.max(0, tooltipBottom + spacing - rowRect.bottom)
+        row.style.marginBottom = `${Math.max(rowSpacingRef.current.computedMarginBottom, extraSpace)}px`
+      }
+    }
+
+    positionTooltip()
+    window.addEventListener('resize', positionTooltip)
+    return () => {
+      window.removeEventListener('resize', positionTooltip)
+      if (rowSpacingRef.current) {
+        rowSpacingRef.current.row.style.marginBottom = rowSpacingRef.current.inlineMarginBottom
+        rowSpacingRef.current = null
+      }
+      if (tooltipRef.current) {
+        tooltipRef.current.style.removeProperty('left')
+        tooltipRef.current.style.removeProperty('right')
+        tooltipRef.current.style.removeProperty('top')
+        tooltipRef.current.style.removeProperty('margin')
+        tooltipRef.current.style.removeProperty('max-width')
+        tooltipRef.current.style.removeProperty('max-height')
+        tooltipRef.current.style.removeProperty('white-space')
+        tooltipRef.current.style.removeProperty('overflow')
+        tooltipRef.current.style.removeProperty('transform')
+        tooltipRef.current.style.removeProperty('z-index')
+        tooltipRef.current.style.removeProperty('pointer-events')
+      }
+    }
+  }, [isOpen])
+
   return (
-    <svg className={`${className} fill-current`} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zM9 11H6V8H4v3H1v2h3v3h2v-3h3v-2zm6 3c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-    </svg>
+    <>
+      <button
+        type="button"
+        ref={triggerRef}
+        className="friend-last-seen-trigger relative flex shrink-0 cursor-pointer appearance-none border-0 bg-transparent p-0"
+        aria-label={name || 'Friend'}
+        aria-describedby={isOpen ? tooltipId : undefined}
+        onMouseEnter={() => {
+          if (window.matchMedia?.('(hover: hover)').matches) openTooltip()
+        }}
+        onMouseLeave={() => {
+          if (window.matchMedia?.('(hover: hover)').matches) onTooltipClose(rowId)
+        }}
+        onPointerUp={(event) => {
+          if (event.pointerType === 'touch') toggleTouchTooltip()
+        }}
+        onClick={(event) => {
+          if (event.detail === 0) toggleTouchTooltip()
+        }}
+      >
+        <Avatar
+          src={src}
+          alt={name || 'Friend'}
+          presenceStatus={presence.available ? presence.status : null}
+          className="w-16 h-16 rounded-full object-cover border border-white/10 shrink-0"
+        />
+      </button>
+      {isOpen && canShowTooltip && createPortal(
+        <SidebarTooltip
+          id={tooltipId}
+          className="friend-last-seen-tooltip"
+          tooltipRef={tooltipRef}
+          style={{
+            position: 'fixed',
+            left: 0,
+            top: 0,
+            pointerEvents: 'none',
+            opacity: 1,
+            visibility: 'visible',
+            transform: 'none',
+          }}
+        >
+          {tooltipText}
+        </SidebarTooltip>,
+        document.body
+      )}
+    </>
   )
 }
 
 export default function FriendsView() {
-  const { username, tag, user, displayName, profile } = useSettings()
+  const { username, tag, user, displayName, profile, avatarSrc } = useSettings()
   const {
     friends,
     incoming,
@@ -220,15 +453,23 @@ export default function FriendsView() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState(false)
   const [busyAction, setBusyAction] = useState('')
+  const [tooltipOpenId, setTooltipOpenId] = useState(null)
   const [toast, setToast] = useState(null)
   const toastTimerRef = useRef(null)
   const showToastRef = useRef(null)
 
   const pendingCount = incoming.length + outgoing.length
-  const sender = useMemo(
-    () => createCurrentUserFriendCard({ uid: user?.uid, username, displayName, profile, user }),
-    [user, username, displayName, profile]
-  )
+  const sender = useMemo(() => {
+    const resolvedProfile = { ...(profile || {}), photoURL: avatarSrc }
+    const resolvedUser = user ? { ...user, photoURL: avatarSrc } : user
+    return createCurrentUserFriendCard({
+      uid: user?.uid,
+      username,
+      displayName,
+      profile: resolvedProfile,
+      user: resolvedUser,
+    })
+  }, [user, username, displayName, profile, avatarSrc])
 
   const closeToast = () => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
@@ -321,6 +562,7 @@ export default function FriendsView() {
   }
 
   const runRefresh = async () => {
+    void retryPresence()
     try {
       await refresh()
     } catch (err) {
@@ -335,12 +577,16 @@ export default function FriendsView() {
   const actionFor = (kind, id, action, message) => () =>
     runAction(`${kind}:${id}`, action, message)
 
+  const closeFriendTooltip = (id) => {
+    setTooltipOpenId((current) => (current === id ? null : current))
+  }
+
   return (
     <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
       <AppSidebar />
 
       <div className="flex-1 flex flex-col min-h-0 md:min-h-screen overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
-        <header className="hidden md:flex items-center justify-between h-[72px] px-6 select-none bg-[#17181c] z-[150] flex-shrink-0">
+        <header className="hidden md:flex items-center justify-between h-[72px] px-6 bg-[#17181c] z-[150] flex-shrink-0">
           <h1 className="font-lato font-bold text-[20px] text-white tracking-normal">Friends</h1>
           <div className="flex items-center">
             <button
@@ -363,7 +609,7 @@ export default function FriendsView() {
               onClick={() => setShowAddModal(true)}
               className="mx-1.5 pl-3 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
             >
-              <FilledUserPlusIcon className="w-6 h-6 mr-0.5" />
+              <Plus className="w-6 h-6 mr-0.5" />
               <span>Add Friend</span>
             </button>
             <Link
@@ -379,7 +625,7 @@ export default function FriendsView() {
           </div>
         </header>
 
-        <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] select-none flex-shrink-0">
+        <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] flex-shrink-0">
           <h1 className="font-sans font-semibold text-[20px] text-white">Friends</h1>
           <div className="flex items-center gap-3">
             <button
@@ -387,7 +633,7 @@ export default function FriendsView() {
               onClick={() => setShowAddModal(true)}
               className="flex items-center gap-1.5 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
             >
-              <FilledUserPlusIcon className="w-6 h-6" />
+              <Plus className="w-6 h-6" />
               <span>Add Friend</span>
             </button>
             <button
@@ -441,7 +687,10 @@ export default function FriendsView() {
               <div className="flex w-full md:max-w-xl border-b border-white/[0.08]">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('all')}
+                  onClick={() => {
+                    setTooltipOpenId(null)
+                    setActiveTab('all')
+                  }}
                   className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'all' ? 'text-[#a888ff]' : 'text-white/60 hover:text-white/80'}`}
                 >
                   All Friends ({friends.length})
@@ -449,7 +698,10 @@ export default function FriendsView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('pending')}
+                  onClick={() => {
+                    setTooltipOpenId(null)
+                    setActiveTab('pending')
+                  }}
                   className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'pending' ? 'text-[#a888ff]' : 'text-white/60 hover:text-white/80'}`}
                 >
                   Pending ({pendingCount})
@@ -488,7 +740,7 @@ export default function FriendsView() {
                   <LoaderCircle className="w-6 h-6 animate-spin" />
                 </div>
               ) : friends.length === 0 ? (
-                <div className="max-w-md w-full mx-auto flex flex-col items-center text-center px-4 pt-10 sm:pt-14 select-none">
+                <div className="max-w-md w-full mx-auto flex flex-col items-center text-center px-4 pt-10 sm:pt-14">
                   <h2 className="text-white text-base sm:text-lg font-semibold mb-6 max-w-xs sm:max-w-sm leading-snug">
                     Add your friends to make inviting and joining rooms easier!
                   </h2>
@@ -504,13 +756,22 @@ export default function FriendsView() {
               ) : (
                 <div className="w-full grid gap-2">
                   {friends.map((friend) => (
-                    <div key={friend.id} className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
-                      <FriendAvatar src={friend.friendAvatar} name={friend.friendName} />
+                    <div key={friend.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                      <FriendAvatar
+                        uid={friend.id}
+                        rowId={`friend-${friend.id}`}
+                        src={friend.friendAvatar}
+                        name={friend.friendName}
+                        tooltipOpenId={tooltipOpenId}
+                        onTooltipOpen={setTooltipOpenId}
+                        onTooltipClose={closeFriendTooltip}
+                      />
                       <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">
                         {friend.friendUsername || friend.friendName}
                       </span>
                       <FriendActionMenu
                         label={`Options for ${friend.friendUsername || friend.friendName}`}
+                        onOpen={() => setTooltipOpenId(null)}
                         busy={busyAction === `friend:${friend.id}`}
                         actions={[
                           { label: 'Remove friend', icon: UserRoundMinus, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('friend', friend.id, () => removeFriend(friend.id), 'Friend removed') },
@@ -529,7 +790,7 @@ export default function FriendsView() {
                   <LoaderCircle className="w-6 h-6 animate-spin" />
                 </div>
               ) : pendingCount === 0 ? (
-                <div className="w-full pt-10 text-center select-none">
+                <div className="w-full pt-10 text-center">
                   <p className="text-lg sm:text-xl leading-normal text-white/60">No pending friend requests.</p>
                 </div>
               ) : (
@@ -539,14 +800,23 @@ export default function FriendsView() {
                       <h2 className="text-white/65 text-sm font-semibold tracking-wide mb-3">OUTGOING</h2>
                       <div className="grid gap-1">
                         {outgoing.map((request) => (
-                          <div key={request.id} className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
-                            <FriendAvatar src={request.toAvatar} name={request.toName} />
+                          <div key={request.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                            <FriendAvatar
+                              uid={request.id}
+                              rowId={`outgoing-${request.id}`}
+                              src={request.toAvatar}
+                              name={request.toName}
+                              tooltipOpenId={tooltipOpenId}
+                              onTooltipOpen={setTooltipOpenId}
+                              onTooltipClose={closeFriendTooltip}
+                            />
                             <div className="min-w-0 flex-1">
                               <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl block truncate">{request.toUsername || request.toName}</span>
-                              {request.status === 'rejected' && <span className="text-white/50 text-xs">Rejected</span>}
+                              {request.status === 'rejected' && <span data-friend-subtext="true" className="text-white/50 text-xs">Rejected</span>}
                             </div>
                             <FriendActionMenu
                               label={`Options for ${request.toUsername || request.toName}`}
+                              onOpen={() => setTooltipOpenId(null)}
                               busy={busyAction === `outgoing:${request.id}`}
                               actions={request.status === 'rejected' ? [
                                 { label: 'Dismiss', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('outgoing', request.id, () => dismissRejected(request.id), '') },
@@ -566,11 +836,20 @@ export default function FriendsView() {
                       <h2 className="text-white/65 text-sm font-semibold tracking-wide mb-3">INCOMING</h2>
                       <div className="grid gap-1">
                         {incoming.map((request) => (
-                          <div key={request.id} className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
-                            <FriendAvatar src={request.fromAvatar} name={request.fromName} />
+                          <div key={request.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                            <FriendAvatar
+                              uid={request.id}
+                              rowId={`incoming-${request.id}`}
+                              src={request.fromAvatar}
+                              name={request.fromName}
+                              tooltipOpenId={tooltipOpenId}
+                              onTooltipOpen={setTooltipOpenId}
+                              onTooltipClose={closeFriendTooltip}
+                            />
                             <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">{request.fromUsername || request.fromName}</span>
                             <FriendActionMenu
                               label={`Options for ${request.fromUsername || request.fromName}`}
+                              onOpen={() => setTooltipOpenId(null)}
                               busy={busyAction === `incoming:${request.id}`}
                               actions={[
                                 { label: 'Accept', icon: Check, tone: 'text-[#45d65c] hover:bg-white/[0.06]', onClick: actionFor('incoming', request.id, () => acceptRequest(request.id), 'Friend request accepted') },
@@ -592,7 +871,7 @@ export default function FriendsView() {
 
       {showAddModal && (
         <div
-          className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 select-none"
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) setShowAddModal(false)
           }}

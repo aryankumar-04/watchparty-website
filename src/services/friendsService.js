@@ -17,8 +17,9 @@ import {
   getPendingProfileFanout,
   setPendingProfileFanout,
 } from './friendsCache'
+import { DEFAULT_AVATAR_URL, resolveAvatarSource } from './avatar'
 
-const DEFAULT_AVATAR = '/assets/icons/avatar-mute-shadow.png'
+const DEFAULT_AVATAR = DEFAULT_AVATAR_URL
 const PROFILE_FANOUT_BATCH_SIZE = 400
 const PROFILE_CARD_FIELDS = ['username', 'name', 'avatar']
 const profileFanoutInFlight = new Map()
@@ -84,7 +85,7 @@ export async function sendFriendRequest({ uid, enteredUsername, sender }) {
     const target = currentIndex.data()
     const toUsername = target.username || username
     const toName = target.publicName || toUsername.split('#')[0] || 'User'
-    const toAvatar = target.photoURL || DEFAULT_AVATAR
+    const toAvatar = resolveAvatarSource(target.photoURL)
     const createdAt = serverTimestamp()
 
     const sentRequest = {

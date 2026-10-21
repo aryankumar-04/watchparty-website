@@ -7,6 +7,7 @@ import {
   setUsername as apiSetUsername,
   setDisplayName as apiSetDisplayName,
   updateAccountSettings as apiUpdateAccount,
+  updateUserAvatar as apiUpdateUserAvatar,
   updateNotificationSettings as apiUpdateNotifications,
   changeUserPassword as apiChangePassword,
   verifyCurrentPassword as apiVerifyPassword,
@@ -16,7 +17,8 @@ import {
   syncUsernamePublicFields,
 } from '../services/settingsService';
 import { retryPendingFriendProfileFanout } from '../services/friendsService';
-import { getAvatarBlob, saveAvatarBlob, deleteAvatarBlob } from '../services/avatarStorage';
+import { uploadAvatarToCloudinary } from '../services/cloudinaryAvatar';
+import { DEFAULT_AVATAR_URL, normalizeAvatarMode, resolveUserAvatar } from '../services/avatar';
 import {
   isNetworkError,
   getNetworkMessage,
@@ -28,12 +30,12 @@ import { getUserCache, updateUserCache } from '../services/roomCache';
 
 const SettingsContext = createContext(null);
 
-const DEFAULT_AVATAR = '/assets/design/dprofile.svg';
+const DEFAULT_AVATAR = DEFAULT_AVATAR_URL;
 
 const DEFAULT_ACCOUNT_SETTINGS = {
   username: '',
   usernameLower: '',
-  avatarMode: 'none',
+  avatarMode: 'google',
   profileColor: 'Purple',
   theme: 'Default',
   forceAutoplayMedia: false,
@@ -91,7 +93,6 @@ export function SettingsProvider({ children }) {
   const ambiguousDocsRef = useRef(new Set());
 
   const [avatarSrc, setAvatarSrc] = useState(DEFAULT_AVATAR);
-  const [avatarBlobVersion, setAvatarBlobVersion] = useState(0);
 
   // Immediate false loading state if cache is present
   const [loading, setLoading] = useState(() => {
@@ -103,7 +104,6 @@ export function SettingsProvider({ children }) {
   });
   const [settingsLoadError, setSettingsLoadError] = useState('');
 
-  const prevBlobUrlRef = useRef(null);
   const syncedUidRef = useRef(null);
   const syncFailedRef = useRef(false);
 
@@ -146,15 +146,16 @@ export function SettingsProvider({ children }) {
         profile: newProfile,
         account: newAccount,
       }) || newProfile;
+      const syncedAccount = getUserCache(uid)?.account || newAccount;
       void retryPendingFriendProfileFanout(uid).catch(() => {});
 
       if (syncedProfile) {
         lastServerProfileRef.current = syncedProfile;
         setProfile(syncedProfile);
       }
-      if (newAccount) {
-        lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...newAccount };
-        setAccountSettings((prev) => ({ ...prev, ...newAccount }));
+      if (syncedAccount) {
+        lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...syncedAccount };
+        setAccountSettings((prev) => ({ ...prev, ...syncedAccount }));
       }
       if (newNotif) {
         lastServerNotifSettingsRef.current = { ...DEFAULT_NOTIF_SETTINGS, ...newNotif };
@@ -167,7 +168,7 @@ export function SettingsProvider({ children }) {
 
       updateUserCache(uid, {
         profile: syncedProfile,
-        account: newAccount,
+        account: syncedAccount,
         notifications: newNotif,
         subscription: newSub,
         docsEnsured: true,
@@ -294,68 +295,14 @@ export function SettingsProvider({ children }) {
     return () => window.removeEventListener('online', handleOnline);
   }, [settingsLoadError, user, isVerifyingAuth, syncUserDocsSession]);
 
-  // 3. Resolve Avatar Source based on avatarMode
+  // Resolve from the UID-keyed settings cache and the current Auth profile.
   useEffect(() => {
-    let isCancelled = false;
-
-    async function resolveAvatar() {
-      if (!user || !user.uid) {
-        setAvatarSrc(DEFAULT_AVATAR);
-        return;
-      }
-
-      const mode = accountSettings.avatarMode || (user.photoURL ? 'google' : 'none');
-      const googlePhoto = profile?.photoURL || user.photoURL || null;
-
-      if (mode === 'custom') {
-        try {
-          const blob = await getAvatarBlob(user.uid);
-          if (isCancelled) return;
-          if (blob) {
-            if (prevBlobUrlRef.current) {
-              URL.revokeObjectURL(prevBlobUrlRef.current);
-            }
-            const objectUrl = URL.createObjectURL(blob);
-            prevBlobUrlRef.current = objectUrl;
-            setAvatarSrc(objectUrl);
-            return;
-          }
-        } catch (err) {
-          console.error('Error loading custom avatar blob:', err);
-        }
-        // Fallback if custom blob not found
-        setAvatarSrc(googlePhoto || DEFAULT_AVATAR);
-      } else if (mode === 'google') {
-        if (prevBlobUrlRef.current) {
-          URL.revokeObjectURL(prevBlobUrlRef.current);
-          prevBlobUrlRef.current = null;
-        }
-        setAvatarSrc(googlePhoto || DEFAULT_AVATAR);
-      } else {
-        // avatarMode === 'none' (never fallback to Google)
-        if (prevBlobUrlRef.current) {
-          URL.revokeObjectURL(prevBlobUrlRef.current);
-          prevBlobUrlRef.current = null;
-        }
-        setAvatarSrc(DEFAULT_AVATAR);
-      }
-    }
-
-    resolveAvatar();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [user, accountSettings.avatarMode, profile?.photoURL, avatarBlobVersion]);
-
-  // Revoke object URL on unmount
-  useEffect(() => {
-    return () => {
-      if (prevBlobUrlRef.current) {
-        URL.revokeObjectURL(prevBlobUrlRef.current);
-      }
-    };
-  }, []);
+    setAvatarSrc(resolveUserAvatar({
+      avatarMode: accountSettings.avatarMode,
+      photoURL: profile?.photoURL,
+      googlePhotoURL: user?.photoURL,
+    }));
+  }, [user?.uid, user?.photoURL, accountSettings.avatarMode, profile?.photoURL]);
 
   // Helpers
   const hasPassword = Boolean(
@@ -381,7 +328,11 @@ export function SettingsProvider({ children }) {
   const tag = username.includes('#') ? `#${username.split('#')[1]}` : '#0000';
   const nameOnly = username.includes('#') ? username.split('#')[0] : displayName;
 
-  const refreshAvatar = () => setAvatarBlobVersion((v) => v + 1);
+  const refreshAvatar = () => setAvatarSrc(resolveUserAvatar({
+    avatarMode: accountSettings.avatarMode,
+    photoURL: profile?.photoURL,
+    googlePhotoURL: user?.photoURL,
+  }));
 
   // Optimistic update with automatic revert to last confirmed server value
   const updateAccount = async (partial) => {
@@ -486,13 +437,27 @@ export function SettingsProvider({ children }) {
 
   const uploadCustomAvatar = async (blob) => {
     if (!user) return;
-    await saveAvatarBlob(user.uid, blob);
+    const photoURL = await uploadAvatarToCloudinary(blob);
     try {
-      await updateAccount({ avatarMode: 'custom' });
-      refreshAvatar();
+      await apiUpdateUserAvatar(user.uid, { avatarMode: 'custom', photoURL });
+      const updatedCache = getUserCache(user.uid);
+      if (updatedCache?.profile) {
+        setProfile(updatedCache.profile);
+        lastServerProfileRef.current = updatedCache.profile;
+        setAvatarSrc(resolveUserAvatar({
+          avatarMode: updatedCache.account?.avatarMode,
+          photoURL: updatedCache.profile.photoURL,
+          googlePhotoURL: user.photoURL,
+        }));
+      }
+      if (updatedCache?.account) {
+        setAccountSettings((cur) => ({ ...cur, ...updatedCache.account }));
+        lastServerAccountSettingsRef.current = updatedCache.account;
+      }
     } catch (err) {
-      const confirmedMode = lastServerAccountSettingsRef.current.avatarMode || 'none';
-      setAccountSettings((cur) => ({ ...cur, avatarMode: confirmedMode }));
+      ambiguousDocsRef.current.add(doc(db, 'users', user.uid, 'loginDetails', 'profile'));
+      ambiguousDocsRef.current.add(doc(db, 'users', user.uid, 'settings', 'account'));
+      syncFailedRef.current = true;
       throw err;
     }
   };
@@ -500,12 +465,28 @@ export function SettingsProvider({ children }) {
   const removeAvatar = async () => {
     if (!user) return;
     try {
-      await updateAccount({ avatarMode: 'none' });
-      await deleteAvatarBlob(user.uid).catch(() => {});
-      refreshAvatar();
+      await apiUpdateUserAvatar(user.uid, {
+        avatarMode: 'removed',
+        photoURL: DEFAULT_AVATAR,
+      });
+      const updatedCache = getUserCache(user.uid);
+      if (updatedCache?.profile) {
+        setProfile(updatedCache.profile);
+        lastServerProfileRef.current = updatedCache.profile;
+        setAvatarSrc(resolveUserAvatar({
+          avatarMode: updatedCache.account?.avatarMode,
+          photoURL: updatedCache.profile.photoURL,
+          googlePhotoURL: user.photoURL,
+        }));
+      }
+      if (updatedCache?.account) {
+        setAccountSettings((cur) => ({ ...cur, ...updatedCache.account }));
+        lastServerAccountSettingsRef.current = updatedCache.account;
+      }
     } catch (err) {
-      const confirmedMode = lastServerAccountSettingsRef.current.avatarMode || 'none';
-      setAccountSettings((cur) => ({ ...cur, avatarMode: confirmedMode }));
+      ambiguousDocsRef.current.add(doc(db, 'users', user.uid, 'loginDetails', 'profile'));
+      ambiguousDocsRef.current.add(doc(db, 'users', user.uid, 'settings', 'account'));
+      syncFailedRef.current = true;
       throw err;
     }
   };
@@ -521,7 +502,7 @@ export function SettingsProvider({ children }) {
     nameOnly,
     email: user?.email || profile?.email || '',
     avatarSrc,
-    avatarMode: accountSettings.avatarMode || 'none',
+    avatarMode: normalizeAvatarMode(accountSettings.avatarMode, profile?.photoURL),
     profileColor: accountSettings.profileColor || 'Purple',
     theme: accountSettings.theme || 'Default',
     forceAutoplayMedia: Boolean(accountSettings.forceAutoplayMedia),

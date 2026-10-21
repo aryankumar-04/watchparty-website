@@ -45,6 +45,40 @@ const SvgEmoji = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
+export function RoomTabBar({ activeTab, onChange, className = '' }) {
+  const tabs = ['chat', 'call', 'queue']
+  const activeIndex = Math.max(tabs.indexOf(activeTab), 0)
+
+  return (
+    <div className={`relative h-10 border-t border-white/[0.06] bg-[#17181c] flex items-center flex-shrink-0 overflow-hidden ${className}`}>
+      <div
+        aria-hidden="true"
+        className="absolute inset-y-0 left-0 w-1/3 bg-[#25272f] transition-transform duration-200 ease-out"
+        style={{ transform: `translateX(${activeIndex * 100}%)` }}
+      />
+      {tabs.map((tab) => {
+        const Icon = tab === 'chat' ? SvgChatTab : tab === 'call' ? SvgCallTab : SvgQueueTab
+        const title = tab === 'queue' ? 'Recent Queue' : tab === 'call' ? 'Call' : 'Chat'
+        const isActive = activeTab === tab
+        return (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => onChange(tab)}
+            className={`relative z-10 flex-1 h-full flex items-center justify-center transition-colors cursor-pointer ${isActive ? 'text-white' : 'text-white/40 hover:text-white/70'}`}
+            title={title}
+            aria-label={title}
+            aria-pressed={isActive}
+          >
+            <Icon className="w-5 h-5" />
+            {isActive && <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 const SvgSend = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
@@ -73,6 +107,8 @@ export default function RoomRightPanel({
   isOwner = false,
   onDeleteRoom = () => {},
   onRemoveRoom = () => {},
+  onAddUser = () => {},
+  panelStyle,
 }) {
   const isMobilePortraitLayout = isMobilePortrait || (isMobile && hideHeader)
   const currentRoom = {
@@ -180,6 +216,7 @@ export default function RoomRightPanel({
           ? 'w-full h-full'
           : 'w-[300px] h-full border-l border-white/[0.08] flex-shrink-0'
       } ${className}`}
+      style={panelStyle}
     >
       {/* 1. Panel Header (Desktop & Tablet mode) */}
       {!hideHeader && (
@@ -209,7 +246,7 @@ export default function RoomRightPanel({
             <div className="flex items-center gap-1 text-white/70">
               <button
                 type="button"
-                onClick={handleCopyInvite}
+                onClick={onAddUser}
                 className="p-1.5 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
                 title="Invite friends"
                 aria-label="Invite friends"
@@ -320,59 +357,8 @@ export default function RoomRightPanel({
             </div>
           </div>
 
-          {/* 3 Tabs Strip: Chat, Call, Queue */}
-          <div className="h-10 border-t border-white/[0.06] bg-[#25272f] flex items-center">
-            {/* Chat Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('chat')}
-              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
-                activeTab === 'chat'
-                  ? 'text-white'
-                  : 'text-white/40 hover:text-white/70 bg-[#17181c]'
-              }`}
-              title="Chat"
-            >
-              <SvgChatTab className="w-5 h-5" />
-              {activeTab === 'chat' && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
-              )}
-            </button>
-
-            {/* Call Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('call')}
-              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
-                activeTab === 'call'
-                  ? 'text-white'
-                  : 'text-white/40 hover:text-white/70 bg-[#17181c]'
-              }`}
-              title="Call"
-            >
-              <SvgCallTab className="w-5 h-5" />
-              {activeTab === 'call' && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
-              )}
-            </button>
-
-            {/* Queue Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('queue')}
-              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
-                activeTab === 'queue'
-                  ? 'text-white'
-                  : 'text-white/40 hover:text-white/70 bg-[#17181c]'
-              }`}
-              title="Queue"
-            >
-              <SvgQueueTab className="w-5 h-5" />
-              {activeTab === 'queue' && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
-              )}
-            </button>
-          </div>
+          {/* Shared 3-tab strip: Chat, Call, Queue */}
+          <RoomTabBar activeTab={activeTab} onChange={setActiveTab} />
         </div>
       )}
 

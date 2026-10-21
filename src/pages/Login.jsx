@@ -166,7 +166,7 @@ export default function Login() {
               />
 
               {/* Actions Row */}
-              <div className="flex items-center justify-between w-full h-[56px] mt-2 mb-4 select-none">
+              <div className="flex items-center justify-between w-full h-[56px] mt-2 mb-4">
                 <a
                   href="#forgot-password"
                   onClick={(e) => {
@@ -187,7 +187,7 @@ export default function Login() {
               </div>
 
               {/* Google Login Option */}
-              <div className="relative flex items-center justify-center mb-4 select-none">
+              <div className="relative flex items-center justify-center mb-4">
                 <div className="border-t border-white/10 w-full" />
                 <span className="bg-[#17181c] px-3 text-xs text-white/40 uppercase tracking-wider font-semibold">
                   or

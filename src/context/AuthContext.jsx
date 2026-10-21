@@ -8,6 +8,8 @@ import {
   subscribeVerifyingAuth,
 } from '../services/authService';
 import { clearAllUserCache, syncActiveUserCache } from '../services/roomCache';
+import { startPresence, stopPresence } from '../services/presenceService';
+import PresenceReconnectBanner from '../components/common/PresenceReconnectBanner';
 
 const AuthContext = createContext({
   user: null,
@@ -41,8 +43,21 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!user?.uid) {
+      void stopPresence();
+      return undefined;
+    }
+
+    void startPresence(user.uid);
+    return () => {
+      void stopPresence(user.uid);
+    };
+  }, [user?.uid]);
+
   const logout = async () => {
     clearAllUserCache(user?.uid);
+    await stopPresence(user?.uid);
     await authLogout();
     setUser(null);
   };
@@ -63,7 +78,12 @@ export function AuthProvider({ children }) {
     reloadUser,
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <PresenceReconnectBanner />
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

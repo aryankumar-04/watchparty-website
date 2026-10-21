@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { currentUser } from '../../data/mockData'
+import Avatar from '../common/Avatar'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgPower = ({ className = 'w-4 h-4' }) => (
@@ -79,6 +80,7 @@ export default function RoomControls({
   isLandscapeMobile = false,
   ownerAvatar = null,
   ownerName = null,
+  panelStyle,
 }) {
   const displayOwnerAvatar = ownerAvatar || currentUser.avatarUrl
   const displayOwnerName = ownerName || currentUser.name
@@ -103,7 +105,7 @@ export default function RoomControls({
   // Mobile Landscape compact view matching mobile landscape specifications
   if (isLandscapeMobile) {
     return (
-      <div className="h-12 bg-[#101114] border-t border-white/10 px-3 flex items-center justify-between select-none z-20 flex-shrink-0 w-full">
+      <div className={`${panelStyle ? 'h-full' : 'h-12'} bg-[#101114] border-t border-white/10 px-3 flex items-center justify-between select-none z-20 flex-shrink-0 w-full`} style={panelStyle}>
         {/* Left: Volume control */}
         <div className="flex items-center gap-1.5">
           <button
@@ -135,7 +137,7 @@ export default function RoomControls({
         <div className="flex items-center gap-2">
           <div className="relative group cursor-pointer" title={`${displayOwnerName} (has control)`}>
             <div className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#a888ff] shadow-md">
-              <img
+              <Avatar
                 src={displayOwnerAvatar}
                 alt={displayOwnerName}
                 className="w-full h-full object-cover"
@@ -180,9 +182,9 @@ export default function RoomControls({
 
   // Desktop & Tablet: Exact 2-Row Bottom Area (124px: 44px Row 1 + 80px Row 2)
   return (
-    <div className="flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans">
+    <div className={`flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans ${panelStyle ? 'h-full min-h-0' : ''}`} style={panelStyle}>
       {/* Row 1: Controls (44px) */}
-      <div className="h-11 px-4 flex items-center justify-between border-b border-white/[0.06] text-white">
+      <div className={`${panelStyle ? 'flex-1 min-h-0' : 'h-11'} px-4 flex items-center justify-between border-b border-white/[0.06] text-white`} style={panelStyle ? { flexGrow: 44 } : undefined}>
         {/* Left Cluster */}
         <div className="flex items-center gap-2.5">
           {/* Power / Disconnect button (hidden on tablet) */}
@@ -319,7 +321,7 @@ export default function RoomControls({
       </div>
 
       {/* Row 2: Participants Dock (80px) */}
-      <div className="h-20 bg-[#1e1f25] flex items-center justify-center gap-4 relative">
+      <div className={`${panelStyle ? 'flex-1 min-h-0' : 'h-20'} bg-[#1e1f25] flex items-center justify-center gap-4 relative`} style={panelStyle ? { flexGrow: 80 } : undefined}>
         {/* Large 64px User Avatar with remote cursor indicator */}
         <div
           className="relative group cursor-pointer"
@@ -327,7 +329,7 @@ export default function RoomControls({
           onClick={() => setHasControl(!hasControl)}
         >
           <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#a888ff] shadow-xl hover:scale-105 transition-transform">
-            <img
+            <Avatar
               src={displayOwnerAvatar}
               alt={displayOwnerName}
               className="w-full h-full object-cover"

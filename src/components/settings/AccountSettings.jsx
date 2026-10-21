@@ -6,6 +6,8 @@ import { auth, googleProvider } from '../../services/firebase'
 import { reauthenticateWithPopup } from 'firebase/auth'
 import getCroppedImg from '../../utils/cropImage'
 import Cropper from 'react-easy-crop'
+import Avatar from '../common/Avatar'
+import { validateAvatarFile } from '../../services/avatar'
 import {
   Star,
   MoreVertical,
@@ -14,6 +16,7 @@ import {
   X,
   AlertTriangle,
   Pencil,
+  RotateCw,
 } from 'lucide-react'
 import { isNetworkError, getNetworkMessage } from '../../services/networkUtils'
 
@@ -104,6 +107,7 @@ export default function AccountSettings() {
   const [cropperImage, setCropperImage] = useState(null)
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
+  const [rotation, setRotation] = useState(0)
   const [croppedAreaPixels, setCroppedAreaPixels] = useState(null)
   const [isCropping, setIsCropping] = useState(false)
   const [cropperModalError, setCropperModalError] = useState('')
@@ -156,7 +160,7 @@ export default function AccountSettings() {
         handleClosePasswordModal()
         handleCloseCreatePasswordModal()
         setShowDeleteModal(false)
-        setShowCropperModal(false)
+        handleCloseCropperModal()
       }
     }
     document.addEventListener('keydown', handleKeyDown)
@@ -185,14 +189,36 @@ export default function AccountSettings() {
   }, [])
 
   // Avatar handlers
+  function handleCloseCropperModal() {
+    setShowCropperModal(false)
+    setCropperImage(null)
+    setCrop({ x: 0, y: 0 })
+    setZoom(1)
+    setRotation(0)
+    setCroppedAreaPixels(null)
+    setCropperModalError('')
+  }
+
   const handleAvatarFileSelected = (e) => {
     const file = e.target.files?.[0]
     if (file) {
+      try {
+        validateAvatarFile(file)
+        setAvatarOverviewError('')
+      } catch (error) {
+        setAvatarOverviewError(error.message || 'Choose a valid avatar image and try again.')
+        e.target.value = ''
+        return
+      }
+
       const reader = new FileReader()
       reader.addEventListener('load', () => {
         setCropperImage(reader.result)
         setCrop({ x: 0, y: 0 })
         setZoom(1)
+        setRotation(0)
+        setCroppedAreaPixels(null)
+        setCropperModalError('')
         setShowCropperModal(true)
       })
       reader.readAsDataURL(file)
@@ -205,13 +231,14 @@ export default function AccountSettings() {
     setCropperModalError('')
     try {
       setIsCropping(true)
-      const blob = await getCroppedImg(cropperImage, croppedAreaPixels)
+      const blob = await getCroppedImg(cropperImage, croppedAreaPixels, rotation)
       await uploadCustomAvatar(blob)
-      setShowCropperModal(false)
-      setCropperImage(null)
+      handleCloseCropperModal()
       triggerToast('Avatar updated successfully')
     } catch (err) {
-      setCropperModalError(getNetworkMessage(err) || 'Failed to update avatar')
+      setCropperModalError(
+        isNetworkError(err) ? getNetworkMessage(err) : (err?.message || 'Failed to update avatar')
+      )
     } finally {
       setIsCropping(false)
     }
@@ -224,7 +251,9 @@ export default function AccountSettings() {
       await removeAvatar()
       triggerToast('Avatar reset to default')
     } catch (err) {
-      setAvatarOverviewError(getNetworkMessage(err) || 'Failed to remove avatar')
+      setAvatarOverviewError(
+        isNetworkError(err) ? getNetworkMessage(err) : (err?.message || 'Failed to remove avatar')
+      )
     }
   }
 
@@ -687,7 +716,7 @@ export default function AccountSettings() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
               className="hidden"
               onChange={handleAvatarFileSelected}
             />
@@ -702,10 +731,9 @@ export default function AccountSettings() {
               onClick={() => fileInputRef.current?.click()}
               title="Change Avatar"
             >
-              <img
+              <Avatar
                 src={avatarSrc}
                 alt={displayName || 'User'}
-                referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -1636,13 +1664,13 @@ export default function AccountSettings() {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowCropperModal(false)
+            if (e.target === e.currentTarget) handleCloseCropperModal()
           }}
         >
-          <div className="bg-[#25272f] rounded-xl p-6 max-w-[440px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[#25272f] rounded-xl p-6 max-h-[calc(100dvh_-_2rem)] overflow-y-auto max-w-[440px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
-              onClick={() => setShowCropperModal(false)}
+              onClick={handleCloseCropperModal}
               className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer z-10"
               aria-label="Close modal"
             >
@@ -1657,27 +1685,42 @@ export default function AccountSettings() {
                 image={cropperImage}
                 crop={crop}
                 zoom={zoom}
+                rotation={rotation}
                 aspect={1}
                 cropShape="round"
                 showGrid={false}
                 onCropChange={setCrop}
                 onZoomChange={setZoom}
+                onRotationChange={setRotation}
                 onCropComplete={(_, croppedPixels) => setCroppedAreaPixels(croppedPixels)}
               />
             </div>
 
-            {/* Zoom Slider */}
-            <div className="mt-4 flex items-center gap-3">
-              <span className="text-xs font-semibold text-white/70 w-10">Zoom</span>
-              <input
-                type="range"
-                min={1}
-                max={3}
-                step={0.05}
-                value={zoom}
-                onChange={(e) => setZoom(Number(e.target.value))}
-                className="flex-1 accent-[#a888ff] cursor-pointer h-1.5 bg-white/20 rounded-lg"
-              />
+            {/* Zoom and rotation controls */}
+            <div className="mt-4 flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-white/70 w-10">Zoom</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={0.05}
+                  value={zoom}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                  className="flex-1 accent-[#a888ff] cursor-pointer h-1.5 bg-white/20 rounded-lg"
+                />
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs font-semibold text-white/70">Rotate</span>
+                <button
+                  type="button"
+                  onClick={() => setRotation((prev) => (prev + 90) % 360)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#a888ff] hover:text-[#bba2ff] hover:bg-white/[0.08] rounded transition-colors cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>Rotate 90° ({rotation}°)</span>
+                </button>
+              </div>
             </div>
 
             {cropperModalError && (
@@ -1690,7 +1733,7 @@ export default function AccountSettings() {
             <div className="flex items-center justify-end gap-3 mt-6">
               <button
                 type="button"
-                onClick={() => setShowCropperModal(false)}
+                onClick={handleCloseCropperModal}
                 className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
               >
                 Cancel

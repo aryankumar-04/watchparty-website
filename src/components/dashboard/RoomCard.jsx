@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useSettings } from '../../context/SettingsContext'
 import { getRoomAvatarBlob } from '../../services/avatarStorage'
 import { getBannerUrl } from '../../services/roomCache'
+import Avatar from '../common/Avatar'
 
 export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove = () => {} }) {
   const { displayName, avatarSrc, user } = useSettings()
@@ -67,16 +68,12 @@ export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove 
     user?.uid && (!ownerUid || ownerUid === user.uid)
   )
 
-  let displayAvatar = avatarSrc || '/assets/design/dprofile.svg'
+  let displayAvatar = avatarSrc
   let displayOwnerName = displayName || 'User'
 
   if (isJoined) {
     displayOwnerName = room.ownerName || room.name || 'Owner'
-    if (room.ownerAvatar?.mode === 'google' && room.ownerAvatar?.photoURL) {
-      displayAvatar = room.ownerAvatar.photoURL
-    } else {
-      displayAvatar = '/assets/design/dprofile.svg'
-    }
+    displayAvatar = room.ownerAvatar
   }
 
   const bannerSrc = room.bannerUrl || getBannerUrl(room.bannerIndex)
@@ -113,10 +110,9 @@ export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove 
           </h3>
 
           <div className="roomOwner_13dAE flex items-center max-w-[calc(100%-16px)] text-[14px] text-[hsla(0,0%,100%,0.66)]">
-            <img
+            <Avatar
               src={displayAvatar}
               alt={displayOwnerName}
-              referrerPolicy="no-referrer"
               className="w-[24px] h-[24px] rounded-full object-cover shrink-0"
             />
             <span className="text_3Lkyg ml-1.5 text-[14px] font-normal text-[hsla(0,0%,100%,0.66)] truncate">

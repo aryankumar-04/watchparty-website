@@ -7,6 +7,9 @@ export default defineConfig({
   server: {
     host: true,
     port: 3000,
-    open: true
+    open: true,
+    watch: {
+      ignored: ['**/public/assets/images/no-media.png'],
+    },
   }
 })

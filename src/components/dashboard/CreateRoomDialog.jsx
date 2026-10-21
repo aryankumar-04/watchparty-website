@@ -11,7 +11,7 @@ import RoomImageEditorModal from './RoomImageEditorModal'
 export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = '', initialMode = 'create' }) {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { displayName, username, avatarMode, profile } = useSettings()
+  const { displayName, username, avatarSrc } = useSettings()
 
   const [dialogMode, setDialogMode] = useState('create') // 'create' | 'join'
   const [isTransitioning, setIsTransitioning] = useState(false)
@@ -194,12 +194,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
     setErrorMessage('')
 
     try {
-      const currentMode = (avatarMode === 'google' || avatarMode === 'custom') ? avatarMode : 'default'
-      const googlePhoto = profile?.photoURL || user?.photoURL || null
-      const ownerAvatar = {
-        mode: currentMode,
-        ...(currentMode === 'google' && googlePhoto ? { photoURL: googlePhoto } : {}),
-      }
+      const ownerAvatar = avatarSrc
 
       const result = await createRoom({
         uid: user.uid,

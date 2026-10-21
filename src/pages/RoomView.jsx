@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Upload } from 'lucide-react'
 import AppSidebar from '../components/common/AppSidebar'
-import VirtualBrowser from '../components/room/VirtualBrowser'
 import RoomControls from '../components/room/RoomControls'
-import RoomRightPanel from '../components/room/RoomRightPanel'
+import RoomRightPanel, { RoomTabBar } from '../components/room/RoomRightPanel'
 import { doc, getDocFromServer } from 'firebase/firestore'
 import { db } from '../services/firebase'
 import { withNetwork, READ_WRITE_TIMEOUT_MS } from '../services/networkUtils'
@@ -13,6 +13,7 @@ import { getRoomAvatarBlob } from '../services/avatarStorage'
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
+import { resolveAvatarSource } from '../services/avatar'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgBackArrow = ({ className = 'w-6 h-6' }) => (
@@ -33,23 +34,51 @@ const SvgAddUser = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-const SvgCursorPointer = ({ className = 'w-5 h-5' }) => (
-  <svg viewBox="7 3 11.5 18.1" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
-    <path d="M13.2 21.1l-2.7-5.9L7 18V3l11.5 9.6-4.4.9 2.7 5.9-3.6 1.7z"/>
-  </svg>
-)
+function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '', label }) {
+  const isHorizontal = direction === 'horizontal'
+  return (
+    <div
+      role="separator"
+      aria-orientation={isHorizontal ? 'horizontal' : 'vertical'}
+      aria-label={label}
+      onPointerDown={onPointerDown}
+      className={`${isHorizontal ? 'w-full h-1.5 cursor-row-resize' : 'w-1.5 h-full cursor-col-resize'} relative z-20 flex-shrink-0 touch-none bg-white/[0.08] hover:bg-[#a888ff]/70 active:bg-[#a888ff] transition-colors ${className}`}
+    />
+  )
+}
 
-const SvgChatTab = ({ className = 'w-6 h-6' }) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
-    <path d="M17 12V3a1 1 0 00-1-1H3a1 1 0 00-1 1v14l4-4h10a1 1 0 001-1zm4-6h-2v9H6v2a1 1 0 001 1h11l4 4V7a1 1 0 00-1-1z"/>
-  </svg>
-)
-
-const SvgCallTab = ({ className = 'w-6 h-6' }) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
-    <path d="M6.62 10.79c1.44 2.83 3.76 5.15 6.59 6.59l2.2-2.2c.28-.28.67-.36 1.02-.25 1.12.37 2.32.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
-  </svg>
-)
+function RoomMediaStage({ media, onUpload }) {
+  return (
+    <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+      {media ? (
+        media.type.startsWith('video/') ? (
+          <video src={media.url} className="w-full h-full object-contain" controls playsInline />
+        ) : (
+          <img src={media.url} alt={media.name} className="w-full h-full object-contain" />
+        )
+      ) : (
+        <div className="w-full h-full p-2 sm:p-4 flex flex-col items-center justify-center gap-1.5 text-center text-white">
+          <img
+            src="/assets/images/no-media.png"
+            alt=""
+            aria-hidden="true"
+            className="w-1/3 max-w-56 max-h-[40%] object-contain flex-shrink-0"
+          />
+          <h2 className="font-plein text-lg sm:text-2xl font-bold leading-tight">No media files yet</h2>
+          <p className="text-xs sm:text-sm text-white/60">Please upload your photos or video.</p>
+          <button
+            type="button"
+            onClick={onUpload}
+            className="mt-1 bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-plein font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Upload media</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
 
 class RoomErrorBoundary extends React.Component {
   constructor(props) {
@@ -194,12 +223,8 @@ export default function RoomView() {
     }
   }
   const ownerAvatar = isOwner
-    ? (avatarSrc || '/assets/design/dprofile.svg')
-    : (resolvedRoom?.ownerAvatar?.mode === 'google' && resolvedRoom?.ownerAvatar?.photoURL
-        ? resolvedRoom.ownerAvatar.photoURL
-        : (typeof resolvedRoom?.ownerAvatar === 'string'
-            ? resolvedRoom.ownerAvatar
-            : (resolvedRoom?.ownerAvatar?.photoURL || '/assets/design/dprofile.svg')))
+    ? resolveAvatarSource(avatarSrc)
+    : resolveAvatarSource(resolvedRoom?.ownerAvatar)
   const ownerName = isOwner
     ? (displayName || 'You')
     : (resolvedRoom?.ownerName || resolvedRoom?.name || 'Owner')
@@ -208,8 +233,88 @@ export default function RoomView() {
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
   })
-  const [mobileTab, setMobileTab] = useState('chat') // 'chat' | 'call'
-  const [cursorPos, setCursorPos] = useState({ x: 50, y: 50 })
+  const [mobileTab, setMobileTab] = useState('chat') // 'chat' | 'call' | 'queue'
+  const [uploadedMedia, setUploadedMedia] = useState(null)
+  const [leftPanelWidth, setLeftPanelWidth] = useState(72)
+  const [rightPanelWidth, setRightPanelWidth] = useState(300)
+  const [bottomPanelHeight, setBottomPanelHeight] = useState(124)
+  const [rightPanelHeight, setRightPanelHeight] = useState(null)
+  const [mobileStageHeight, setMobileStageHeight] = useState(null)
+  const uploadInputRef = useRef(null)
+  const mediaUrlRef = useRef(null)
+  const resizeRef = useRef(null)
+
+  const openMediaPicker = () => uploadInputRef.current?.click()
+  const handleMediaPicked = (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (mediaUrlRef.current) URL.revokeObjectURL(mediaUrlRef.current)
+    const url = URL.createObjectURL(file)
+    mediaUrlRef.current = url
+    setUploadedMedia({ url, type: file.type, name: file.name })
+    event.target.value = ''
+  }
+
+  useEffect(() => () => {
+    if (mediaUrlRef.current) URL.revokeObjectURL(mediaUrlRef.current)
+  }, [])
+
+  const startResize = (type, event) => {
+    event.preventDefault()
+    const startValue = {
+      sidebar: leftPanelWidth,
+      rightWidth: rightPanelWidth,
+      bottomHeight: bottomPanelHeight,
+      rightHeight: rightPanelHeight || windowSize.height,
+      mobileStage: mobileStageHeight || Math.min(windowSize.width * 9 / 16, windowSize.height * 0.55),
+    }[type]
+    resizeRef.current = {
+      type,
+      startX: event.clientX,
+      startY: event.clientY,
+      startValue,
+    }
+  }
+
+  useEffect(() => {
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
+    const handlePointerMove = (event) => {
+      const drag = resizeRef.current
+      if (!drag) return
+      const dx = event.clientX - drag.startX
+      const dy = event.clientY - drag.startY
+      switch (drag.type) {
+        case 'sidebar':
+          setLeftPanelWidth(clamp(drag.startValue + dx, 68, windowSize.width * 0.16))
+          break
+        case 'rightWidth':
+          setRightPanelWidth(clamp(drag.startValue - dx, windowSize.width * 0.16, windowSize.width * 0.42))
+          break
+        case 'bottomHeight':
+          setBottomPanelHeight(clamp(drag.startValue - dy, 104, windowSize.height * 0.45))
+          break
+        case 'rightHeight':
+          setRightPanelHeight(clamp(drag.startValue - dy, windowSize.height * 0.35, windowSize.height))
+          break
+        case 'mobileStage':
+          setMobileStageHeight(clamp(
+            drag.startValue + dy,
+            Math.max(Math.min(windowSize.width * 9 / 16, windowSize.height * 0.6) * 0.95, windowSize.height * 0.2),
+            windowSize.height * 0.7,
+          ))
+          break
+        default:
+          break
+      }
+    }
+    const handlePointerUp = () => { resizeRef.current = null }
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', handlePointerUp)
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', handlePointerUp)
+    }
+  }, [windowSize.width, windowSize.height])
 
   useEffect(() => {
     const handleResize = () => {
@@ -223,9 +328,6 @@ export default function RoomView() {
   }, [])
 
   const isMobile = windowSize.width <= 768
-  const isLandscapeMobile = isMobile && windowSize.width > windowSize.height
-  const isTablet = windowSize.width > 768 && windowSize.width <= 992
-  const isDesktop = windowSize.width > 992
 
   const handleDisconnect = () => {
     if (confirm('Leave this room and return to rooms dashboard?')) {
@@ -235,188 +337,100 @@ export default function RoomView() {
 
   return (
     <RoomErrorBoundary>
-      <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans select-none">
-      {/* 1. Mobile Portrait Layout (<= 768px portrait) matching original mobile view */}
-      {isMobile && !isLandscapeMobile ? (
-        <div className="flex-1 flex flex-col h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c]">
-          {/* Mobile Top Header (56px, bg #25272f) */}
+      <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans">
+        <input
+          ref={uploadInputRef}
+          type="file"
+          accept="image/*,video/*"
+          className="hidden"
+          onChange={handleMediaPicked}
+          aria-label="Choose an image or video"
+        />
+
+      {isMobile ? (
+        <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden bg-[#17181c]">
           <header className="h-14 bg-[#25272f] border-b border-white/[0.08] px-3 flex items-center justify-between z-30 flex-shrink-0">
-            {/* Left: Back Arrow + Large 20px Room Title (wraps onto 2 lines if long) */}
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Link
-                to="/rooms"
-                className="p-1.5 -ml-1 text-white/80 hover:text-white transition-colors cursor-pointer flex-shrink-0"
-                title="Back to Rooms"
-              >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <Link to="/rooms" className="p-1.5 -ml-1 text-white/80 hover:text-white transition-colors cursor-pointer flex-shrink-0" title="Back to Rooms">
                 <SvgBackArrow className="w-6 h-6" />
               </Link>
-              <h1 className="text-[20px] font-semibold text-white leading-tight break-words line-clamp-2 max-w-[210px] min-[400px]:max-w-[240px]">
-                {room.name}
-              </h1>
+              <h1 className="text-[20px] font-semibold text-white leading-tight truncate min-w-0">{room.name}</h1>
             </div>
-
-            {/* Right: Settings gear, Add friend, Cursor indicator (large touch targets) */}
-            <div className="flex items-center gap-1 flex-shrink-0 text-white/80">
-              <button
-                type="button"
-                onClick={() => alert('Room Settings')}
-                className="w-10 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer"
-                title="Room Settings"
-              >
+            <div className="flex items-center gap-0 flex-shrink-0 text-white/80">
+              <button type="button" onClick={() => alert('Room Settings')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Room Settings" aria-label="Room Settings">
                 <SvgSettingsGear className="w-5 h-5" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => alert('Invite link copied!')}
-                className="w-10 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer"
-                title="Invite Friends"
-              >
+              <button type="button" onClick={() => navigate('/friends')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Go to Friends" aria-label="Go to Friends">
                 <SvgAddUser className="w-5 h-5" />
               </button>
-
-              <button
-                type="button"
-                className="w-10 h-10 flex items-center justify-center text-[#a888ff] hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer"
-                title="Mute Shadow has the remote control"
-              >
-                <SvgCursorPointer className="w-5 h-5 fill-[#a888ff]" />
+              <button type="button" onClick={openMediaPicker} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Upload media" aria-label="Upload media">
+                <Upload className="w-5 h-5" />
               </button>
             </div>
           </header>
 
-          {/* Upper Section: 16:9 Virtual Browser Preview */}
-          <div className="w-full aspect-video bg-black flex items-center justify-center overflow-hidden flex-shrink-0 border-b border-white/[0.08] relative">
-            <VirtualBrowser isMobile={true} remoteCursor={cursorPos} />
-          </div>
-
-          {/* Under Stage: Two-Tab Bar (Chat & Call, 50px) */}
-          <div className="h-[50px] bg-[#1e1f25] border-b border-white/[0.08] flex items-center flex-shrink-0">
-            {/* Chat Tab */}
-            <button
-              type="button"
-              onClick={() => setMobileTab('chat')}
-              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
-                mobileTab === 'chat'
-                  ? 'text-white'
-                  : 'text-white/40 hover:text-white/70'
-              }`}
-              title="Chat"
+          <section className="flex-1 flex flex-col min-h-0 overflow-hidden bg-black">
+            <div
+              className={`relative w-full min-h-0 overflow-hidden flex ${mobileStageHeight == null ? 'flex-[4]' : 'flex-none'}`}
+              style={mobileStageHeight == null ? undefined : { height: mobileStageHeight }}
             >
-              <SvgChatTab className="w-6 h-6" />
-              {mobileTab === 'chat' && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
-              )}
-            </button>
-
-            {/* Call Tab */}
-            <button
-              type="button"
-              onClick={() => setMobileTab('call')}
-              className={`flex-1 h-full flex items-center justify-center transition-colors relative cursor-pointer ${
-                mobileTab === 'call'
-                  ? 'text-white'
-                  : 'text-white/40 hover:text-white/70'
-              }`}
-              title="Call"
-            >
-              <SvgCallTab className="w-6 h-6" />
-              {mobileTab === 'call' && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />
-              )}
-            </button>
-          </div>
-
-          {/* Middle section: Flex column container that takes all remaining space */}
-          <div className="flex-1 flex flex-col min-h-0 bg-[#25272f] overflow-hidden relative">
-            <RoomRightPanel
-              room={room}
-              isMobile={true}
-              isMobilePortrait={true}
-              hideHeader={true}
-              activeMobileTab={mobileTab}
-              showMobileTabs={true}
-            />
-          </div>
-        </div>
-      ) : isLandscapeMobile ? (
-        /* 2. Mobile Landscape Layout */
-        <div className="flex-1 flex h-full w-full overflow-hidden">
-          {/* Left Narrow Rail */}
-          <AppSidebar
-            activeRoom={true}
-            activeRoomCode={id}
-            activeRoomAvatar={room.avatarUrl}
-          />
-
-          {/* Center Expanded 16:9 Browser + Compact Controls */}
-          <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
-            <div className="flex-1 w-full h-full flex items-center justify-center overflow-hidden bg-[#101114]">
-              <VirtualBrowser isMobile={true} remoteCursor={cursorPos} />
+              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} />
             </div>
-            <RoomControls
-              isLandscapeMobile={true}
-              onDisconnect={handleDisconnect}
-              ownerAvatar={ownerAvatar}
-              ownerName={ownerName}
-            />
-          </div>
-
-          {/* Right Side Panel */}
-          <div className="w-[300px] flex-shrink-0 h-full border-l border-white/[0.08] bg-[#25272f]">
-            <RoomRightPanel
-              room={room}
-              isMobile={true}
-              hideHeader={false}
-              activeMobileTab={mobileTab}
-              onMobileTabChange={setMobileTab}
-              isOwner={isOwner}
-              onDeleteRoom={() => setIsDeleteDialogOpen(true)}
-              onRemoveRoom={handleRemoveRoom}
-            />
-          </div>
+            <RoomResizeHandle direction="horizontal" label="Resize media and chat panels" onPointerDown={(event) => startResize('mobileStage', event)} />
+            <RoomTabBar activeTab={mobileTab} onChange={setMobileTab} />
+            <div className="flex-[6] min-h-0 overflow-hidden bg-[#25272f]">
+              <RoomRightPanel
+                room={room}
+                isMobile
+                isMobilePortrait
+                hideHeader
+                activeMobileTab={mobileTab}
+                showMobileTabs
+                isOwner={isOwner}
+                onDeleteRoom={() => setIsDeleteDialogOpen(true)}
+                onRemoveRoom={handleRemoveRoom}
+                onAddUser={() => navigate('/friends')}
+                panelStyle={{ width: '100%', height: '100%' }}
+              />
+            </div>
+          </section>
         </div>
       ) : (
-        /* 3. Desktop (>992px) & Tablet (769px-992px) Layout: Side-by-Side 3 columns */
+        /* Desktop and tablet: resizable navigation, media, controls, and chat panels */
         <>
-          {/* Left 72px App Icon Rail */}
           <AppSidebar
-            activeRoom={true}
-            activeRoomCode={id}
-            activeRoomAvatar={room.avatarUrl}
+            activeRoom
+            onUploadMedia={openMediaPicker}
+            railWidth={leftPanelWidth}
           />
+          <RoomResizeHandle direction="vertical" label="Resize left navigation panel" onPointerDown={(event) => startResize('sidebar', event)} />
 
-          {/* Center Stage & Bottom Hub */}
           <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
-            {/* Center Browser Canvas: Letterboxed on Tablet with black bars top and bottom */}
-            <div className="flex-1 w-full h-full flex items-center justify-center overflow-hidden bg-black">
-              {isTablet ? (
-                <div className="w-full max-h-full aspect-video flex items-center justify-center bg-[#101114]">
-                  <VirtualBrowser remoteCursor={cursorPos} />
-                </div>
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-[#101114]">
-                  <VirtualBrowser remoteCursor={cursorPos} />
-                </div>
-              )}
+            <div className="flex-1 min-h-0 w-full flex overflow-hidden bg-black">
+              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} />
             </div>
-
-            {/* Bottom Control Hub (2 stacked rows: 44px Controls + 80px Participants Dock) */}
+            <RoomResizeHandle direction="horizontal" label="Resize bottom controls panel" onPointerDown={(event) => startResize('bottomHeight', event)} />
             <RoomControls
               onDisconnect={handleDisconnect}
               ownerAvatar={ownerAvatar}
               ownerName={ownerName}
+              panelStyle={{ height: bottomPanelHeight }}
             />
           </main>
 
-          {/* Right Side Panel: Permanently Docked (300px, #25272f) on BOTH Desktop and Tablet! */}
-          <div className="w-[300px] flex-shrink-0 h-full z-10 shadow-lg">
-            <RoomRightPanel
-              room={room}
-              isOwner={isOwner}
-              onDeleteRoom={() => setIsDeleteDialogOpen(true)}
-              onRemoveRoom={handleRemoveRoom}
-            />
+          <RoomResizeHandle direction="vertical" label="Resize chat panel width" onPointerDown={(event) => startResize('rightWidth', event)} />
+          <div className="flex flex-col flex-shrink-0 h-full z-10 shadow-lg" style={{ width: rightPanelWidth, height: rightPanelHeight || '100%', alignSelf: 'flex-end' }}>
+            <RoomResizeHandle direction="horizontal" label="Resize chat panel height" onPointerDown={(event) => startResize('rightHeight', event)} />
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <RoomRightPanel
+                room={room}
+                isOwner={isOwner}
+                onDeleteRoom={() => setIsDeleteDialogOpen(true)}
+                onRemoveRoom={handleRemoveRoom}
+                onAddUser={() => navigate('/friends')}
+                panelStyle={{ width: '100%', height: '100%' }}
+              />
+            </div>
           </div>
         </>
       )}

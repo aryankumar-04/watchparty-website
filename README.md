@@ -1,38 +1,24 @@
 # Watch Party
 
-Watch Party is a Hyperbeam-style web app for creating rooms and connecting with friends. It is a learning and clone project built with React, Vite, and Firebase.
+Watch Party is a React and Vite learning project for creating watch party rooms and connecting with friends. Firebase provides authentication, room and friend data, and online presence.
 
 ## Features
 
-- Public landing page and responsive layouts for desktop, tablet, and mobile.
-- Firebase email/password and Google authentication.
-- Account, appearance, and notification settings.
-- Create, join, and delete rooms using room codes, with a 10-member room limit.
-- Friends: send requests, view pending requests, accept or reject requests, and remove friends, with live Firestore sync.
-- Browser caching to reduce Firestore reads, plus network error handling.
-- Room interface with a virtual browser and room controls.
+- Create, join, and manage rooms using room codes.
+- Send, accept, reject, and remove friend requests with Firestore-backed updates.
+- Sign in with Firebase Authentication using email/password or Google.
+- Show online presence using Firebase Realtime Database.
+- Use the room page's virtual browser interface and room controls.
+- Manage account, appearance, and notification preferences.
+
+The room interface does not currently provide synchronized media playback.
 
 ## Tech stack
 
-- React 18 and Vite
-- React Router
+- React 18, Vite, and React Router
 - Tailwind CSS and PostCSS
-- Firebase Authentication and Cloud Firestore
+- Firebase Authentication, Cloud Firestore, and Realtime Database
 - Lucide React and React Easy Crop
-
-## Project structure
-
-```text
-public/                 Static images, icons, fonts, and video assets
-src/components/         Landing page, shared, room, settings, and dashboard UI
-src/context/            Authentication, settings, and friends state
-src/data/                Initial data and options
-src/pages/               Landing, authentication, rooms, friends, and settings pages
-src/services/            Firebase, auth, room, friends, cache, and network helpers
-src/utils/               Shared utilities
-firestore.rules          Firestore security rules
-firebase.json            Firebase CLI configuration
-```
 
 ## Getting started
 
@@ -47,43 +33,64 @@ firebase.json            Firebase CLI configuration
 git clone https://github.com/aryankumar-04/watchparty-website.git
 cd watchparty-website
 npm install
-```
-
-Create a local environment file from the example, then fill in the Firebase web app configuration values from your own Firebase project. Keep `.env` local and do not commit it.
-
-```bash
 cp .env.example .env
 ```
 
-In Windows PowerShell, use `Copy-Item .env.example .env` instead. The required variable names are listed in `.env.example`.
+In Windows PowerShell, copy the example with `Copy-Item .env.example .env`. Fill in the values for your Firebase web app and Cloudinary setup. Keep `.env` local; only `.env.example` belongs in source control.
 
-### Run and build
+The app reads these environment variable names:
+
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIREBASE_MEASUREMENT_ID`
+- `VITE_FIREBASE_DATABASE_URL`
+- `VITE_CLOUDINARY_CLOUD_NAME`
+- `VITE_CLOUDINARY_UPLOAD_PRESET`
+
+### Available scripts
 
 ```bash
-npm run dev
-npm run build
+npm run dev       # Start the Vite development server
+npm run build     # Create a production build
+npm run preview   # Preview the production build locally
 ```
-
-Use `npm run preview` to serve a local preview of the production build.
 
 ## Firebase setup
 
-Create a Firebase project and web app, then provide its web configuration through the `VITE_FIREBASE_*` variables in your local `.env` file. In Firebase Authentication, enable Email/Password and Google sign-in. Create a Cloud Firestore database and deploy the rules in `firestore.rules`:
+1. Create a Firebase project and web app, then set the `VITE_FIREBASE_*` values in `.env` from the web app configuration.
+2. Enable Email/Password and Google providers in Firebase Authentication.
+3. Create a Cloud Firestore database. The Firestore rules are in `firestore.rules`; indexes are configured in `firestore.indexes.json`.
+4. Create a Firebase Realtime Database in the Singapore region. Set its URL in `VITE_FIREBASE_DATABASE_URL`; its rules are in `database.rules.json`.
+5. Install the Firebase CLI, sign in, select your Firebase project, and deploy the rules:
 
-```bash
-firebase login
-firebase use <your-firebase-project-id>
-firebase deploy --only firestore:rules
+   ```bash
+   npm install -g firebase-tools
+   firebase login
+   firebase use <your-firebase-project-id>
+   firebase deploy --only firestore:rules,database
+   ```
+
+`firebase.json` connects the CLI to the Firestore rules, indexes, and Realtime Database rules. Review the security rules and configure the Firebase project for your own use before inviting users.
+
+## Project structure
+
+```text
+public/                 Static assets
+src/components/         Shared, room, settings, and dashboard UI
+src/context/             Authentication and settings state
+src/data/                Static data and options
+src/pages/               App pages
+src/services/            Firebase and application services
+src/utils/               Shared utilities
+database.rules.json      Realtime Database rules
+firestore.rules          Cloud Firestore rules
+firebase.json            Firebase CLI configuration
 ```
-
-`firebase.json` points the Firebase CLI to the rules and indexes files. Review the rules for your own deployment before inviting users. No project keys or secrets belong in this README or in source control.
-
-## Status
-
-Authentication, settings, room management, and the friends system use Firebase. The room page currently provides a virtual browser interface and controls; synchronized playback and a production shared-media backend remain future work.
 
 This is an independent learning and clone project. It is not affiliated with or endorsed by Hyperbeam.
 
-## Author
-
-Aryan · [GitHub: aryankumar-04](https://github.com/aryankumar-04)
+Licensed under the [MIT License](LICENSE).

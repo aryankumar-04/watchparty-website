@@ -16,6 +16,7 @@ build/
 # Firebase
 .firebase/
 firebase-debug.log*
+database-debug.log*
 firestore-debug.log*
 ui-debug.log*
 emulator-data/
@@ -42,16 +43,18 @@ coverage/
 tmp/
 temp/
 *.tmp
+*.temp
+*.bak
+*.backup
+*.orig
+*.rej
+*~
 
 # Deployments & Cloud
 .vercel/
 
 # Editor & IDE directories
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
+.vscode/
 .idea/
 *.suo
 *.ntvs*
@@ -97,3 +100,4 @@ config/private.*
 
 # Additional Windows metadata
 Desktop.ini
+desktop.ini

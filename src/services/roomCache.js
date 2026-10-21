@@ -3,6 +3,8 @@
  * Ensures minimum Firestore reads (preserving 2,000 read/day quota).
  */
 
+import { isCloudinaryAvatarUrl } from './avatar';
+
 const CACHE_PREFIX = 'hyperbeam_user_rooms_';
 const ROOM_DOC_PREFIX = 'hyperbeam_room_doc_';
 const LAST_UID_KEY = 'hyperbeam_last_rooms_uid';
@@ -13,38 +15,113 @@ export const BANNER_IMAGES = [
   '/assets/images/banner_3.png',
 ];
 
+export const ROOM_AVATAR_COUNT = 5;
+export const DEFAULT_ROOM_AVATAR_URL = '/assets/icons/room-avatar.png';
+
+export function normalizeBannerIndex(bannerIndex) {
+  const num = Number(bannerIndex);
+  return Number.isInteger(num) && num >= 1 && num <= BANNER_IMAGES.length ? num : null;
+}
+
+export function normalizeRoomAvatarIndex(avatarIndex) {
+  const num = Number(avatarIndex);
+  return Number.isInteger(num) && num >= 1 && num <= ROOM_AVATAR_COUNT ? num : null;
+}
+
+export function getRoomAvatarUrl(avatarIndex) {
+  const num = normalizeRoomAvatarIndex(avatarIndex);
+  if (!num) return DEFAULT_ROOM_AVATAR_URL;
+
+  const filename = encodeURIComponent(`room-avatar-(${num}).png`);
+  return `/assets/icons/${filename}`;
+}
+
+export function getCustomRoomAvatarUrl(room) {
+  if (!room?.roomAvatar || !isCloudinaryAvatarUrl(room.roomAvatarUrl)) return null;
+  return room.roomAvatarUrl;
+}
+
 /**
- * Returns the banner asset URL for a given bannerIndex (1, 2, or 3).
- * Cycles 1 -> banner_1.png, 2 -> banner_2.png, 3 -> banner_3.png
+ * Resolves a room avatar from its own fields first, then an optional lookup.
+ * A valid custom URL wins over a random indexed avatar.
+ */
+export function resolveRoomAvatarData(room, fallbackRoom = null) {
+  const candidates = [room, fallbackRoom].filter(Boolean);
+  const roomAvatarUrl = candidates
+    .map((candidate) => getCustomRoomAvatarUrl(candidate))
+    .find(Boolean);
+  if (roomAvatarUrl) {
+    return { roomAvatar: true, roomAvatarUrl };
+  }
+
+  const avatarIndex = candidates
+    .map((candidate) => normalizeRoomAvatarIndex(candidate.avatarIndex))
+    .find(Boolean);
+
+  return {
+    roomAvatar: false,
+    ...(avatarIndex ? { avatarIndex } : {}),
+  };
+}
+
+export function hasRoomAvatarImageData(room) {
+  if (room?.roomAvatar) return Boolean(getCustomRoomAvatarUrl(room));
+  return Boolean(normalizeRoomAvatarIndex(room?.avatarIndex));
+}
+
+/**
+ * Picks the first room avatar candidate that has not failed to load.
+ */
+export function resolveRoomAvatarSource(room, failedSources = []) {
+  const customRoomAvatarUrl = getCustomRoomAvatarUrl(room);
+  const indexedRoomAvatarUrl = getRoomAvatarUrl(room?.avatarIndex);
+  const candidates = [
+    customRoomAvatarUrl,
+    indexedRoomAvatarUrl !== DEFAULT_ROOM_AVATAR_URL ? indexedRoomAvatarUrl : null,
+    DEFAULT_ROOM_AVATAR_URL,
+  ].filter(Boolean);
+  const failed = new Set(failedSources);
+
+  return candidates.find((candidate) => !failed.has(candidate)) || DEFAULT_ROOM_AVATAR_URL;
+}
+
+export function getRoomAvatarKey(room) {
+  return `${Boolean(room?.roomAvatar)}|${room?.roomAvatarUrl || ''}|${normalizeRoomAvatarIndex(room?.avatarIndex) || ''}`;
+}
+
+/**
+ * Returns the banner asset URL for a 1-based bannerIndex.
  */
 export function getBannerUrl(bannerIndex) {
+  if (BANNER_IMAGES.length === 0) return '';
   const num = Number(bannerIndex) || 1;
-  const idx = (((num - 1) % 3) + 3) % 3;
+  const idx = (((num - 1) % BANNER_IMAGES.length) + BANNER_IMAGES.length) % BANNER_IMAGES.length;
   return BANNER_IMAGES[idx];
 }
 
 /**
- * Resolves rooms to ensure every room has a valid bannerIndex and bannerUrl.
- * Existing rooms without bannerIndex derive it for display only from their
- * creation order (sorted by createdAt ascending), using the cycle (1 -> 2 -> 3).
+ * Resolves valid stored indices and display URLs without filling missing bannerIndex values.
+ * Existing rooms without bannerIndex use banner 1 for display while retaining a detectable fallback.
  * No write to Firestore is performed for existing rooms.
  */
 export function resolveRoomsWithBanners(rooms) {
   if (!Array.isArray(rooms) || rooms.length === 0) return [];
 
-  // Sort by createdAt ascending to preserve creation sequence
+  // Preserve the existing room ordering by creation time.
   const sorted = [...rooms].sort((a, b) => {
     const timeA = a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a.createdAt ? new Date(a.createdAt).getTime() : 0);
     const timeB = b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
     return timeA - timeB;
   });
 
-  return sorted.map((room, index) => {
-    const bannerIndex = room.bannerIndex ? Number(room.bannerIndex) : ((index % 3) + 1);
+  return sorted.map((room) => {
+    const bannerIndex = normalizeBannerIndex(room.bannerIndex);
+    const avatarIndex = normalizeRoomAvatarIndex(room.avatarIndex);
     return {
       ...room,
       bannerIndex,
-      bannerUrl: getBannerUrl(bannerIndex),
+      avatarIndex,
+      bannerUrl: getBannerUrl(bannerIndex || 1),
     };
   });
 }
@@ -92,10 +169,11 @@ export function addRoomToUserCache(uid, newRoom) {
   if (!uid || !newRoom || typeof window === 'undefined') return;
   try {
     const current = getCachedUserRooms(uid) || [];
-    const bannerIndex = newRoom.bannerIndex ? Number(newRoom.bannerIndex) : ((current.length % 3) + 1);
+    const bannerIndex = normalizeBannerIndex(newRoom.bannerIndex) || 1;
     const resolvedRoom = {
       ...newRoom,
       bannerIndex,
+      avatarIndex: normalizeRoomAvatarIndex(newRoom.avatarIndex),
       bannerUrl: getBannerUrl(bannerIndex),
     };
 
@@ -123,11 +201,12 @@ export function getCachedRoom(roomCode) {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed) {
-      const bannerIndex = parsed.bannerIndex ? Number(parsed.bannerIndex) : 1;
+      const bannerIndex = normalizeBannerIndex(parsed.bannerIndex);
       return {
         ...parsed,
         bannerIndex,
-        bannerUrl: getBannerUrl(bannerIndex),
+        avatarIndex: normalizeRoomAvatarIndex(parsed.avatarIndex),
+        bannerUrl: getBannerUrl(bannerIndex || 1),
       };
     }
     return null;
@@ -143,11 +222,12 @@ export function getCachedRoom(roomCode) {
 export function setCachedRoom(roomCode, roomData) {
   if (!roomCode || !roomData || typeof window === 'undefined') return;
   try {
-    const bannerIndex = roomData.bannerIndex ? Number(roomData.bannerIndex) : 1;
+    const bannerIndex = normalizeBannerIndex(roomData.bannerIndex);
     const resolved = {
       ...roomData,
       bannerIndex,
-      bannerUrl: getBannerUrl(bannerIndex),
+      avatarIndex: normalizeRoomAvatarIndex(roomData.avatarIndex),
+      bannerUrl: getBannerUrl(bannerIndex || 1),
     };
     localStorage.setItem(`${ROOM_DOC_PREFIX}${roomCode}`, JSON.stringify(resolved));
   } catch (err) {
@@ -306,11 +386,12 @@ export function addJoinedRoomToCache(uid, newJoinedRoom) {
   if (!uid || !newJoinedRoom || typeof window === 'undefined') return;
   try {
     const current = getCachedJoinedRooms(uid) || [];
-    const bannerIndex = newJoinedRoom.bannerIndex ? Number(newJoinedRoom.bannerIndex) : 1;
+    const bannerIndex = normalizeBannerIndex(newJoinedRoom.bannerIndex) || 1;
     const resolved = {
       ...newJoinedRoom,
       id: newJoinedRoom.roomCode || newJoinedRoom.id,
       bannerIndex,
+      avatarIndex: normalizeRoomAvatarIndex(newJoinedRoom.avatarIndex),
       bannerUrl: getBannerUrl(bannerIndex),
       isJoined: true,
     };

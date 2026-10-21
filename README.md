@@ -1,10 +1,11 @@
 # Watch Party
 
-Watch Party is a React and Vite learning project for creating watch party rooms and connecting with friends. Firebase provides authentication, room and friend data, and online presence.
+Watch Party is a React and Vite app for creating watch party rooms and connecting with friends. Firebase provides authentication, room and friend data, and online presence; Cloudinary is used for profile avatar uploads.
 
 ## Features
 
 - Create, join, and manage rooms using room codes.
+- Choose a room avatar and banner when creating a room.
 - Send, accept, reject, and remove friend requests with Firestore-backed updates.
 - Sign in with Firebase Authentication using email/password or Google.
 - Show online presence using Firebase Realtime Database.
@@ -36,7 +37,7 @@ npm install
 cp .env.example .env
 ```
 
-In Windows PowerShell, copy the example with `Copy-Item .env.example .env`. Fill in the values for your Firebase web app and Cloudinary setup. Keep `.env` local; only `.env.example` belongs in source control.
+In Windows PowerShell, copy the example with `Copy-Item .env.example .env`. Fill in the values for your Firebase web app and Cloudinary setup. The Cloudinary upload preset must allow unsigned uploads. Keep `.env` local; only `.env.example` belongs in source control.
 
 The app reads these environment variable names:
 
@@ -64,7 +65,7 @@ npm run preview   # Preview the production build locally
 1. Create a Firebase project and web app, then set the `VITE_FIREBASE_*` values in `.env` from the web app configuration.
 2. Enable Email/Password and Google providers in Firebase Authentication.
 3. Create a Cloud Firestore database. The Firestore rules are in `firestore.rules`; indexes are configured in `firestore.indexes.json`.
-4. Create a Firebase Realtime Database in the Singapore region. Set its URL in `VITE_FIREBASE_DATABASE_URL`; its rules are in `database.rules.json`.
+4. Create a Firebase Realtime Database. Set its URL in `VITE_FIREBASE_DATABASE_URL`; its rules are in `database.rules.json`.
 5. Install the Firebase CLI, sign in, select your Firebase project, and deploy the rules:
 
    ```bash
@@ -85,6 +86,7 @@ src/context/             Authentication and settings state
 src/data/                Static data and options
 src/pages/               App pages
 src/services/            Firebase and application services
+  avatarStorage.js       Browser storage for room avatar images
 src/utils/               Shared utilities
 database.rules.json      Realtime Database rules
 firestore.rules          Cloud Firestore rules

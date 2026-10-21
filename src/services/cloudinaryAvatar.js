@@ -1,7 +1,7 @@
 import { NetworkError, READ_WRITE_TIMEOUT_MS } from './networkUtils';
 import { validateAvatarFile } from './avatar';
 
-export async function uploadAvatarToCloudinary(blob) {
+export async function uploadAvatarToCloudinary(blob, { publicId } = {}) {
   validateAvatarFile(blob);
 
   const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
@@ -18,6 +18,9 @@ export async function uploadAvatarToCloudinary(blob) {
   const formData = new FormData();
   formData.append('file', blob, 'avatar.png');
   formData.append('upload_preset', uploadPreset);
+  if (typeof publicId === 'string' && publicId.trim()) {
+    formData.append('public_id', publicId.trim());
+  }
 
   let timedOut = false;
   let wentOffline = false;

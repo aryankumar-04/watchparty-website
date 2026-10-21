@@ -4,12 +4,12 @@ import { Upload } from 'lucide-react'
 import AppSidebar from '../components/common/AppSidebar'
 import RoomControls from '../components/room/RoomControls'
 import RoomRightPanel, { RoomTabBar } from '../components/room/RoomRightPanel'
-import { doc, getDocFromServer } from 'firebase/firestore'
-import { db } from '../services/firebase'
-import { withNetwork, READ_WRITE_TIMEOUT_MS } from '../services/networkUtils'
 import { getRoomByCode, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
-import { getCachedRoom, getCachedUserRooms } from '../services/roomCache'
-import { getRoomAvatarBlob } from '../services/avatarStorage'
+import {
+  getCachedRoom,
+  getCachedUserRooms,
+  hasRoomAvatarImageData,
+} from '../services/roomCache'
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
@@ -136,71 +136,52 @@ export default function RoomView() {
     }
     return null
   })
-  const [roomAvatarUrl, setRoomAvatarUrl] = useState(null)
+  const [roomLookupResolved, setRoomLookupResolved] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
 
   useEffect(() => {
     if (!id) return
     let active = true
-    let blobUrl = null
+    setRoomLookupResolved(false)
 
-    // Load custom room avatar immediately from IndexedDB if present
-    getRoomAvatarBlob(id).then((blob) => {
-      if (active && blob) {
-        blobUrl = URL.createObjectURL(blob)
-        setRoomAvatarUrl(blobUrl)
-      }
-    }).catch(() => {})
-
-    // Resolve room document (checked against browser cache first, 0 reads if cached)
-    getRoomByCode(id).then(async (data) => {
+    // Reuse the room-code load to resolve both room details and the latest avatar.
+    getRoomByCode(id, {
+      forceRefresh: true,
+      onRoomMissing: async () => {
+        if (user?.uid) {
+          await cleanupDeletedJoinedRoom(user.uid, id)
+        }
+        if (active) {
+          navigate('/room', { replace: true })
+        }
+      },
+    }).then((data) => {
       if (!active) return
       if (data) {
         setResolvedRoom(data)
-        const code = data.roomCode || id
-        const blob = await getRoomAvatarBlob(code).catch(() => null)
-        if (active && blob) {
-          if (blobUrl) URL.revokeObjectURL(blobUrl)
-          blobUrl = URL.createObjectURL(blob)
-          setRoomAvatarUrl(blobUrl)
-        }
       }
+      setRoomLookupResolved(true)
     }).catch((err) => {
       console.warn('Failed to resolve room:', err)
+      if (active) setRoomLookupResolved(true)
     })
-
-    // Verify on server if room still exists (clean up joiner if roomCodes/{id} no longer exists)
-    // NEVER treat a failed, offline or timed-out read as "deleted".
-    const verifyRoomNotDeleted = async () => {
-      try {
-        const lookupRef = doc(db, 'roomCodes', id)
-        const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
-          timeoutMs: READ_WRITE_TIMEOUT_MS,
-        })
-        if (!lookupSnap.exists()) {
-          if (user?.uid) {
-            await cleanupDeletedJoinedRoom(user.uid, id)
-          }
-          if (active) {
-            navigate('/room', { replace: true })
-          }
-        }
-      } catch {
-        // Offline / timeout / error: NEVER treat as deleted
-      }
-    }
-    verifyRoomNotDeleted()
 
     return () => {
       active = false
-      if (blobUrl) URL.revokeObjectURL(blobUrl)
     }
   }, [id, user?.uid, navigate])
 
   const room = {
     id: id || '',
     name: resolvedRoom?.roomTitle || resolvedRoom?.name || 'Room',
-    avatarUrl: roomAvatarUrl || resolvedRoom?.avatarUrl || '/assets/icons/room-avatar.png',
+    roomAvatar: Boolean(resolvedRoom?.roomAvatar),
+    roomAvatarUrl: resolvedRoom?.roomAvatarUrl,
+    avatarIndex: resolvedRoom?.avatarIndex,
+    roomAvatarResolved: Boolean(
+      resolvedRoom?.roomAvatarResolved ||
+      hasRoomAvatarImageData(resolvedRoom) ||
+      roomLookupResolved
+    ),
     onlineCount: resolvedRoom?.onlineCount || 1,
   }
 
@@ -356,7 +337,7 @@ export default function RoomView() {
               </Link>
               <h1 className="text-[20px] font-semibold text-white leading-tight truncate min-w-0">{room.name}</h1>
             </div>
-            <div className="flex items-center gap-0 flex-shrink-0 text-white/80">
+            <div className="flex items-center gap-2 flex-shrink-0 text-white/80">
               <button type="button" onClick={() => alert('Room Settings')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Room Settings" aria-label="Room Settings">
                 <SvgSettingsGear className="w-5 h-5" />
               </button>
@@ -377,7 +358,7 @@ export default function RoomView() {
               <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} />
             </div>
             <RoomResizeHandle direction="horizontal" label="Resize media and chat panels" onPointerDown={(event) => startResize('mobileStage', event)} />
-            <RoomTabBar activeTab={mobileTab} onChange={setMobileTab} />
+            <RoomTabBar activeTab={mobileTab} onChange={setMobileTab} mobile />
             <div className="flex-[6] min-h-0 overflow-hidden bg-[#25272f]">
               <RoomRightPanel
                 room={room}

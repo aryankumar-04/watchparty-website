@@ -1,6 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { currentUser, initialMessages } from '../../data/mockData'
+import {
+  DEFAULT_ROOM_AVATAR_URL,
+  getRoomAvatarKey,
+  hasRoomAvatarImageData,
+  resolveRoomAvatarSource,
+} from '../../services/roomCache'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgAddUser = ({ className = 'w-6 h-6' }) => (
@@ -45,9 +51,10 @@ const SvgEmoji = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-export function RoomTabBar({ activeTab, onChange, className = '' }) {
-  const tabs = ['chat', 'call', 'queue']
-  const activeIndex = Math.max(tabs.indexOf(activeTab), 0)
+const ROOM_TABS = ['chat', 'call', 'queue']
+
+export function RoomTabBar({ activeTab, onChange, className = '', mobile = false }) {
+  const activeIndex = Math.max(ROOM_TABS.indexOf(activeTab), 0)
 
   return (
     <div className={`relative h-10 border-t border-white/[0.06] bg-[#17181c] flex items-center flex-shrink-0 overflow-hidden ${className}`}>
@@ -56,7 +63,12 @@ export function RoomTabBar({ activeTab, onChange, className = '' }) {
         className="absolute inset-y-0 left-0 w-1/3 bg-[#25272f] transition-transform duration-200 ease-out"
         style={{ transform: `translateX(${activeIndex * 100}%)` }}
       />
-      {tabs.map((tab) => {
+      <div
+        aria-hidden="true"
+        className="absolute top-0 left-0 w-1/3 h-[3px] bg-[#a888ff] transition-transform duration-200 ease-out pointer-events-none z-20"
+        style={{ transform: `translateX(${activeIndex * 100}%)` }}
+      />
+      {ROOM_TABS.map((tab) => {
         const Icon = tab === 'chat' ? SvgChatTab : tab === 'call' ? SvgCallTab : SvgQueueTab
         const title = tab === 'queue' ? 'Recent Queue' : tab === 'call' ? 'Call' : 'Chat'
         const isActive = activeTab === tab
@@ -70,8 +82,7 @@ export function RoomTabBar({ activeTab, onChange, className = '' }) {
             aria-label={title}
             aria-pressed={isActive}
           >
-            <Icon className="w-5 h-5" />
-            {isActive && <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#a888ff]" />}
+            <Icon className={mobile ? 'w-6 h-6' : 'w-5 h-5'} />
           </button>
         )
       })}
@@ -111,9 +122,14 @@ export default function RoomRightPanel({
   panelStyle,
 }) {
   const isMobilePortraitLayout = isMobilePortrait || (isMobile && hideHeader)
+  const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
+  const roomAvatarKey = getRoomAvatarKey(room)
+  const failedAvatarSources = failedRoomAvatar.key === roomAvatarKey ? failedRoomAvatar.sources : []
+  const roomAvatarSrc = resolveRoomAvatarSource(room, failedAvatarSources)
+  const isRoomAvatarReady = Boolean(room?.roomAvatarResolved || hasRoomAvatarImageData(room))
   const currentRoom = {
     name: room?.roomTitle || room?.name || 'Room',
-    avatarUrl: room?.avatarUrl || '/assets/icons/room-avatar.png',
+    avatarUrl: roomAvatarSrc,
     onlineCount: room?.onlineCount || 1,
   }
 
@@ -127,9 +143,14 @@ export default function RoomRightPanel({
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const messagesEndRef = useRef(null)
   const menuRef = useRef(null)
+  const effectiveTab = showMobileTabs ? activeMobileTab : activeTab
+  const effectiveTabRef = useRef(effectiveTab)
+  effectiveTabRef.current = effectiveTab
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (effectiveTabRef.current === 'chat') {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }
   }, [messages])
 
   // Handle outside click and Escape key to close the top-right room options menu
@@ -157,7 +178,93 @@ export default function RoomRightPanel({
   }, [isMenuOpen])
 
   // Use mobile tab if supplied from parent
-  const effectiveTab = showMobileTabs ? activeMobileTab : activeTab
+  const previousEffectiveTabRef = useRef(effectiveTab)
+  const tabTransitionTimerRef = useRef(null)
+  const [tabTransition, setTabTransition] = useState(null)
+
+  useLayoutEffect(() => {
+    const from = previousEffectiveTabRef.current
+    if (from === effectiveTab) return undefined
+
+    previousEffectiveTabRef.current = effectiveTab
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTabTransition(null)
+      return undefined
+    }
+
+    const direction = ROOM_TABS.indexOf(effectiveTab) > ROOM_TABS.indexOf(from) ? 1 : -1
+    setTabTransition({ from, to: effectiveTab, direction, phase: 'prepare' })
+
+    let secondFrameId
+    const frameId = window.requestAnimationFrame(() => {
+      secondFrameId = window.requestAnimationFrame(() => {
+        setTabTransition((current) =>
+          current?.from === from && current?.to === effectiveTab
+            ? { ...current, phase: 'animate' }
+            : current,
+        )
+      })
+    })
+    tabTransitionTimerRef.current = window.setTimeout(() => {
+      setTabTransition((current) => current?.to === effectiveTab ? null : current)
+      tabTransitionTimerRef.current = null
+    }, 250)
+
+    return () => {
+      window.cancelAnimationFrame(frameId)
+      if (secondFrameId != null) window.cancelAnimationFrame(secondFrameId)
+      window.clearTimeout(tabTransitionTimerRef.current)
+      tabTransitionTimerRef.current = null
+    }
+  }, [effectiveTab])
+
+  const getTabPanelStyle = (tab) => {
+    const isActive = tab === effectiveTab
+    let isVisible = isActive
+    let translateX = 0
+    let opacity = isActive ? 1 : 0
+    const isAnimating = tabTransition?.phase === 'animate' &&
+      (tab === tabTransition.from || tab === tabTransition.to)
+
+    if (tabTransition && (tab === tabTransition.from || tab === tabTransition.to)) {
+      isVisible = true
+      if (tabTransition.phase === 'prepare') {
+        if (tab === tabTransition.to) {
+          translateX = tabTransition.direction * 100
+          opacity = 0
+        }
+      } else if (tab === tabTransition.from) {
+        translateX = tabTransition.direction * -100
+        opacity = 0
+      }
+    }
+
+    return {
+      transform: `translateX(${translateX}%)`,
+      opacity,
+      visibility: isVisible ? 'visible' : 'hidden',
+      pointerEvents: isActive ? 'auto' : 'none',
+      willChange: isAnimating ? 'transform, opacity' : 'auto',
+    }
+  }
+
+  const getTabPanelClassName = (tab) =>
+    tabTransition?.phase === 'animate' &&
+    (tab === tabTransition.from || tab === tabTransition.to)
+      ? 'transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none'
+      : ''
+
+  const handleTabPanelTransitionEnd = (event, tab) => {
+    if (
+      tab === tabTransition?.to &&
+      event.target === event.currentTarget &&
+      event.propertyName === 'transform'
+    ) {
+      window.clearTimeout(tabTransitionTimerRef.current)
+      tabTransitionTimerRef.current = null
+      setTabTransition(null)
+    }
+  }
 
   const handleCopyInvite = () => {
     navigator.clipboard?.writeText(window.location.href)
@@ -228,7 +335,16 @@ export default function RoomRightPanel({
                 <img
                   src={currentRoom.avatarUrl}
                   alt={currentRoom.name}
-                  className="w-full h-full object-cover"
+                  className={`w-full h-full object-cover ${isRoomAvatarReady ? '' : 'opacity-0'}`}
+                  onError={() => {
+                    if (roomAvatarSrc !== DEFAULT_ROOM_AVATAR_URL) {
+                      setFailedRoomAvatar((current) => {
+                        const sources = current.key === roomAvatarKey ? current.sources : []
+                        if (sources.includes(roomAvatarSrc)) return current
+                        return { key: roomAvatarKey, sources: [...sources, roomAvatarSrc] }
+                      })
+                    }
+                  }}
                 />
               </div>
               <div className="flex flex-col min-w-0">
@@ -363,10 +479,16 @@ export default function RoomRightPanel({
       )}
 
       {/* 2. Main Content Body */}
-      <div className="flex-1 flex flex-col overflow-y-auto room-scrollbar p-4 min-h-0 relative">
+      <div className="flex-1 min-h-0 relative overflow-hidden">
+        <section
+          className={`absolute inset-0 flex flex-col overflow-hidden ${getTabPanelClassName('chat')}`}
+          style={getTabPanelStyle('chat')}
+          aria-hidden={effectiveTab !== 'chat'}
+          onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'chat')}
+        >
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
         {/* Chat Tab View */}
-        {effectiveTab === 'chat' && (
-          messages.length === 0 ? (
+          {messages.length === 0 ? (
             /* Empty state: Invite your friends */
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
               <h3 className="font-bold text-xl text-white mb-2">
@@ -427,11 +549,19 @@ export default function RoomRightPanel({
               ))}
               <div ref={messagesEndRef} />
             </div>
-          )
-        )}
+          )}
+
+          </div>
+        </section>
 
         {/* Call Tab View */}
-        {effectiveTab === 'call' && (
+        <section
+          className={`absolute inset-0 flex flex-col overflow-hidden ${getTabPanelClassName('call')}`}
+          style={getTabPanelStyle('call')}
+          aria-hidden={effectiveTab !== 'call'}
+          onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'call')}
+        >
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
           <div className="flex-1 flex flex-col justify-between min-h-0">
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
               {isVoiceConnected ? (
@@ -506,10 +636,17 @@ export default function RoomRightPanel({
               </div>
             )}
           </div>
-        )}
+          </div>
+        </section>
 
         {/* Queue Tab View */}
-        {effectiveTab === 'queue' && (
+        <section
+          className={`absolute inset-0 flex flex-col overflow-hidden ${getTabPanelClassName('queue')}`}
+          style={getTabPanelStyle('queue')}
+          aria-hidden={effectiveTab !== 'queue'}
+          onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'queue')}
+        >
+          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
           <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
             <div className="w-14 h-14 rounded-full bg-white/[0.06] flex items-center justify-center text-white/40 mb-4">
               <SvgQueueTab className="w-7 h-7" />
@@ -529,13 +666,16 @@ export default function RoomRightPanel({
               <span>Add media</span>
             </button>
           </div>
-        )}
+          </div>
+        </section>
       </div>
 
       {/* 3. Fixed Bottom Bar */}
       {/* Chat Tab Message Input Bar */}
-      {effectiveTab === 'chat' && (
-        <div className="relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)]">
+      <div
+        className={`relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'chat' ? '' : 'hidden'}`}
+        aria-hidden={effectiveTab !== 'chat'}
+      >
           {/* Quick Emoji Picker Popover */}
           {showEmojiPicker && (
             <div className="absolute bottom-full left-2 right-2 mb-2 p-2 bg-[#1e1f25] border border-white/10 rounded-xl shadow-2xl flex flex-wrap gap-2 z-30">
@@ -636,12 +776,14 @@ export default function RoomRightPanel({
               )}
             </div>
           </form>
-        </div>
-      )}
+      </div>
 
       {/* Call Tab Fixed Bottom Status Bar (Mobile Portrait) */}
-      {isMobilePortraitLayout && effectiveTab === 'call' && (
-        <div className="relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)]">
+      {isMobilePortraitLayout && (
+        <div
+          className={`relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'call' ? '' : 'hidden'}`}
+          aria-hidden={effectiveTab !== 'call'}
+        >
           <div className="h-16 px-4 flex items-center justify-between">
             <div className="flex flex-col text-left">
               <span className="text-sm font-semibold text-white">

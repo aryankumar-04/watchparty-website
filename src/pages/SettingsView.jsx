@@ -75,11 +75,9 @@ export default function SettingsView() {
   const [activeTab, setActiveTab] = useState(tab || 'account')
   const [showLogoutModal, setShowLogoutModal] = useState(false)
 
-  // Keep activeTab in sync with URL param if it changes
+  // Keep activeTab in sync with the URL, including returning to /settings.
   useEffect(() => {
-    if (tab) {
-      setActiveTab(tab)
-    }
+    setActiveTab(tab || 'account')
   }, [tab])
 
   const settingsTabs = [
@@ -319,7 +317,7 @@ export default function SettingsView() {
         )}
 
         {/* Mobile Bottom Navigation Bar */}
-        <MobileBottomNav activeTab="settings" />
+        <MobileBottomNav activeTab={tab === 'subscription' ? 'premium' : 'settings'} />
       </div>
 
       {/* Logout Confirmation Modal */}

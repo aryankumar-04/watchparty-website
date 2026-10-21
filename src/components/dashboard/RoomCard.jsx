@@ -1,41 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useSettings } from '../../context/SettingsContext'
-import { getRoomAvatarBlob } from '../../services/avatarStorage'
-import { getBannerUrl } from '../../services/roomCache'
+import {
+  DEFAULT_ROOM_AVATAR_URL,
+  getRoomAvatarKey,
+  getBannerUrl,
+  hasRoomAvatarImageData,
+  resolveRoomAvatarSource,
+} from '../../services/roomCache'
 import Avatar from '../common/Avatar'
 
 export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove = () => {} }) {
   const { displayName, avatarSrc, user } = useSettings()
-  const [avatarUrl, setAvatarUrl] = useState(room.avatarUrl || null)
+  const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const menuRef = useRef(null)
-
-  useEffect(() => {
-    let active = true
-    let objectUrl = null
-
-    if (room.avatarUrl) {
-      setAvatarUrl(room.avatarUrl)
-      return
-    }
-
-    if (room.roomCode && room.roomAvatar) {
-      getRoomAvatarBlob(room.roomCode).then((blob) => {
-        if (!active) return
-        if (blob) {
-          objectUrl = URL.createObjectURL(blob)
-          setAvatarUrl(objectUrl)
-        }
-      }).catch(() => {})
-    }
-
-    return () => {
-      active = false
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl)
-      }
-    }
-  }, [room.roomCode, room.roomAvatar, room.avatarUrl])
 
   // Handle outside click and Escape key to close the dropdown menu
   useEffect(() => {
@@ -77,6 +55,10 @@ export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove 
   }
 
   const bannerSrc = room.bannerUrl || getBannerUrl(room.bannerIndex)
+  const roomAvatarKey = getRoomAvatarKey(room)
+  const failedAvatarSources = failedRoomAvatar.key === roomAvatarKey ? failedRoomAvatar.sources : []
+  const roomAvatarSrc = resolveRoomAvatarSource(room, failedAvatarSources)
+  const isRoomAvatarReady = Boolean(room.roomAvatarResolved || hasRoomAvatarImageData(room))
 
   return (
     <div
@@ -97,9 +79,18 @@ export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove 
         {/* Room avatar (52px circular avatar from browser storage, default if none) */}
         <div className="w-[52px] h-[52px] rounded-full overflow-hidden mr-4 shrink-0 pointer-events-none bg-[#2a2b33]">
           <img
-            src={avatarUrl || '/assets/icons/room-avatar.png'}
+            src={roomAvatarSrc}
             alt="Room Avatar"
-            className="w-full h-full object-cover"
+            className={`w-full h-full object-cover ${isRoomAvatarReady ? '' : 'opacity-0'}`}
+            onError={() => {
+              if (roomAvatarSrc !== DEFAULT_ROOM_AVATAR_URL) {
+                setFailedRoomAvatar((current) => {
+                  const sources = current.key === roomAvatarKey ? current.sources : []
+                  if (sources.includes(roomAvatarSrc)) return current
+                  return { key: roomAvatarKey, sources: [...sources, roomAvatarSrc] }
+                })
+              }
+            }}
           />
         </div>
 

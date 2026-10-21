@@ -1,11 +1,16 @@
 # Dependencies
 node_modules/
+.npm/
+.pnpm-store/
+.yarn/cache/
 
 # Production builds
 dist/
 dist-ssr/
 build/
 .vite/
+.turbo/
+.output/
 
 # Environment variables
 .env

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import { createRoom, joinRoom, parseRoomCodeFromUrl } from '../../services/roomService'
-import { saveRoomAvatarBlob } from '../../services/avatarStorage'
+import { validateAvatarFile } from '../../services/avatar'
 import { isNetworkError, getNetworkMessage } from '../../services/networkUtils'
 import { addRoomToUserCache } from '../../services/roomCache'
 import RoomImageEditorModal from './RoomImageEditorModal'
@@ -20,6 +20,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
   const [isFriendRoomChecked, setIsFriendRoomChecked] = useState(true)
   const [avatarBlob, setAvatarBlob] = useState(null)
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState(null)
+  const [uploadedRoomAvatarUrl, setUploadedRoomAvatarUrl] = useState(null)
   const [rawImageForCrop, setRawImageForCrop] = useState(null)
   const [isCropperOpen, setIsCropperOpen] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
@@ -38,6 +39,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
   const createViewRef = useRef(null)
   const wasOpenRef = useRef(false)
   const transitionTimeoutRef = useRef(null)
+  const isCreatingRef = useRef(false)
 
   // Dynamically measure active view height for smooth animated resizing
   useLayoutEffect(() => {
@@ -79,8 +81,10 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
         setIsFriendRoomChecked(true)
         setErrorMessage('')
         setIsCreating(false)
+        isCreatingRef.current = false
         setAvatarBlob(null)
         setAvatarPreviewUrl(null)
+        setUploadedRoomAvatarUrl(null)
         setJoinLink('')
         setIsJoining(false)
         setJoinErrorMessage('')
@@ -151,8 +155,11 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!file.type.startsWith('image/')) {
-      setErrorMessage('Please select a valid image file.')
+    try {
+      validateAvatarFile(file)
+    } catch (err) {
+      setErrorMessage(err.message || 'Choose a valid avatar image and try again.')
+      e.target.value = ''
       return
     }
 
@@ -173,10 +180,11 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
     }
     setAvatarBlob(blob)
     setAvatarPreviewUrl(previewUrl)
+    setUploadedRoomAvatarUrl(null)
   }
 
   const handleCreate = async () => {
-    if (isCreating) return
+    if (isCreating || isCreatingRef.current) return
 
     const trimmed = roomName.trim()
     if (!trimmed) {
@@ -190,26 +198,33 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
       return
     }
 
+    isCreatingRef.current = true
     setIsCreating(true)
     setErrorMessage('')
 
     try {
       const ownerAvatar = avatarSrc
+      let roomAvatarPublicId = null
+      if (avatarBlob && !uploadedRoomAvatarUrl) {
+        const uidPrefix = String(user.uid).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)
+        const randomId = typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID().replace(/-/g, '')
+          : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+        roomAvatarPublicId = `room-avatar-${uidPrefix}-${randomId}`
+      }
 
       const result = await createRoom({
         uid: user.uid,
         userDisplayName: displayName || user.displayName || 'User',
         username: username || displayName || 'User',
         roomTitle: trimmed,
-        hasAvatar: Boolean(avatarBlob),
+        roomAvatarBlob: avatarBlob,
+        roomAvatarUrl: uploadedRoomAvatarUrl,
+        roomAvatarPublicId,
+        onRoomAvatarUploaded: setUploadedRoomAvatarUrl,
         visibility: isFriendRoomChecked ? 'public' : 'private',
         ownerAvatar,
       })
-
-      // Save avatar to browser internal storage (IndexedDB) ONLY AFTER transaction succeeds
-      if (avatarBlob && result?.roomCode) {
-        await saveRoomAvatarBlob(result.roomCode, avatarBlob)
-      }
 
       // Add to user's browser cache directly (0 Firestore reads required)
       addRoomToUserCache(user.uid, result)
@@ -226,6 +241,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
         setErrorMessage(err.message || 'Failed to create room. Please try again.')
       }
     } finally {
+      isCreatingRef.current = false
       setIsCreating(false)
     }
   }

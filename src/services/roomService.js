@@ -19,8 +19,14 @@ import {
   probeConnection,
 } from './networkUtils';
 import {
+  BANNER_IMAGES,
+  ROOM_AVATAR_COUNT,
   getCachedRoom,
   setCachedRoom,
+  normalizeBannerIndex,
+  getCustomRoomAvatarUrl,
+  resolveRoomAvatarData,
+  hasRoomAvatarImageData,
   resolveRoomsWithBanners,
   getUserCache,
   getCachedJoinedRooms,
@@ -31,6 +37,7 @@ import {
   removeJoinedRoomFromCache,
 } from './roomCache';
 import { deleteRoomAvatarBlob } from './avatarStorage';
+import { uploadAvatarToCloudinary } from './cloudinaryAvatar';
 import { resolveUserAvatar } from './avatar';
 
 const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -74,7 +81,6 @@ export function parseRoomCodeFromUrl(input) {
  * Validates that room name is non-empty and unique within that same user's rooms.
  * Performed against server (getDocsFromServer) before initiating guarded write.
  * Matches names case-insensitively.
- * Returns existingCount so banner cycling requires zero extra reads.
  */
 export async function checkRoomNameUnique(uid, roomTitle) {
   if (!roomTitle || !roomTitle.trim()) {
@@ -97,8 +103,59 @@ export async function checkRoomNameUnique(uid, roomTitle) {
   if (duplicate) {
     throw new Error('A room with this name already exists.');
   }
+}
 
-  return { existingCount: snapshot.docs.length };
+function resolveRoomAppearance(room, lookupData = null) {
+  return {
+    bannerIndex:
+      normalizeBannerIndex(room?.bannerIndex) ??
+      normalizeBannerIndex(lookupData?.bannerIndex) ??
+      1,
+    ...resolveRoomAvatarData(room, lookupData),
+  };
+}
+
+function hasResolvedRoomAvatarData(room) {
+  return hasRoomAvatarImageData(room);
+}
+
+async function resolveRoomsWithRoomCodeFallback(rooms = []) {
+  return Promise.all(rooms.map(async (room) => {
+    const currentBannerIndex = normalizeBannerIndex(room.bannerIndex);
+    if (currentBannerIndex && hasResolvedRoomAvatarData(room)) {
+      return resolveRoomsWithBanners([{ ...room, roomAvatarResolved: true }])[0];
+    }
+
+    const roomCode = room.roomCode || (room.isJoined ? room.id : null);
+    let lookupData = null;
+
+    if (roomCode) {
+      const cachedLookup = getCachedRoom(roomCode);
+      if (
+        normalizeBannerIndex(cachedLookup?.bannerIndex) &&
+        hasResolvedRoomAvatarData(cachedLookup)
+      ) {
+        lookupData = cachedLookup;
+      } else {
+        try {
+          const lookupSnap = await withNetwork(
+            getDocFromServer(doc(db, 'roomCodes', roomCode)),
+            { timeoutMs: READ_WRITE_TIMEOUT_MS }
+          );
+          if (lookupSnap.exists()) lookupData = lookupSnap.data();
+        } catch {
+          // Keep the stored room values and use display defaults if lookup is unavailable.
+        }
+      }
+    }
+
+    const appearance = resolveRoomAppearance(room, lookupData);
+    return resolveRoomsWithBanners([{
+      ...room,
+      ...appearance,
+      roomAvatarResolved: true,
+    }])[0];
+  }));
 }
 
 /**
@@ -111,7 +168,10 @@ export async function createRoom({
   userDisplayName,
   username,
   roomTitle,
-  hasAvatar = false,
+  roomAvatarBlob = null,
+  roomAvatarUrl = null,
+  roomAvatarPublicId = null,
+  onRoomAvatarUploaded = null,
   visibility = 'public',
   ownerAvatar = null,
 }) {
@@ -122,6 +182,12 @@ export async function createRoom({
   const creatorName = (userDisplayName || 'User').trim();
   const creatorUsername = (username || creatorName).trim();
   const normalizedVisibility = visibility === 'public' ? 'public' : 'private';
+  let customRoomAvatarUrl = roomAvatarUrl
+    ? getCustomRoomAvatarUrl({ roomAvatar: true, roomAvatarUrl })
+    : null;
+  if (roomAvatarUrl && !customRoomAvatarUrl) {
+    throw new Error('The room avatar upload did not return a valid image URL. Please try again.');
+  }
 
   const userCache = getUserCache(uid);
   const resolvedOwnerAvatar = ownerAvatar || resolveUserAvatar({
@@ -130,9 +196,23 @@ export async function createRoom({
     googlePhotoURL: auth.currentUser?.photoURL,
   });
 
-  // Pre-validate uniqueness against server and get count for banner cycle (0 extra reads)
-  const { existingCount } = await checkRoomNameUnique(uid, trimmedTitle);
-  const bannerIndex = (existingCount % 3) + 1; // 1, 2, or 3
+  // Pre-validate room-name uniqueness before choosing independent random appearance indices.
+  await checkRoomNameUnique(uid, trimmedTitle);
+  if (!customRoomAvatarUrl && roomAvatarBlob) {
+    const uploadedUrl = await uploadAvatarToCloudinary(roomAvatarBlob, {
+      publicId: roomAvatarPublicId,
+    });
+    customRoomAvatarUrl = getCustomRoomAvatarUrl({ roomAvatar: true, roomAvatarUrl: uploadedUrl });
+    if (!customRoomAvatarUrl) {
+      throw new Error('The room avatar upload did not return a valid image URL. Please try again.');
+    }
+    onRoomAvatarUploaded?.(customRoomAvatarUrl);
+  }
+
+  const bannerIndex = Math.floor(Math.random() * BANNER_IMAGES.length) + 1;
+  const avatarIndex = customRoomAvatarUrl
+    ? null
+    : Math.floor(Math.random() * ROOM_AVATAR_COUNT) + 1;
 
   return await withNetworkWrite(async (guard) => {
     guard.assertActive();
@@ -178,9 +258,11 @@ export async function createRoom({
         username: creatorUsername,
         createdAt: createdAtTimestamp,
         roomTitle: trimmedTitle,
-        roomAvatar: Boolean(hasAvatar),
+        roomAvatar: Boolean(customRoomAvatarUrl),
+        ...(customRoomAvatarUrl ? { roomAvatarUrl: customRoomAvatarUrl } : {}),
         roomCode: finalCode,
         bannerIndex,
+        ...(avatarIndex ? { avatarIndex } : {}),
         controllers: creatorUsername ? [creatorUsername] : [],
         maxMembers: 10,
         memberCount: 1,
@@ -194,7 +276,9 @@ export async function createRoom({
         roomCode: finalCode,
         roomTitle: trimmedTitle,
         bannerIndex,
-        roomAvatar: Boolean(hasAvatar),
+        ...(avatarIndex ? { avatarIndex } : {}),
+        roomAvatar: Boolean(customRoomAvatarUrl),
+        ...(customRoomAvatarUrl ? { roomAvatarUrl: customRoomAvatarUrl } : {}),
         controllers: creatorUsername ? [creatorUsername] : [],
         maxMembers: 10,
         visibility: normalizedVisibility,
@@ -211,13 +295,15 @@ export async function createRoom({
         roomId,
         roomCode: finalCode,
         bannerIndex,
+        ...(avatarIndex ? { avatarIndex } : {}),
         roomTitle: trimmedTitle,
         name: creatorName,
         username: creatorUsername,
         ownerName: creatorName,
         ownerUsername: creatorUsername,
         ownerAvatar: resolvedOwnerAvatar,
-        roomAvatar: Boolean(hasAvatar),
+        roomAvatar: Boolean(customRoomAvatarUrl),
+        ...(customRoomAvatarUrl ? { roomAvatarUrl: customRoomAvatarUrl } : {}),
         visibility: normalizedVisibility,
         createdAt: new Date().toISOString(),
       };
@@ -227,16 +313,21 @@ export async function createRoom({
 
 /**
  * Resolves a room by its 10-character room code.
- * Checks cache first: 0 Firestore reads if cached!
- * For new rooms: 1 Firestore read of roomCodes/{code} directly!
- * For old rooms lacking mirror fields: falls back to 1 read of users/{uid}/rooms/{roomId}.
+ * Checks cache first unless the caller requests a fresh room-code read.
+ * For new rooms with a complete mirror: 1 Firestore read of roomCodes/{code} directly.
+ * Missing appearance fields fall back to users/{uid}/rooms/{roomId} without writing defaults.
  */
-export async function getRoomByCode(roomCode) {
+export async function getRoomByCode(roomCode, { forceRefresh = false, onRoomMissing } = {}) {
   if (!roomCode || typeof roomCode !== 'string') return null;
 
   // 1. Check browser cache first
   const cached = getCachedRoom(roomCode);
-  if (cached) {
+  if (
+    !forceRefresh &&
+    cached &&
+    normalizeBannerIndex(cached.bannerIndex) &&
+    hasResolvedRoomAvatarData(cached)
+  ) {
     return cached;
   }
 
@@ -246,7 +337,11 @@ export async function getRoomByCode(roomCode) {
     timeoutMs: READ_WRITE_TIMEOUT_MS,
   }).catch(() => null);
 
-  if (!lookupSnap || !lookupSnap.exists()) {
+  if (!lookupSnap) {
+    return cached ? { ...cached, roomAvatarResolved: true } : null;
+  }
+  if (!lookupSnap.exists()) {
+    await onRoomMissing?.();
     return null;
   }
 
@@ -256,6 +351,19 @@ export async function getRoomByCode(roomCode) {
 
   // 3. Mirror check: if roomCodes has new fields, return directly with 0 extra reads!
   if (lookupData.roomTitle !== undefined || lookupData.ownerName !== undefined) {
+    let roomFallback = null;
+    if (
+      !normalizeBannerIndex(lookupData.bannerIndex) ||
+      !hasResolvedRoomAvatarData(lookupData)
+    ) {
+      const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+      const roomSnap = await withNetwork(getDocFromServer(roomRef), {
+        timeoutMs: READ_WRITE_TIMEOUT_MS,
+      }).catch(() => null);
+      if (roomSnap?.exists()) roomFallback = roomSnap.data();
+    }
+
+    const appearance = resolveRoomAppearance(lookupData, roomFallback);
     const roomData = {
       id: roomId,
       roomId,
@@ -267,8 +375,8 @@ export async function getRoomByCode(roomCode) {
       ownerUsername: lookupData.ownerUsername || lookupData.username || '',
       ownerAvatar: lookupData.ownerAvatar || null,
       roomTitle: lookupData.roomTitle,
-      bannerIndex: lookupData.bannerIndex ? Number(lookupData.bannerIndex) : 1,
-      roomAvatar: Boolean(lookupData.roomAvatar),
+      ...appearance,
+      roomAvatarResolved: true,
       controllers: lookupData.controllers || [],
       maxMembers: lookupData.maxMembers || 10,
       visibility: lookupData.visibility || 'public',
@@ -289,10 +397,16 @@ export async function getRoomByCode(roomCode) {
     return null;
   }
 
-  const roomData = {
+  const rawRoomData = {
     id: roomId,
     uid,
+    roomCode,
     ...roomSnap.data(),
+  };
+  const roomData = {
+    ...rawRoomData,
+    ...resolveRoomAppearance(lookupData, rawRoomData),
+    roomAvatarResolved: true,
   };
 
   // Cache permanently for zero future reads
@@ -317,7 +431,8 @@ export async function getUserRooms(uid) {
     ...docSnap.data(),
   }));
 
-  return resolveRoomsWithBanners(rawRooms);
+  const resolvedRooms = await resolveRoomsWithRoomCodeFallback(rawRooms);
+  return resolveRoomsWithBanners(resolvedRooms);
 }
 
 /**
@@ -331,6 +446,8 @@ export function subscribeToUserRooms(uid, onUpdate, onError) {
   let joinedRooms = null;
   let ownedFromServer = false;
   let joinedFromServer = false;
+  let ownedVersion = 0;
+  let joinedVersion = 0;
   const publish = () => {
     if (ownedRooms !== null && joinedRooms !== null && ownedFromServer && joinedFromServer) {
       onUpdate?.({ ownedRooms, joinedRooms });
@@ -340,13 +457,19 @@ export function subscribeToUserRooms(uid, onUpdate, onError) {
   const unsubscribeOwned = onSnapshot(
     collection(db, 'users', uid, 'rooms'),
     (snapshot) => {
-      ownedRooms = resolveRoomsWithBanners(snapshot.docs.map((docSnap) => ({
+      const version = ++ownedVersion;
+      const fromServer = !snapshot.metadata.fromCache;
+      const rawRooms = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
-      })));
-      ownedFromServer = !snapshot.metadata.fromCache;
-      setCachedUserRooms(uid, ownedRooms);
-      publish();
+      }));
+      resolveRoomsWithRoomCodeFallback(rawRooms).then((resolvedRooms) => {
+        if (version !== ownedVersion) return;
+        ownedRooms = resolveRoomsWithBanners(resolvedRooms);
+        ownedFromServer = fromServer;
+        setCachedUserRooms(uid, ownedRooms);
+        publish();
+      }).catch((error) => onError?.(error));
     },
     onError
   );
@@ -354,19 +477,27 @@ export function subscribeToUserRooms(uid, onUpdate, onError) {
   const unsubscribeJoined = onSnapshot(
     collection(db, 'users', uid, 'joinedRooms'),
     (snapshot) => {
-      joinedRooms = resolveRoomsWithBanners(snapshot.docs.map((docSnap) => ({
+      const version = ++joinedVersion;
+      const fromServer = !snapshot.metadata.fromCache;
+      const rawRooms = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data(),
         isJoined: true,
-      })));
-      joinedFromServer = !snapshot.metadata.fromCache;
-      setCachedJoinedRooms(uid, joinedRooms);
-      publish();
+      }));
+      resolveRoomsWithRoomCodeFallback(rawRooms).then((resolvedRooms) => {
+        if (version !== joinedVersion) return;
+        joinedRooms = resolveRoomsWithBanners(resolvedRooms);
+        joinedFromServer = fromServer;
+        setCachedJoinedRooms(uid, joinedRooms);
+        publish();
+      }).catch((error) => onError?.(error));
     },
     onError
   );
 
   return () => {
+    ownedVersion += 1;
+    joinedVersion += 1;
     unsubscribeOwned();
     unsubscribeJoined();
   };
@@ -386,17 +517,23 @@ export async function joinRoom({ joinerUid, roomCode }) {
   // 1. Read roomCodes/<code> once (cache first)
   let lookupData = getCachedRoom(roomCode);
 
-  if (!lookupData || (lookupData.roomTitle === undefined && lookupData.ownerName === undefined)) {
+  if (
+    !lookupData ||
+    (lookupData.roomTitle === undefined && lookupData.ownerName === undefined) ||
+    !normalizeBannerIndex(lookupData.bannerIndex) ||
+    !hasResolvedRoomAvatarData(lookupData)
+  ) {
     const lookupRef = doc(db, 'roomCodes', roomCode);
     const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
       timeoutMs: READ_WRITE_TIMEOUT_MS,
     }).catch(() => null);
 
-    if (!lookupSnap || !lookupSnap.exists()) {
+    if (lookupSnap?.exists()) {
+      lookupData = lookupSnap.data();
+      setCachedRoom(roomCode, lookupData);
+    } else if (!lookupData) {
       throw new Error('Room not found.');
     }
-    lookupData = lookupSnap.data();
-    setCachedRoom(roomCode, lookupData);
   }
 
   const hasNewFields = lookupData.roomTitle !== undefined || lookupData.ownerName !== undefined;
@@ -491,6 +628,7 @@ export async function joinRoom({ joinerUid, roomCode }) {
       });
 
       // (b) Create the joinedRooms document (document id = roomCode)
+      const appearance = resolveRoomAppearance(lookupData, roomData);
       const joinedData = {
         roomId,
         roomCode,
@@ -499,8 +637,7 @@ export async function joinRoom({ joinerUid, roomCode }) {
         ownerUsername: hasNewFields ? (lookupData.ownerUsername || lookupData.username || '') : (roomData.username || ''),
         ownerAvatar: hasNewFields ? (lookupData.ownerAvatar || null) : null,
         roomTitle: hasNewFields ? lookupData.roomTitle : (roomData.roomTitle || roomData.name || ''),
-        bannerIndex: hasNewFields ? (lookupData.bannerIndex || 1) : (roomData.bannerIndex || 1),
-        roomAvatar: hasNewFields ? Boolean(lookupData.roomAvatar) : Boolean(roomData.roomAvatar),
+        ...appearance,
         controllers: hasNewFields ? (lookupData.controllers || []) : (roomData.controllers || []),
         maxMembers: 10,
         visibility: hasNewFields ? (lookupData.visibility || 'public') : (roomData.visibility || 'public'),
@@ -515,6 +652,7 @@ export async function joinRoom({ joinerUid, roomCode }) {
       return {
         id: roomCode,
         ...joinedData,
+        roomAvatarResolved: true,
         isJoined: true,
       };
     });
@@ -543,7 +681,9 @@ export async function getJoinedRooms(uid) {
     isJoined: true,
   }));
 
-  const resolved = resolveRoomsWithBanners(raw);
+  const resolved = resolveRoomsWithBanners(
+    await resolveRoomsWithRoomCodeFallback(raw)
+  );
   setCachedJoinedRooms(uid, resolved);
   return resolved;
 }
@@ -598,13 +738,12 @@ export async function refreshJoinedRooms(uid, cachedJoinedRooms) {
       }
 
       const lookupData = lookupSnap.data();
+      const appearance = resolveRoomAppearance(lookupData, joinedRoom);
       const freshData = {
         ownerName: lookupData.ownerName || lookupData.name || joinedRoom.ownerName || '',
         ownerUsername: lookupData.ownerUsername || lookupData.username || joinedRoom.ownerUsername || '',
         ownerAvatar: lookupData.ownerAvatar || joinedRoom.ownerAvatar || null,
         roomTitle: lookupData.roomTitle || joinedRoom.roomTitle || '',
-        bannerIndex: lookupData.bannerIndex ? Number(lookupData.bannerIndex) : (joinedRoom.bannerIndex || 1),
-        roomAvatar: Boolean(lookupData.roomAvatar),
         controllers: lookupData.controllers || joinedRoom.controllers || [],
         visibility: lookupData.visibility || joinedRoom.visibility || 'public',
       };
@@ -625,11 +764,24 @@ export async function refreshJoinedRooms(uid, cachedJoinedRooms) {
             tx.update(joinedDocRef, changes);
           });
         });
-        const merged = { ...joinedRoom, ...changes, isJoined: true };
+        const merged = resolveRoomsWithBanners([{
+          ...joinedRoom,
+          ...changes,
+          ...appearance,
+          roomAvatarResolved: true,
+          isJoined: true,
+        }])[0];
         updatedRooms.push(merged);
         setCachedRoom(roomCode, merged);
       } else {
-        updatedRooms.push(joinedRoom);
+        const merged = resolveRoomsWithBanners([{
+          ...joinedRoom,
+          ...appearance,
+          roomAvatarResolved: true,
+          isJoined: true,
+        }])[0];
+        updatedRooms.push(merged);
+        setCachedRoom(roomCode, merged);
       }
     } catch (err) {
       console.warn(`Failed to refresh joined room ${roomCode}:`, err);

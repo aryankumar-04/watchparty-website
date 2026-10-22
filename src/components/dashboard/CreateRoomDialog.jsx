@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Copy } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
-import { createRoom, joinRoom, parseRoomCodeFromUrl } from '../../services/roomService'
+import { createRoom, joinRoom, parseRoomCodeFromUrl, rememberRoomAccountAccess } from '../../services/roomService'
 import { validateAvatarFile } from '../../services/avatar'
 import { isNetworkError, getNetworkMessage } from '../../services/networkUtils'
 import { addRoomToUserCache } from '../../services/roomCache'
 import RoomImageEditorModal from './RoomImageEditorModal'
 
-export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = '', initialMode = 'create' }) {
+export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, initialRoomName = '', initialMode = 'create' }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { displayName, username, avatarSrc } = useSettings()
@@ -30,6 +31,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
   const [joinLink, setJoinLink] = useState('')
   const [isJoining, setIsJoining] = useState(false)
   const [joinErrorMessage, setJoinErrorMessage] = useState('')
+  const [createdRoom, setCreatedRoom] = useState(null)
 
   const inputRef = useRef(null)
   const joinInputRef = useRef(null)
@@ -37,6 +39,8 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
   const containerRef = useRef(null)
   const joinViewRef = useRef(null)
   const createViewRef = useRef(null)
+  const createdViewRef = useRef(null)
+  const createdLinkInputRef = useRef(null)
   const wasOpenRef = useRef(false)
   const transitionTimeoutRef = useRef(null)
   const isCreatingRef = useRef(false)
@@ -46,7 +50,9 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
     if (!isOpen) return
 
     const updateHeight = () => {
-      const activeEl = dialogMode === 'join' ? joinViewRef.current : createViewRef.current
+      const activeEl = dialogMode === 'join'
+        ? joinViewRef.current
+        : dialogMode === 'created' ? createdViewRef.current : createViewRef.current
       if (activeEl) {
         const height = activeEl.offsetHeight
         if (height > 0) {
@@ -64,6 +70,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
       })
       if (joinViewRef.current) ro.observe(joinViewRef.current)
       if (createViewRef.current) ro.observe(createViewRef.current)
+      if (createdViewRef.current) ro.observe(createdViewRef.current)
     }
 
     return () => {
@@ -88,6 +95,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
         setJoinLink('')
         setIsJoining(false)
         setJoinErrorMessage('')
+        setCreatedRoom(null)
         setContainerHeight(null)
 
         if (containerRef.current) {
@@ -111,6 +119,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
       if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current)
       setJoinLink('')
       setJoinErrorMessage('')
+      setCreatedRoom(null)
       setErrorMessage('')
       setIsJoining(false)
       setIsCreating(false)
@@ -228,10 +237,23 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
 
       // Add to user's browser cache directly (0 Firestore reads required)
       addRoomToUserCache(user.uid, result)
-
-      // Close modal and navigate to /room/<roomCode>
-      onClose()
-      navigate(`/room/${result.roomCode}`)
+      rememberRoomAccountAccess(user.uid, result.roomCode, true)
+      onCreated?.(result)
+      setCreatedRoom(result)
+      setDialogMode('created')
+      setIsTransitioning(true)
+      if (containerRef.current) {
+        containerRef.current.scrollLeft = 0
+        containerRef.current.scrollTop = 0
+      }
+      if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current)
+      transitionTimeoutRef.current = setTimeout(() => {
+        setIsTransitioning(false)
+        if (containerRef.current) {
+          containerRef.current.scrollLeft = 0
+          containerRef.current.scrollTop = 0
+        }
+      }, 310)
     } catch (err) {
       console.error('Error creating room:', err)
       // Stop spinner, keep inputs and chosen image intact, show network error or server message
@@ -270,6 +292,8 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
         roomCode: code,
       })
 
+      rememberRoomAccountAccess(user.uid, result.roomCode || code, true)
+
       onClose()
       navigate(`/room/${result.roomCode || code}`)
     } catch (err) {
@@ -282,6 +306,49 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
     } finally {
       setIsJoining(false)
     }
+  }
+
+  const createdRoomLink = createdRoom?.roomCode && typeof window !== 'undefined'
+    ? `${window.location.origin}/room/${createdRoom.roomCode}`
+    : ''
+
+  const handleCopyCreatedRoomLink = async () => {
+    if (!createdRoomLink) return
+    let copied = false
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API is unavailable')
+      await navigator.clipboard.writeText(createdRoomLink)
+      copied = true
+    } catch {
+      let textarea = null
+      try {
+        textarea = document.createElement('textarea')
+        textarea.value = createdRoomLink
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        textarea.style.pointerEvents = 'none'
+        document.body.appendChild(textarea)
+        textarea.select()
+        copied = document.execCommand('copy')
+      } catch {
+        copied = false
+      } finally {
+        textarea?.remove()
+      }
+    }
+
+    onToast?.(copied
+      ? { type: 'success', title: 'Copied', message: 'Room link copied to clipboard.' }
+      : { type: 'error', title: 'Could not copy room link', message: 'You can select the link and copy it manually.' })
+  }
+
+  const handleStartBrowsing = () => {
+    const roomCode = createdRoom?.roomCode
+    if (!roomCode) return
+    rememberRoomAccountAccess(user?.uid, roomCode, true)
+    onClose()
+    navigate(`/room/${roomCode}`)
   }
 
   const handleSwitchToJoin = () => {
@@ -350,7 +417,7 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
             e.currentTarget.scrollTop = 0
           }}
           className={`relative bg-[#25272f] rounded-[4px] shadow-[0_0_14px_0_rgba(0,0,0,0.1)] overflow-hidden w-[calc(100vw-32px)] text-white font-lato transition-all duration-300 ease-in-out ${
-            dialogMode === 'join'
+            dialogMode === 'join' || dialogMode === 'created'
               ? 'max-w-[400px] md:w-[calc(100vw-80px)] md:max-w-[440px]'
               : 'max-w-[400px] md:w-[calc(100vw-80px)] md:max-w-[480px]'
           }`}
@@ -490,7 +557,9 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
             ref={createViewRef}
             className="absolute top-0 left-0 w-full pt-4 md:pt-6 px-4 md:px-6 pb-4 md:pb-6 flex flex-col transition-transform duration-300 ease-in-out"
             style={{
-              transform: dialogMode === 'create' ? 'translateX(0%)' : 'translateX(100%)',
+              transform: dialogMode === 'create'
+                ? 'translateX(0%)'
+                : dialogMode === 'created' ? 'translateX(-100%)' : 'translateX(100%)',
               visibility: dialogMode === 'create' || isTransitioning ? 'visible' : 'hidden',
               pointerEvents: dialogMode === 'create' && !isTransitioning ? 'auto' : 'none',
             }}
@@ -683,6 +752,62 @@ export default function CreateRoomDialog({ isOpen, onClose, initialRoomName = ''
                 ) : (
                   'Create'
                 )}
+              </button>
+            </div>
+          </div>
+
+          {/* VIEW 3: ROOM CREATED (reuses the Create/Join slide and resize transition) */}
+          <div
+            ref={createdViewRef}
+            className="absolute top-0 left-0 w-full pt-4 md:pt-6 px-4 md:px-6 pb-4 md:pb-6 flex flex-col transition-transform duration-300 ease-in-out"
+            style={{
+              transform: dialogMode === 'created' ? 'translateX(0%)' : 'translateX(100%)',
+              visibility: dialogMode === 'created' || isTransitioning ? 'visible' : 'hidden',
+              pointerEvents: dialogMode === 'created' && !isTransitioning ? 'auto' : 'none',
+            }}
+            aria-hidden={dialogMode !== 'created'}
+          >
+            <div>
+              <h3 className="text-[22px] font-bold text-white mb-4 pr-8 flex items-center leading-tight">
+                Room Created!
+              </h3>
+              <div className="flex flex-col py-2">
+                <label
+                  htmlFor="created-room-share-link"
+                  className="block text-[12px] font-bold text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2 select-none"
+                >
+                  Share this link with your friends:
+                </label>
+                <input
+                  ref={createdLinkInputRef}
+                  id="created-room-share-link"
+                  type="text"
+                  readOnly
+                  value={createdRoomLink}
+                  className="w-full h-[40px] px-3 bg-white/[0.08] border border-white/20 rounded-[4px] text-white text-[16px] outline-none"
+                  aria-label="Room invite link"
+                />
+              </div>
+            </div>
+            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full mt-6 bg-[#25272f]">
+              <button
+                type="button"
+                onClick={handleCopyCreatedRoomLink}
+                disabled={isTransitioning || !createdRoomLink}
+                tabIndex={dialogMode === 'created' ? 0 : -1}
+                className="flex items-center text-[#a888ff] hover:text-[#bba2ff] active:text-[#956fff] font-semibold text-[15px] md:text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
+              >
+                <Copy className="w-4 h-4 mr-1.5" />
+                <span>Copy link</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleStartBrowsing}
+                disabled={isTransitioning || !createdRoomLink}
+                tabIndex={dialogMode === 'created' ? 0 : -1}
+                className="dialog-primary-btn h-[38px] px-4 bg-[#a888ff] hover:bg-[#bba2ff] active:bg-[#956fff] text-black font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
+              >
+                Start Browsing
               </button>
             </div>
           </div>

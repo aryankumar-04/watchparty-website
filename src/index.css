@@ -1743,6 +1743,54 @@ h1, h2, h3, h4, h5, h6, p, a, span {
   animation: fadeIn 0.15s ease-out forwards;
 }
 
+@keyframes reconnectTextReveal {
+  from { clip-path: inset(0 100% 0 0); opacity: 0.7; }
+  to { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+
+@keyframes reconnectCheckPop {
+  0% { opacity: 0; transform: scale(0.55); }
+  70% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes reconnectCheckDraw {
+  from { stroke-dashoffset: 12; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes reconnectBannerFade {
+  from { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  to { opacity: 0; transform: translate(-50%, -4px) scale(0.98); }
+}
+
+.presence-reconnect-success-text {
+  animation: reconnectTextReveal 0.45s ease-out both;
+}
+
+.presence-reconnect-check {
+  animation: reconnectCheckPop 0.32s ease-out both;
+}
+
+.presence-reconnect-check path {
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  animation: reconnectCheckDraw 0.32s 0.08s ease-out forwards;
+}
+
+.presence-reconnect-banner-exit {
+  animation: reconnectBannerFade 0.35s ease-in forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presence-reconnect-success-text,
+  .presence-reconnect-check,
+  .presence-reconnect-check path,
+  .presence-reconnect-banner-exit {
+    animation: none !important;
+  }
+}
+
 .sidebar-tooltip-trigger {
   overflow: visible;
 }

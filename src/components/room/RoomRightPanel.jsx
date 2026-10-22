@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { Check, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { currentUser, initialMessages } from '../../data/mockData'
 import {
   DEFAULT_ROOM_AVATAR_URL,
@@ -27,9 +27,9 @@ const SvgChatTab = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-const SvgCallTab = ({ className = 'w-5 h-5' }) => (
+const SvgHistoryTab = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
-    <path d="M6.62 10.79c1.44 2.83 3.76 5.15 6.59 6.59l2.2-2.2c.28-.28.67-.36 1.02-.25 1.12.37 2.32.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+    <path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z" />
   </svg>
 )
 
@@ -51,7 +51,7 @@ const SvgEmoji = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-const ROOM_TABS = ['chat', 'call', 'queue']
+const ROOM_TABS = ['chat', 'queue', 'history']
 
 export function RoomTabBar({ activeTab, onChange, className = '', mobile = false }) {
   const activeIndex = Math.max(ROOM_TABS.indexOf(activeTab), 0)
@@ -69,8 +69,8 @@ export function RoomTabBar({ activeTab, onChange, className = '', mobile = false
         style={{ transform: `translateX(${activeIndex * 100}%)` }}
       />
       {ROOM_TABS.map((tab) => {
-        const Icon = tab === 'chat' ? SvgChatTab : tab === 'call' ? SvgCallTab : SvgQueueTab
-        const title = tab === 'queue' ? 'Recent Queue' : tab === 'call' ? 'Call' : 'Chat'
+        const Icon = tab === 'chat' ? SvgChatTab : tab === 'queue' ? SvgQueueTab : SvgHistoryTab
+        const title = tab === 'queue' ? 'Recent Queue' : tab === 'history' ? 'History' : 'Chat'
         const isActive = activeTab === tab
         return (
           <button
@@ -109,7 +109,6 @@ export default function RoomRightPanel({
   room = null,
   onClose,
   isMobile = false,
-  isMobilePortrait = false,
   className = '',
   hideHeader = false,
   activeMobileTab = 'chat',
@@ -119,9 +118,9 @@ export default function RoomRightPanel({
   onDeleteRoom = () => {},
   onRemoveRoom = () => {},
   onAddUser = () => {},
+  onInvite = () => {},
   panelStyle,
 }) {
-  const isMobilePortraitLayout = isMobilePortrait || (isMobile && hideHeader)
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const roomAvatarKey = getRoomAvatarKey(room)
   const failedAvatarSources = failedRoomAvatar.key === roomAvatarKey ? failedRoomAvatar.sources : []
@@ -130,16 +129,14 @@ export default function RoomRightPanel({
   const currentRoom = {
     name: room?.roomTitle || room?.name || 'Room',
     avatarUrl: roomAvatarSrc,
-    onlineCount: room?.onlineCount || 1,
+    onlineCount: room?.onlineCount ?? 1,
   }
 
-  const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'call' | 'queue'
+  const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'queue' | 'history'
   const [messages, setMessages] = useState(initialMessages || [])
   const [inputText, setInputText] = useState('')
-  const [isCopied, setIsCopied] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [showGifPicker, setShowGifPicker] = useState(false)
-  const [isVoiceConnected, setIsVoiceConnected] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const messagesEndRef = useRef(null)
   const menuRef = useRef(null)
@@ -264,22 +261,6 @@ export default function RoomRightPanel({
       tabTransitionTimerRef.current = null
       setTabTransition(null)
     }
-  }
-
-  const handleCopyInvite = () => {
-    navigator.clipboard?.writeText(window.location.href)
-    setIsCopied(true)
-    setTimeout(() => setIsCopied(false), 2000)
-
-    const inviteNotice = {
-      id: `sys-${Date.now()}`,
-      sender: 'Hyperbeam Bot',
-      avatarUrl: '/assets/icons/favicon.svg',
-      text: '📋 Room invite link copied to clipboard! Share it with friends to watch together.',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isSystem: true,
-    }
-    setMessages((prev) => [...prev, inviteNotice])
   }
 
   const handleSendMessage = (e) => {
@@ -473,7 +454,7 @@ export default function RoomRightPanel({
             </div>
           </div>
 
-          {/* Shared 3-tab strip: Chat, Call, Queue */}
+          {/* Shared 3-tab strip: Chat, Queue, History */}
           <RoomTabBar activeTab={activeTab} onChange={setActiveTab} />
         </div>
       )}
@@ -488,7 +469,7 @@ export default function RoomRightPanel({
         >
           <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
         {/* Chat Tab View */}
-          {messages.length === 0 ? (
+          {messages.length === 0 && currentRoom.onlineCount === 1 ? (
             /* Empty state: Invite your friends */
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
               <h3 className="font-bold text-xl text-white mb-2">
@@ -499,23 +480,14 @@ export default function RoomRightPanel({
               </p>
               <button
                 type="button"
-                onClick={handleCopyInvite}
+                onClick={onInvite}
                 className="bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-semibold text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition-all shadow cursor-pointer"
               >
-                {isCopied ? (
-                  <>
-                    <Check className="w-4 h-4 stroke-[3]" />
-                    <span>Link Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <SvgAddUser className="w-4 h-4" />
-                    <span>Invite friends</span>
-                  </>
-                )}
+                <SvgAddUser className="w-4 h-4" />
+                <span>Invite friends</span>
               </button>
             </div>
-          ) : (
+          ) : messages.length > 0 ? (
             /* Message Feed */
             <div className="flex flex-col gap-3 pb-4">
               {messages.map((msg) => (
@@ -549,93 +521,20 @@ export default function RoomRightPanel({
               ))}
               <div ref={messagesEndRef} />
             </div>
-          )}
+          ) : <div className="flex-1" aria-hidden="true" />}
 
           </div>
         </section>
 
-        {/* Call Tab View */}
+        {/* History Tab View */}
         <section
-          className={`absolute inset-0 flex flex-col overflow-hidden ${getTabPanelClassName('call')}`}
-          style={getTabPanelStyle('call')}
-          aria-hidden={effectiveTab !== 'call'}
-          onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'call')}
+          className={`absolute inset-0 flex flex-col overflow-hidden ${getTabPanelClassName('history')}`}
+          style={getTabPanelStyle('history')}
+          aria-hidden={effectiveTab !== 'history'}
+          onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'history')}
         >
-          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
-          <div className="flex-1 flex flex-col justify-between min-h-0">
-            <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
-              {isVoiceConnected ? (
-                <div className="flex flex-col items-center gap-3">
-                  <div className="w-16 h-16 rounded-full bg-[#57c95c]/20 border-2 border-[#57c95c] flex items-center justify-center text-[#57c95c] animate-pulse">
-                    <SvgCallTab className="w-8 h-8" />
-                  </div>
-                  <h3 className="font-bold text-lg text-white">
-                    Voice Connected
-                  </h3>
-                  <p className="text-xs text-white/60">
-                    Connected to voice channel
-                  </p>
-                  <div className="flex items-center gap-2 mt-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
-                    <img
-                      src={currentUser.avatarUrl}
-                      alt={currentUser.name}
-                      className="w-5 h-5 rounded-full"
-                    />
-                    <span className="text-xs font-semibold text-white">{currentUser.name}</span>
-                    <span className="text-[10px] text-[#57c95c] font-medium">• Speaking</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center text-center">
-                  <h3 className="font-bold text-xl text-white mb-2">
-                    Invite your friends
-                  </h3>
-                  <p className="text-sm text-white/60 max-w-[240px] leading-relaxed mb-6">
-                    Invite others so you can watch and chat together
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleCopyInvite}
-                    className="bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-semibold text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition-all shadow cursor-pointer"
-                  >
-                    <SvgAddUser className="w-4 h-4" />
-                    <span>Invite friends</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Call Status Bar (Desktop / Tablet / Landscape only) */}
-            {!isMobilePortraitLayout && (
-              <div className="mt-auto pt-3 border-t border-white/[0.06] flex items-center justify-between flex-shrink-0">
-                <div className="flex flex-col text-left">
-                  <span className="text-sm font-semibold text-white">
-                    {isVoiceConnected ? '1 member' : '0 members'}
-                  </span>
-                  <span
-                    className={`text-xs font-medium ${
-                      isVoiceConnected ? 'text-[#57c95c]' : 'text-white/40'
-                    }`}
-                  >
-                    {isVoiceConnected ? 'Connected' : 'Disconnected'}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsVoiceConnected(!isVoiceConnected)}
-                  className={`px-5 py-2 rounded-lg font-semibold text-sm flex items-center gap-2 shadow transition-all cursor-pointer ${
-                    isVoiceConnected
-                      ? 'bg-red-500 hover:bg-red-600 text-white'
-                      : 'bg-[#a888ff] hover:bg-[#bba2ff] text-black'
-                  }`}
-                >
-                  <SvgCallTab className="w-4 h-4 fill-current" />
-                  <span>{isVoiceConnected ? 'Leave' : 'Join'}</span>
-                </button>
-              </div>
-            )}
-          </div>
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center p-4">
+            <h3 className="font-bold text-lg text-white">No history yet</h3>
           </div>
         </section>
 
@@ -778,41 +677,6 @@ export default function RoomRightPanel({
           </form>
       </div>
 
-      {/* Call Tab Fixed Bottom Status Bar (Mobile Portrait) */}
-      {isMobilePortraitLayout && (
-        <div
-          className={`relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'call' ? '' : 'hidden'}`}
-          aria-hidden={effectiveTab !== 'call'}
-        >
-          <div className="h-16 px-4 flex items-center justify-between">
-            <div className="flex flex-col text-left">
-              <span className="text-sm font-semibold text-white">
-                {isVoiceConnected ? '1 member' : '0 members'}
-              </span>
-              <span
-                className={`text-xs font-medium ${
-                  isVoiceConnected ? 'text-[#57c95c]' : 'text-white/40'
-                }`}
-              >
-                {isVoiceConnected ? 'Connected' : 'Disconnected'}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsVoiceConnected(!isVoiceConnected)}
-              className={`px-5 py-2 rounded-lg font-semibold text-sm flex items-center gap-2 shadow transition-all cursor-pointer ${
-                isVoiceConnected
-                  ? 'bg-red-500 hover:bg-red-600 text-white'
-                  : 'bg-[#a888ff] hover:bg-[#bba2ff] text-black'
-              }`}
-            >
-              <SvgCallTab className="w-4 h-4 fill-current" />
-              <span>{isVoiceConnected ? 'Leave' : 'Join'}</span>
-            </button>
-          </div>
-        </div>
-      )}
     </aside>
   )
 }

@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
 import { currentUser } from '../../data/mockData'
 import Avatar from '../common/Avatar'
+import { RoomMemberAvatar, RoomMemberTransition, useRoomMemberTransitions } from './RoomMemberAvatar'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
-const SvgPower = ({ className = 'w-4 h-4' }) => (
+export const SvgPower = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 16 17" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
     <path d="M12.56 2.44l-1.45 1.45A5.969 5.969 0 0114 9 6 6 0 112 9c0-2.17 1.16-4.06 2.88-5.12L3.44 2.44A7.961 7.961 0 000 9a8 8 0 0016 0c0-2.72-1.36-5.12-3.44-6.56zM9 0H7v10h2" fill="currentColor"/>
   </svg>
@@ -80,15 +81,19 @@ export default function RoomControls({
   isLandscapeMobile = false,
   ownerAvatar = null,
   ownerName = null,
+  members = [],
+  ownerUid = null,
+  ownerUsername = null,
+  controllers = [],
   panelStyle,
 }) {
   const displayOwnerAvatar = ownerAvatar || currentUser.avatarUrl
   const displayOwnerName = ownerName || currentUser.name
+  const { slots: memberSlots, finishExit } = useRoomMemberTransitions(members)
   const [volume, setVolume] = useState(80)
   const [isMuted, setIsMuted] = useState(false)
   const [isLocked, setIsLocked] = useState(true)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [hasControl, setHasControl] = useState(true)
 
   const handleToggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -191,10 +196,10 @@ export default function RoomControls({
           <button
             type="button"
             onClick={onDisconnect}
-            className="p-1.5 text-white/50 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer max-[992px]:hidden"
+            className="p-1.5 text-[#e66868] hover:text-[#ea7e7e] rounded hover:bg-white/[0.08] transition-colors cursor-pointer max-[992px]:hidden"
             title="Power off / Leave room"
           >
-            <SvgPower className="w-4 h-4" />
+            <SvgPower className="w-4 h-4 text-[#e66868]" />
           </button>
 
           {/* Red "Report Issue" button (hidden on tablet) */}
@@ -321,36 +326,38 @@ export default function RoomControls({
       </div>
 
       {/* Row 2: Participants Dock (80px) */}
-      <div className={`${panelStyle ? 'flex-1 min-h-0' : 'h-20'} bg-[#1e1f25] flex items-center justify-center gap-4 relative`} style={panelStyle ? { flexGrow: 80 } : undefined}>
-        {/* Large 64px User Avatar with remote cursor indicator */}
-        <div
-          className="relative group cursor-pointer"
-          title={`${displayOwnerName} (${hasControl ? 'Has Remote Control' : 'Viewer'})`}
-          onClick={() => setHasControl(!hasControl)}
-        >
-          <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#a888ff] shadow-xl hover:scale-105 transition-transform">
-            <Avatar
-              src={displayOwnerAvatar}
-              alt={displayOwnerName}
-              className="w-full h-full object-cover"
-            />
-          </div>
-          {hasControl && (
-            <div className="absolute -bottom-0.5 -right-0.5 bg-black rounded-full w-5 h-5 border border-white/20 shadow flex items-center justify-center">
-              <SvgRequestsCursor className="w-3 h-3 text-white fill-white" />
-            </div>
-          )}
-        </div>
+      <div className={`${panelStyle ? 'flex-1 min-h-0' : 'h-20'} bg-[#1e1f25] flex items-center relative`} style={panelStyle ? { flexGrow: 80 } : undefined}>
+        <div className="w-full min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex w-max min-w-full items-center justify-center gap-4 px-4">
+            {memberSlots.map(({ member, isExiting, exitId }) => (
+              <RoomMemberTransition
+                key={member.uid}
+                isExiting={isExiting}
+                exitId={exitId}
+                onExitEnd={finishExit}
+                className="flex shrink-0"
+              >
+                <RoomMemberAvatar
+                  member={member}
+                  ownerUid={ownerUid}
+                  ownerUsername={ownerUsername}
+                  controllers={controllers}
+                  isExiting={isExiting}
+                />
+              </RoomMemberTransition>
+            ))}
 
-        {/* Large 64px Round Add User Button */}
-        <button
-          type="button"
-          onClick={() => alert('Invite link copied!')}
-          className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer shadow-xl"
-          title="Invite member"
-        >
-          <SvgAddUser className="w-6 h-6" />
-        </button>
+            {/* Keep the invite action in the participants dock. */}
+            <button
+              type="button"
+              onClick={() => alert('Invite link copied!')}
+              className="w-16 h-16 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer shadow-xl shrink-0"
+              title="Invite member"
+            >
+              <SvgAddUser className="w-6 h-6" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   )

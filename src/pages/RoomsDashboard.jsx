@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { getUserRooms, getJoinedRooms, refreshJoinedRooms, removeJoinedRoom, subscribeToUserRooms } from '../services/roomService'
 import {
   getCachedUserRooms,
@@ -13,7 +13,9 @@ import {
 import { isNetworkError, getNetworkMessage } from '../services/networkUtils'
 import AppSidebar from '../components/common/AppSidebar'
 import MobileBottomNav from '../components/common/MobileBottomNav'
+import ToastNotice from '../components/common/ToastNotice'
 import RoomCard from '../components/dashboard/RoomCard'
+import RoomCardSkeleton from '../components/dashboard/RoomCardSkeleton'
 import CreateRoomDialog from '../components/dashboard/CreateRoomDialog'
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
 import { bannerOptions } from '../data/mockData'
@@ -41,6 +43,7 @@ function mergeRooms(ownedRooms = [], joinedRooms = []) {
 
 export default function RoomsDashboard() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { displayName, avatarSrc, user } = useSettings()
 
   // Initialize immediately from browser cache if available (0 Firestore reads)
@@ -58,10 +61,90 @@ export default function RoomsDashboard() {
   const [dialogInitialMode, setDialogInitialMode] = useState('create')
   const [roomToDelete, setRoomToDelete] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
+  const [navigationToast, setNavigationToast] = useState(null)
   const [areRoomsResolved, setAreRoomsResolved] = useState(false)
+  const [roomLiveStatuses, setRoomLiveStatuses] = useState({})
 
   const hasLoadedRef = useRef(false)
   const lastLoadFailedRef = useRef(false)
+  const currentRoomCodesRef = useRef([])
+  const reconcileRoomListenersRef = useRef(null)
+  currentRoomCodesRef.current = rooms.map((room) => room.roomCode || room.roomId || room.id).filter(Boolean)
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setRoomLiveStatuses({})
+      return undefined
+    }
+
+    setRoomLiveStatuses({})
+    let active = true
+    let subscribeRoomLiveStatus = null
+    let roomLiveStatusLoadFailed = false
+    const subscriptions = new Map()
+
+    const reconcile = () => {
+      if (!active) return
+      const desiredCodes = new Set(currentRoomCodesRef.current)
+      if (!subscribeRoomLiveStatus) {
+        if (roomLiveStatusLoadFailed) {
+          setRoomLiveStatuses((current) => ({
+            ...current,
+            ...Object.fromEntries(Array.from(desiredCodes, (code) => [code, { online: false, resolved: true }])),
+          }))
+        }
+        return
+      }
+      subscriptions.forEach((unsubscribe, code) => {
+        if (desiredCodes.has(code)) return
+        unsubscribe()
+        subscriptions.delete(code)
+        setRoomLiveStatuses((current) => {
+          if (!(code in current)) return current
+          const next = { ...current }
+          delete next[code]
+          return next
+        })
+      })
+
+      desiredCodes.forEach((code) => {
+        if (subscriptions.has(code)) return
+        setRoomLiveStatuses((current) => ({ ...current, [code]: { online: false, resolved: false } }))
+        subscriptions.set(code, subscribeRoomLiveStatus(code, (status) => {
+          if (active) setRoomLiveStatuses((current) => ({ ...current, [code]: status }))
+        }))
+      })
+    }
+
+    reconcileRoomListenersRef.current = reconcile
+    import('../services/roomLiveStatusService').then((service) => {
+      if (!active) return
+      subscribeRoomLiveStatus = service.subscribeRoomLiveStatus
+      reconcile()
+    }).catch((error) => {
+      if (import.meta.env.DEV) console.warn('Could not load room live status service:', error)
+      roomLiveStatusLoadFailed = true
+      reconcile()
+    })
+
+    return () => {
+      active = false
+      reconcileRoomListenersRef.current = null
+      subscriptions.forEach((unsubscribe) => unsubscribe())
+      subscriptions.clear()
+    }
+  }, [user?.uid])
+
+  useEffect(() => {
+    reconcileRoomListenersRef.current?.()
+  }, [rooms, user?.uid])
+
+  useEffect(() => {
+    const toast = location.state?.toast
+    if (!toast) return
+    setNavigationToast(toast)
+    navigate(location.pathname, { replace: true, state: { ...location.state, toast: null } })
+  }, [location.key, location.pathname, location.state, navigate])
 
   // One-time load on mount or user change: render from cache, only read server if no cache exists
   useEffect(() => {
@@ -253,11 +336,55 @@ export default function RoomsDashboard() {
   }
 
   const showEmptyState = areRoomsResolved && rooms.length === 0
+  const allRoomStatusesResolved = rooms.every((room) => {
+    const code = room.roomCode || room.roomId || room.id
+    return !/^[A-Za-z0-9]{10}$/.test(code || '') || roomLiveStatuses[code]?.resolved
+  })
+  const onlineRooms = rooms.filter((room) => roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
+  const offlineRooms = rooms.filter((room) => !roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
+  const renderRoomCards = (sectionRooms) => sectionRooms.map((room) => (
+    <RoomCard
+      key={room.roomCode || room.roomId || room.id}
+      room={room}
+      onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
+      onDelete={(r) => setRoomToDelete(r)}
+      onRemove={handleRemoveRoom}
+    />
+  ))
+  const renderRoomSection = (title, sectionRooms, showRefresh = false) => (
+    <section>
+      <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block relative">
+        <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2">
+          {title}
+        </h3>
+        {showRefresh && (
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="w-8 h-8 flex items-center justify-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white transition-colors cursor-pointer md:absolute md:top-0 md:right-6"
+            title="Refresh rooms"
+            aria-label="Refresh rooms"
+          >
+            <svg
+              className={`w-7 h-7 fill-current ${isRotating ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out' : 'transition-transform duration-[600ms]'}`}
+              viewBox="0 0 24 24"
+            >
+              <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+            </svg>
+          </button>
+        )}
+      </div>
+      <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden">
+        {renderRoomCards(sectionRooms)}
+      </div>
+    </section>
+  )
 
   return (
     <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
       {/* Icon Sidebar: Desktop/Tablet 72px rail (> 768px) */}
       <AppSidebar />
+      <ToastNotice toast={navigationToast} onClose={() => setNavigationToast(null)} />
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-h-0 md:min-h-screen md:justify-between overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
@@ -385,51 +512,22 @@ export default function RoomsDashboard() {
             </section>
           ) : <>
           <div>
-            {/* Subheader: "YOUR OFFLINE ROOMS" + Reload Button */}
-            <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block relative">
-              <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2">
-                YOUR OFFLINE ROOMS
-              </h3>
-
-              {/* Refresh circular reload arrow */}
-              <button
-                type="button"
-                onClick={handleRefresh}
-                className="w-8 h-8 flex items-center justify-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white transition-colors cursor-pointer md:absolute md:top-0 md:right-6"
-                title="Refresh rooms"
-                aria-label="Refresh rooms"
-              >
-                <svg
-                  className={`w-7 h-7 fill-current ${
-                    isRotating
-                      ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out'
-                      : 'transition-transform duration-[600ms]'
-                  }`}
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
-                </svg>
-              </button>
-            </div>
-
             {errorMessage && (
               <div className="px-4 md:px-6 mb-2 text-[#e66868] text-sm font-medium">
                 {errorMessage}
               </div>
             )}
 
-            {/* Room Cards Grid (1 col mobile, 2 cols tablet, 4 cols desktop) */}
-            <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden">
-              {rooms.map((room) => (
-                <RoomCard
-                  key={room.roomCode || room.roomId || room.id}
-                  room={room}
-                  onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
-                  onDelete={(r) => setRoomToDelete(r)}
-                  onRemove={handleRemoveRoom}
-                />
-              ))}
-            </div>
+            {!allRoomStatusesResolved ? (
+              <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden" aria-label="Loading room statuses">
+                {rooms.map((room) => <RoomCardSkeleton key={room.roomCode || room.roomId || room.id} />)}
+              </div>
+            ) : (
+              <>
+                {onlineRooms.length > 0 && renderRoomSection('YOUR ONLINE ROOMS', onlineRooms, true)}
+                {offlineRooms.length > 0 && renderRoomSection('YOUR OFFLINE ROOMS', offlineRooms, onlineRooms.length === 0)}
+              </>
+            )}
           </div>
 
           {/* Mobile Divider Line between Room Card and Footer (matching Image 3 & Image 5) */}
@@ -562,6 +660,12 @@ export default function RoomsDashboard() {
       <CreateRoomDialog
         isOpen={isCreateRoomOpen}
         onClose={() => setIsCreateRoomOpen(false)}
+        onToast={setNavigationToast}
+        onCreated={() => {
+          const cachedOwned = getCachedUserRooms(user?.uid) || []
+          const cachedJoined = getCachedJoinedRooms(user?.uid) || []
+          setRooms(mergeRooms(cachedOwned, cachedJoined))
+        }}
         initialRoomName={`${displayName || 'User'}'s Room`}
         initialMode={dialogInitialMode}
       />

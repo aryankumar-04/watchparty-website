@@ -29,6 +29,7 @@ import {
   hasRoomAvatarImageData,
   resolveRoomsWithBanners,
   getUserCache,
+  getCachedUserRooms,
   getCachedJoinedRooms,
   setCachedUserRooms,
   setCachedJoinedRooms,
@@ -41,6 +42,16 @@ import { uploadAvatarToCloudinary } from './cloudinaryAvatar';
 import { resolveUserAvatar } from './avatar';
 
 const CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const roomAccountAccessCache = new Map();
+
+function getRoomAccountAccessKey(uid, roomCode) {
+  return `${uid}:${roomCode}`;
+}
+
+export function rememberRoomAccountAccess(uid, roomCode, allowed = true) {
+  if (!uid || !roomCode) return;
+  roomAccountAccessCache.set(getRoomAccountAccessKey(uid, roomCode), Boolean(allowed));
+}
 
 /**
  * Generates a 10-character alphanumeric room code ([A-Za-z0-9]).
@@ -416,6 +427,45 @@ export async function getRoomByCode(roomCode, { forceRefresh = false, onRoomMiss
 }
 
 /**
+ * Confirms room access before a client publishes room presence.
+ * Private rooms require the owner or an existing joinedRooms document.
+ */
+export async function canUserEnterRoom({ uid, roomCode, room }) {
+  if (!uid || !roomCode || !room) return false;
+  const accessKey = getRoomAccountAccessKey(uid, roomCode);
+  if (roomAccountAccessCache.has(accessKey)) return roomAccountAccessCache.get(accessKey);
+
+  const isRoomMatch = (candidate) =>
+    candidate?.roomCode === roomCode || candidate?.id === roomCode || candidate?.roomId === roomCode;
+  const cachedOwnedRooms = getCachedUserRooms(uid);
+  const cachedJoinedRooms = getCachedJoinedRooms(uid);
+  if (cachedOwnedRooms?.some(isRoomMatch) || cachedJoinedRooms?.some(isRoomMatch)) {
+    rememberRoomAccountAccess(uid, roomCode, true);
+    return true;
+  }
+
+  const ownerUid = room.uid || room.ownerUid;
+  let allowed = false;
+  if (ownerUid === uid && (room.roomId || room.id)) {
+    const ownedRef = doc(db, 'users', uid, 'rooms', room.roomId || room.id);
+    const ownedSnapshot = await withNetwork(getDocFromServer(ownedRef), {
+      timeoutMs: READ_WRITE_TIMEOUT_MS,
+    });
+    const ownedData = ownedSnapshot.exists() ? ownedSnapshot.data() : null;
+    allowed = Boolean(ownedData && (!ownedData.roomCode || ownedData.roomCode === roomCode));
+  } else {
+    const joinedRef = doc(db, 'users', uid, 'joinedRooms', roomCode);
+    const joinedSnapshot = await withNetwork(getDocFromServer(joinedRef), {
+      timeoutMs: READ_WRITE_TIMEOUT_MS,
+    });
+    allowed = joinedSnapshot.exists();
+  }
+
+  rememberRoomAccountAccess(uid, roomCode, allowed);
+  return allowed;
+}
+
+/**
  * Fetches all rooms owned by a user from users/{uid}/rooms directly from server.
  * Banners are resolved cleanly for display.
  */
@@ -704,6 +754,7 @@ export async function removeJoinedRoom(uid, roomCode) {
   });
 
   removeJoinedRoomFromCache(uid, roomCode);
+  rememberRoomAccountAccess(uid, roomCode, false);
 }
 
 /**

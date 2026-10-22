@@ -2,7 +2,6 @@ import { app } from './firebase'
 import { READ_WRITE_TIMEOUT_MS, withNetwork } from './networkUtils'
 
 export const PRESENCE_HIDDEN_DELAY_MS = 180000
-export const RECONNECT_COUNTDOWN_SECONDS = 5
 
 const MAX_RECONNECT_ATTEMPTS = 3
 const RECONNECT_BACKOFF_MS = [1000, 2000]
@@ -12,7 +11,9 @@ let pendingStop = import.meta.hot?.data?.pendingStop || null
 let realtimeDatabaseModulePromise = null
 const statusEntries = new Map()
 const uiSubscribers = new Set()
-let reconnectUiState = { reconnecting: false, countdown: null }
+const connectionSubscribers = new Set()
+let reconnectUiSequence = 0
+let reconnectUiState = { phase: 'idle', reconnecting: false, startedAt: null, id: 0 }
 
 function logPresence(session, message, error = null) {
   if (!import.meta.env.DEV) return
@@ -22,11 +23,71 @@ function logPresence(session, message, error = null) {
   else console.info(`${prefix} ${message}`)
 }
 
-function publishReconnectUi(reconnecting, countdown = null) {
-  reconnectUiState = { reconnecting, countdown }
+function notifyConnectionSubscriber(subscriber, session, type, error = null) {
+  if (typeof subscriber !== 'function') return
+  try {
+    subscriber({
+      type,
+      uid: session?.uid || null,
+      api: session?.api || null,
+      database: session?.database || null,
+      connected: Boolean(session?.connected),
+      browserOnline: Boolean(session?.browserOnline),
+      hidden: Boolean(session && (session.hiddenAt !== null || (typeof document !== 'undefined' && document.visibilityState === 'hidden'))),
+      generation: session?.connectionGeneration ?? 0,
+      error,
+    })
+  } catch (subscriberError) {
+    logPresence(session, 'A shared connection subscriber failed.', subscriberError)
+  }
+}
+
+function notifyConnectionSubscribers(session, type, error = null) {
+  connectionSubscribers.forEach((subscriber) => {
+    notifyConnectionSubscriber(subscriber, session, type, error)
+  })
+}
+
+/** Shares the existing lazy RTDB connection and its lifecycle with room presence. */
+export function subscribePresenceConnection(subscriber) {
+  if (typeof subscriber !== 'function') return () => {}
+  connectionSubscribers.add(subscriber)
+  notifyConnectionSubscriber(subscriber, activeSession, 'state')
+  return () => connectionSubscribers.delete(subscriber)
+}
+
+function publishReconnectUi(nextState) {
+  reconnectUiState = nextState
   uiSubscribers.forEach((subscriber) => {
     try { subscriber(reconnectUiState) } catch {}
   })
+}
+
+export function beginPresenceReconnect() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return null
+  if (reconnectUiState.phase === 'reconnecting') return reconnectUiState.id
+  const id = ++reconnectUiSequence
+  publishReconnectUi({ phase: 'reconnecting', reconnecting: true, startedAt: Date.now(), id })
+  return id
+}
+
+export function completePresenceReconnect(id = reconnectUiState.id) {
+  if (reconnectUiState.phase !== 'reconnecting' || (id != null && reconnectUiState.id !== id)) return false
+  publishReconnectUi({ phase: 'success', reconnecting: true, startedAt: null, id: reconnectUiState.id })
+  return true
+}
+
+export function clearPresenceReconnect(id = reconnectUiState.id) {
+  if (id != null && reconnectUiState.id !== id) return false
+  if (reconnectUiState.phase === 'idle') return true
+  const nextId = ++reconnectUiSequence
+  publishReconnectUi({ phase: 'idle', reconnecting: false, startedAt: null, id: nextId })
+  return true
+}
+
+export function dismissPresenceReconnect(id) {
+  if (reconnectUiState.phase !== 'success' || reconnectUiState.id !== id) return false
+  return clearPresenceReconnect(id)
 }
 
 export function getPresenceUiState() {
@@ -206,11 +267,9 @@ function waitForPublishedPresence(session) {
 }
 
 function cancelReconnectCountdown(session) {
-  if (session.countdownTimer !== null) {
-    clearInterval(session.countdownTimer)
-    session.countdownTimer = null
-  }
-  if (reconnectUiState.reconnecting) publishReconnectUi(false)
+  session.countdownTimer = null
+  clearPresenceReconnect(session.reconnectUiId)
+  session.reconnectUiId = null
 }
 
 function cancelRetryDelay(session) {
@@ -327,6 +386,7 @@ function attachConnectionListener(session) {
         session.published = false
         session.registrationError = error || new Error('Realtime Database connection unavailable')
         logPresence(session, 'The connection-state listener failed.', session.registrationError)
+        notifyConnectionSubscribers(session, 'error', session.registrationError)
         notifyAllStatusEntries()
         setReadyWaiters(session, session.registrationError)
         if (
@@ -335,7 +395,7 @@ function attachConnectionListener(session) {
           document.visibilityState !== 'hidden' &&
           !session.reconnectPromise
         ) {
-          void runReconnectAttempts(session)
+          void runReconnectAttempts(session, { banner: true })
         }
       }
     )
@@ -353,6 +413,7 @@ async function pausePresence(session, reason = 'hidden tab') {
   session.paused = true
   session.intentionalOffline = true
   session.published = false
+  notifyConnectionSubscribers(session, 'paused')
   session.reconnectGeneration += 1
   session.connectionGeneration += 1
   cancelRetryDelay(session)
@@ -394,37 +455,21 @@ function startReconnectCountdown(session) {
     activeSession !== session ||
     session.stopping ||
     session.published ||
-    session.countdownTimer !== null ||
+    session.reconnectPromise ||
     document.visibilityState === 'hidden'
   ) {
     return
   }
 
   session.paused = true
-  let secondsRemaining = RECONNECT_COUNTDOWN_SECONDS
-  publishReconnectUi(true, secondsRemaining)
-
-  session.countdownTimer = setInterval(() => {
-    if (activeSession !== session || document.visibilityState === 'hidden') {
-      cancelReconnectCountdown(session)
-      return
-    }
-
-    secondsRemaining -= 1
-    if (secondsRemaining > 0) {
-      publishReconnectUi(true, secondsRemaining)
-      return
-    }
-
-    clearInterval(session.countdownTimer)
-    session.countdownTimer = null
-    publishReconnectUi(true, null)
-    void runReconnectAttempts(session, { banner: true })
-  }, 1000)
+  void runReconnectAttempts(session, { banner: true })
 }
 
 function markPageHidden(session, lifecycleSignal = false) {
-  if (session.hiddenAt === null) session.hiddenAt = Date.now()
+  if (session.hiddenAt === null) {
+    session.hiddenAt = Date.now()
+    notifyConnectionSubscribers(session, 'hidden')
+  }
   if (lifecycleSignal) session.pageLifecycleHidden = true
   session.reconnectGeneration += 1
   session.connectionGeneration += 1
@@ -443,6 +488,9 @@ async function handleVisibleReturn(session) {
     const elapsedHiddenMs = hiddenAt === null ? 0 : Date.now() - hiddenAt
     session.hiddenAt = null
     clearHiddenTimer(session)
+    if (hiddenAt !== null || session.pageLifecycleHidden) {
+      notifyConnectionSubscribers(session, 'visible')
+    }
 
     if (elapsedHiddenMs >= PRESENCE_HIDDEN_DELAY_MS) {
       await pausePresence(session, 'background return')
@@ -460,7 +508,7 @@ async function handleVisibleReturn(session) {
       session.intentionalOffline = true
       startReconnectCountdown(session)
     } else if (session.hasConnected && !session.published && !session.reconnectPromise && session.browserOnline) {
-      void runReconnectAttempts(session)
+      void runReconnectAttempts(session, { banner: true })
     }
   })()
 
@@ -507,10 +555,15 @@ function installVisibilityHandling(session) {
   session.onBrowserOffline = () => {
     session.browserOnline = false
     session.published = false
+    if (session.hasConnected && document.visibilityState !== 'hidden') {
+      session.reconnectUiId = beginPresenceReconnect()
+    }
+    notifyConnectionSubscribers(session, 'offline')
     notifyAllStatusEntries()
   }
   session.onBrowserOnline = () => {
     session.browserOnline = true
+    notifyConnectionSubscribers(session, 'online')
     notifyAllStatusEntries()
     if (document.visibilityState === 'hidden') {
       if (session.hiddenAt !== null && Date.now() - session.hiddenAt >= PRESENCE_HIDDEN_DELAY_MS) {
@@ -524,7 +577,7 @@ function installVisibilityHandling(session) {
     }
     if (session.published || session.reconnectPromise) return
     if (session.paused) startReconnectCountdown(session)
-    else if (session.hasConnected) void runReconnectAttempts(session)
+    else if (session.hasConnected) void runReconnectAttempts(session, { banner: true })
   }
   window.addEventListener('offline', session.onBrowserOffline)
   window.addEventListener('online', session.onBrowserOnline)
@@ -615,7 +668,6 @@ async function registerCurrentConnection(session) {
       notifyAllStatusEntries()
       setReadyWaiters(session)
       logPresence(session, `Presence is online with connection ${connectionId}.`)
-      if (reconnectUiState.reconnecting) publishReconnectUi(false)
     } catch (error) {
       logPresence(session, `Presence registration failed for ${connectionId}.`, error)
       if (session.connectionGeneration === generation && activeSession === session) {
@@ -648,6 +700,7 @@ function onConnectionChange(session, connected) {
     }
     session.published = false
     session.registrationError = null
+    notifyConnectionSubscribers(session, 'disconnected')
     notifyAllStatusEntries()
     if (
       wasPublished &&
@@ -655,7 +708,7 @@ function onConnectionChange(session, connected) {
       document.visibilityState !== 'hidden' &&
       !session.reconnectPromise
     ) {
-      void runReconnectAttempts(session)
+      void runReconnectAttempts(session, { banner: true })
     }
     return
   }
@@ -688,14 +741,18 @@ function onConnectionChange(session, connected) {
   session.connectionId = connectionReference.key
   session.connectionReference = connectionReference
   session.connectionGeneration += 1
+  notifyConnectionSubscribers(session, 'connected')
   session.disconnectRegistered = false
   session.connectionRegistered = false
   void registerCurrentConnection(session)
 }
 
-async function runReconnectAttempts(session, { banner = false } = {}) {
+async function runReconnectAttempts(session, { banner = true } = {}) {
   if (activeSession !== session || session.stopping) return false
   if (session.reconnectPromise) return session.reconnectPromise
+
+  const bannerId = banner ? beginPresenceReconnect() : null
+  if (bannerId !== null) session.reconnectUiId = bannerId
 
   const generation = ++session.reconnectGeneration
   const isCurrentRun = () =>
@@ -731,7 +788,10 @@ async function runReconnectAttempts(session, { banner = false } = {}) {
         if (!isCurrentRun() || !session.published) return false
         session.paused = false
         session.intentionalOffline = false
-        if (reconnectUiState.reconnecting) publishReconnectUi(false)
+        if (bannerId !== null) {
+          completePresenceReconnect(bannerId)
+          if (session.reconnectUiId === bannerId) session.reconnectUiId = null
+        }
         return true
       } catch (error) {
         if (!isCurrentRun()) return false
@@ -749,7 +809,10 @@ async function runReconnectAttempts(session, { banner = false } = {}) {
   session.reconnectPromise = reconnectRun
   const result = await reconnectRun.finally(() => {
     if (session.reconnectPromise === reconnectRun) session.reconnectPromise = null
-    if (banner && !session.published && reconnectUiState.reconnecting) publishReconnectUi(false)
+    if (bannerId !== null && !session.published && session.browserOnline) {
+      clearPresenceReconnect(bannerId)
+      if (session.reconnectUiId === bannerId) session.reconnectUiId = null
+    }
   })
   return result
 }
@@ -785,6 +848,7 @@ async function initializeSession(session) {
       logPresence(session, 'Could not initialize the presence session.', error)
       if (activeSession === session) {
         session.published = false
+        notifyConnectionSubscribers(session, 'error', error)
         notifyAllStatusEntries()
       }
       session.initializePromise = null
@@ -829,6 +893,7 @@ function createSession(uid) {
     hiddenTimer: null,
     hiddenAt: null,
     countdownTimer: null,
+    reconnectUiId: null,
     cancelRetryDelay: null,
     connectedUnsubscribe: null,
     onVisibilityChange: null,
@@ -879,6 +944,7 @@ export function stopPresence(uid) {
 
   session.stopping = true
   session.intentionalOffline = true
+  notifyConnectionSubscribers(session, 'stopped')
   activeSession = null
   setReadyWaiters(session, new Error('Presence session stopped'))
   clearHiddenTimer(session)
@@ -893,7 +959,8 @@ export function stopPresence(uid) {
   if (session.onResume) document.removeEventListener('resume', session.onResume)
   if (session.onBrowserOffline) window.removeEventListener('offline', session.onBrowserOffline)
   if (session.onBrowserOnline) window.removeEventListener('online', session.onBrowserOnline)
-  publishReconnectUi(false)
+  clearPresenceReconnect()
+  session.reconnectUiId = null
 
   statusEntries.forEach((entry) => {
     entry.subscribers.forEach((subscriber) => {

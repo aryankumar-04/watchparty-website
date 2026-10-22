@@ -261,8 +261,8 @@ export default function SettingsView() {
                     }`}
                   >
                     <div className="flex items-center gap-3.5">
-                      <Icon className="w-5 h-5 text-white/70" />
-                      <span className="text-sm font-medium text-white">{item.label}</span>
+                      <Icon className="w-5 h-5 scale-110 text-white/70" />
+                      <span className="text-base font-medium text-white">{item.label}</span>
                     </div>
                     <ChevronRight className="w-4 h-4 text-white/40" />
                   </button>
@@ -280,8 +280,8 @@ export default function SettingsView() {
                 onClick={() => setShowLogoutModal(true)}
                 className="w-full flex items-center gap-3.5 px-4 py-4 text-left text-[#e66868] hover:bg-white/5 active:bg-white/10 transition-colors cursor-pointer"
               >
-                <LogoutIcon className="w-5 h-5 text-[#e66868]" />
-                <span className="text-sm font-medium text-[#e66868]">Log out</span>
+                <LogoutIcon className="w-5 h-5 scale-110 text-[#e66868]" />
+                <span className="text-base font-medium text-[#e66868]">Log out</span>
               </button>
             </div>
           </div>

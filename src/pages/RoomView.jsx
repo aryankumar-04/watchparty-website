@@ -1,10 +1,22 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Upload } from 'lucide-react'
 import AppSidebar from '../components/common/AppSidebar'
-import RoomControls from '../components/room/RoomControls'
+import RoomControls, { SvgPower } from '../components/room/RoomControls'
+import { MobileRoomMembersMenu, RoomMembersSheet } from '../components/room/RoomMembersSheet'
+import InviteRoomDialog from '../components/room/InviteRoomDialog'
+import ShutdownRoomDialog from '../components/room/ShutdownRoomDialog'
+import { getRoomMemberRole } from '../components/room/RoomMemberAvatar'
 import RoomRightPanel, { RoomTabBar } from '../components/room/RoomRightPanel'
-import { getRoomByCode, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
+import RoomLoadingSkeleton from '../components/room/RoomLoadingSkeleton'
+import ToastNotice from '../components/common/ToastNotice'
+import { getRoomByCode, canUserEnterRoom, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
+import { getNetworkMessage, isNetworkError } from '../services/networkUtils'
+import {
+  ROOM_PRESENCE_MAX_RETRY_ATTEMPTS,
+  ROOM_PRESENCE_RETRY_BACKOFF_MS,
+  ROOM_PRESENCE_RETRY_WINDOW_MS,
+} from '../services/roomPresenceConstants'
 import {
   getCachedRoom,
   getCachedUserRooms,
@@ -124,7 +136,7 @@ export default function RoomView() {
   const navigate = useNavigate()
   const { id } = useParams()
   const { user } = useAuth()
-  const { displayName, avatarSrc } = useSettings()
+  const { displayName, username, avatarSrc } = useSettings()
   const [resolvedRoom, setResolvedRoom] = useState(() => {
     if (typeof window === 'undefined' || !id) return null
     const cached = getCachedRoom(id)
@@ -137,39 +149,265 @@ export default function RoomView() {
     return null
   })
   const [roomLookupResolved, setRoomLookupResolved] = useState(false)
+  const [loadedRoomKey, setLoadedRoomKey] = useState(null)
+  const [presenceReady, setPresenceReady] = useState(false)
+  const [readyRoomKey, setReadyRoomKey] = useState(null)
+  const [roomMembers, setRoomMembers] = useState([])
+  const [roomToast, setRoomToast] = useState(null)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
+  const [isShutdownDialogOpen, setIsShutdownDialogOpen] = useState(false)
+  const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false)
+  const [isMembersSheetOpen, setIsMembersSheetOpen] = useState(false)
+  const closeMembersSheet = useCallback(() => setIsMembersSheetOpen(false), [])
+  const roomKey = `${user?.uid || ''}:${id || ''}`
+  const memberProfileRef = useRef(null)
+  const roomPresenceControllerRef = useRef(null)
+  memberProfileRef.current = {
+    username: username || displayName || user?.displayName || 'User',
+    name: displayName || user?.displayName || username || 'User',
+    avatar: avatarSrc,
+  }
 
   useEffect(() => {
     if (!id) return
     let active = true
+    let lookupSettled = false
+    let attempts = 0
+    let onlineRetryUsed = false
+    let retryWindowStartedAt = null
+    let activeWindowElapsedMs = 0
+    let activeWindowSince = null
+    let hiddenAt = null
+    let retryTimer = null
+    let timeoutTimer = null
+    let didRoomNotExist = false
     setRoomLookupResolved(false)
+    setLoadedRoomKey(null)
 
-    // Reuse the room-code load to resolve both room details and the latest avatar.
-    getRoomByCode(id, {
-      forceRefresh: true,
-      onRoomMissing: async () => {
-        if (user?.uid) {
-          await cleanupDeletedJoinedRoom(user.uid, id)
-        }
-        if (active) {
-          navigate('/room', { replace: true })
-        }
-      },
-    }).then((data) => {
-      if (!active) return
-      if (data) {
-        setResolvedRoom(data)
+    const clearRetryTimers = () => {
+      if (retryTimer !== null) clearTimeout(retryTimer)
+      if (timeoutTimer !== null) clearTimeout(timeoutTimer)
+      retryTimer = null
+      timeoutTimer = null
+    }
+    const elapsedRetryMs = () => {
+      if (retryWindowStartedAt === null) return 0
+      return activeWindowElapsedMs + (activeWindowSince === null ? 0 : Math.max(0, Date.now() - activeWindowSince))
+    }
+    const openRetryWindow = (error) => {
+      if (retryWindowStartedAt === null) {
+        retryWindowStartedAt = Date.now()
+        activeWindowSince = hiddenAt === null ? Date.now() : null
+        setRoomToast({
+          type: 'error',
+          title: 'Room connection issue',
+          message: isNetworkError(error)
+            ? getNetworkMessage(error)
+            : getNetworkMessage(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'timeout'),
+        })
       }
-      setRoomLookupResolved(true)
-    }).catch((err) => {
-      console.warn('Failed to resolve room:', err)
-      if (active) setRoomLookupResolved(true)
+      if (hiddenAt !== null) return
+      if (timeoutTimer === null) {
+        timeoutTimer = setTimeout(() => {
+          timeoutTimer = null
+          if (!active || lookupSettled) return
+          active = false
+          navigate('/rooms', {
+            replace: true,
+            state: {
+              toast: {
+                type: 'error',
+                title: 'Could not open room',
+                message: getNetworkMessage(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'timeout'),
+              },
+            },
+          })
+        }, Math.max(0, ROOM_PRESENCE_RETRY_WINDOW_MS - elapsedRetryMs()))
+      }
+      if (navigator.onLine !== false && attempts < ROOM_PRESENCE_MAX_RETRY_ATTEMPTS && retryTimer === null) {
+        const delay = attempts === 0 ? 0 : ROOM_PRESENCE_RETRY_BACKOFF_MS[attempts - 1] || ROOM_PRESENCE_RETRY_BACKOFF_MS.at(-1)
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          void loadRoom()
+        }, delay)
+      }
+    }
+    const finishLookup = () => {
+      lookupSettled = true
+      clearRetryTimers()
+      window.removeEventListener('online', handleOnline)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+    const handleRoomFailure = (error) => {
+      if (!active || lookupSettled || didRoomNotExist) return
+      if (import.meta.env.DEV) console.warn('Failed to resolve room:', error)
+      openRetryWindow(error)
+    }
+    const loadRoom = async () => {
+      if (!active || lookupSettled || document.visibilityState === 'hidden') return
+      if (navigator.onLine === false) {
+        handleRoomFailure(new Error('The device is offline.'))
+        return
+      }
+      attempts += 1
+      try {
+        const data = await getRoomByCode(id, {
+          forceRefresh: true,
+          onRoomMissing: async () => {
+            didRoomNotExist = true
+            if (user?.uid) {
+              try {
+                await cleanupDeletedJoinedRoom(user.uid, id)
+              } catch (error) {
+                if (import.meta.env.DEV) console.warn('Could not clean up the missing joined room:', error)
+              }
+            }
+            if (active) {
+              finishLookup()
+              active = false
+              navigate('/room', { replace: true })
+            }
+          },
+        })
+        if (!active || lookupSettled) return
+        if (!data) {
+          handleRoomFailure(new Error('Room data was not available.'))
+          return
+        }
+        finishLookup()
+        setResolvedRoom(data)
+        setRoomLookupResolved(true)
+        setLoadedRoomKey(roomKey)
+        setRoomToast(null)
+      } catch (error) {
+        handleRoomFailure(error)
+      }
+    }
+    const handleOnline = () => {
+      if (retryWindowStartedAt !== null && document.visibilityState !== 'hidden') {
+        const hasScheduledRetry = retryTimer !== null && attempts < ROOM_PRESENCE_MAX_RETRY_ATTEMPTS
+        const hasAttemptBudget = attempts < ROOM_PRESENCE_MAX_RETRY_ATTEMPTS
+        if (hasScheduledRetry || hasAttemptBudget || !onlineRetryUsed) {
+          if (retryTimer !== null) clearTimeout(retryTimer)
+          retryTimer = null
+          if (!hasAttemptBudget) onlineRetryUsed = true
+          void loadRoom()
+        }
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (hiddenAt === null) hiddenAt = Date.now()
+        if (activeWindowSince !== null) {
+          activeWindowElapsedMs += Math.max(0, Date.now() - activeWindowSince)
+          activeWindowSince = null
+        }
+        if (retryTimer !== null) clearTimeout(retryTimer)
+        if (timeoutTimer !== null) clearTimeout(timeoutTimer)
+        retryTimer = null
+        timeoutTimer = null
+        return
+      }
+      if (hiddenAt !== null) {
+        hiddenAt = null
+      }
+      if (retryWindowStartedAt !== null && activeWindowSince === null) activeWindowSince = Date.now()
+      if (retryWindowStartedAt !== null) openRetryWindow(new Error('Room connection retry resumed.'))
+      else void loadRoom()
+    }
+
+    window.addEventListener('online', handleOnline)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    void loadRoom()
+
+    return () => {
+      active = false
+      clearRetryTimers()
+      window.removeEventListener('online', handleOnline)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [id, user?.uid, navigate, roomKey])
+
+  useEffect(() => {
+    setPresenceReady(false)
+    setReadyRoomKey(null)
+    setRoomMembers([])
+    if (!id || !user?.uid || !roomLookupResolved || loadedRoomKey !== roomKey) return undefined
+
+    let active = true
+    let controller = null
+    let unsubscribeMembers = null
+
+    const redirectWithToast = (toast) => {
+      if (!active) return
+      navigate('/rooms', { replace: true, state: { toast } })
+    }
+
+    import('../services/roomPresenceService').then(({ startRoomPresence, subscribeRoomMembers }) => {
+      if (!active) return
+      unsubscribeMembers = subscribeRoomMembers(id, (members) => {
+        if (active) setRoomMembers(members)
+      })
+      controller = startRoomPresence({
+        roomCode: id,
+        uid: user.uid,
+        profile: memberProfileRef.current,
+        maxMembers: resolvedRoom?.maxMembers,
+        validateAccess: () => canUserEnterRoom({ uid: user.uid, roomCode: id, room: resolvedRoom }),
+        onReady: ({ members }) => {
+          if (!active) return
+          setRoomMembers(members)
+          setPresenceReady(true)
+          setReadyRoomKey(roomKey)
+          setRoomToast(null)
+        },
+        onError: ({ message }) => {
+          if (active) setRoomToast({ type: 'error', title: 'Room connection issue', message })
+        },
+        onDenied: () => redirectWithToast({
+          type: 'error',
+          title: 'Room not in your account',
+          message: 'Add this room to your account first.',
+        }),
+        onFull: () => redirectWithToast({
+          type: 'error',
+          title: 'Room is full',
+          message: 'This room has reached its member limit.',
+        }),
+        onTakenOver: () => redirectWithToast({
+          type: 'error',
+          title: 'Room opened in another tab',
+          message: 'This room was opened in another tab.',
+        }),
+        onTimeout: () => redirectWithToast({
+          type: 'error',
+          title: 'Could not connect to room',
+          message: getNetworkMessage(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'timeout'),
+        }),
+        onClosed: () => redirectWithToast({
+          type: 'success',
+          title: 'Room closed',
+          message: 'The room was closed by the host or a controller.',
+        }),
+      })
+      roomPresenceControllerRef.current = controller
+    }).catch((error) => {
+      unsubscribeMembers?.()
+      unsubscribeMembers = null
+      if (roomPresenceControllerRef.current === controller) roomPresenceControllerRef.current = null
+      void controller?.stop()
+      if (active) {
+        setRoomToast({ type: 'error', title: 'Room connection issue', message: getNetworkMessage(error) })
+      }
     })
 
     return () => {
       active = false
+      unsubscribeMembers?.()
+      if (roomPresenceControllerRef.current === controller) roomPresenceControllerRef.current = null
+      void controller?.stop()
     }
-  }, [id, user?.uid, navigate])
+  }, [id, user?.uid, roomLookupResolved, loadedRoomKey, roomKey, resolvedRoom, navigate])
 
   const room = {
     id: id || '',
@@ -182,7 +420,7 @@ export default function RoomView() {
       hasRoomAvatarImageData(resolvedRoom) ||
       roomLookupResolved
     ),
-    onlineCount: resolvedRoom?.onlineCount || 1,
+    onlineCount: roomMembers.length,
   }
 
   const isOwner = Boolean(
@@ -209,12 +447,20 @@ export default function RoomView() {
   const ownerName = isOwner
     ? (displayName || 'You')
     : (resolvedRoom?.ownerName || resolvedRoom?.name || 'Owner')
+  const ownerUid = resolvedRoom?.uid || resolvedRoom?.ownerUid || (isOwner ? user?.uid : null)
+  const ownerUsername = resolvedRoom?.ownerUsername || resolvedRoom?.username || (isOwner ? username : null)
+  const controllers = Array.isArray(resolvedRoom?.controllers) ? resolvedRoom.controllers : []
+  const currentMemberRole = getRoomMemberRole(
+    { uid: user?.uid, username: username || displayName },
+    { ownerUid, ownerUsername, controllers },
+  )
+  const canCloseRoom = isOwner || currentMemberRole === 'owner' || currentMemberRole === 'controller'
 
   const [windowSize, setWindowSize] = useState({
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
   })
-  const [mobileTab, setMobileTab] = useState('chat') // 'chat' | 'call' | 'queue'
+  const [mobileTab, setMobileTab] = useState('chat') // 'chat' | 'queue' | 'history'
   const [uploadedMedia, setUploadedMedia] = useState(null)
   const [leftPanelWidth, setLeftPanelWidth] = useState(72)
   const [rightPanelWidth, setRightPanelWidth] = useState(300)
@@ -310,9 +556,51 @@ export default function RoomView() {
 
   const isMobile = windowSize.width <= 768
 
+  useEffect(() => {
+    if (!isMobile) setIsMembersSheetOpen(false)
+  }, [isMobile])
+
+  if (!roomLookupResolved || loadedRoomKey !== roomKey || !presenceReady || readyRoomKey !== roomKey) {
+    return (
+      <>
+        <RoomLoadingSkeleton
+          isMobile={isMobile}
+          leftPanelWidth={leftPanelWidth}
+          rightPanelWidth={rightPanelWidth}
+          bottomPanelHeight={bottomPanelHeight}
+          rightPanelHeight={rightPanelHeight}
+        />
+        <ToastNotice toast={roomToast} onClose={() => setRoomToast(null)} />
+      </>
+    )
+  }
+
   const handleDisconnect = () => {
-    if (confirm('Leave this room and return to rooms dashboard?')) {
-      navigate('/rooms')
+    if (canCloseRoom) setIsShutdownDialogOpen(true)
+  }
+
+  const handleConfirmShutdown = async () => {
+    try {
+      if (!roomPresenceControllerRef.current) throw new Error('The room connection is unavailable. Please try again.')
+      await roomPresenceControllerRef.current.shutdown()
+      setIsShutdownDialogOpen(false)
+      navigate('/rooms', {
+        replace: true,
+        state: {
+          toast: {
+            type: 'success',
+            title: 'Room closed',
+            message: 'Everyone has been returned to Rooms.',
+          },
+        },
+      })
+    } catch (error) {
+      setRoomToast({
+        type: 'error',
+        title: 'Could not close room',
+        message: isNetworkError(error) ? getNetworkMessage(error) : (error?.message || 'Please try again.'),
+      })
+      throw error
     }
   }
 
@@ -338,9 +626,18 @@ export default function RoomView() {
               <h1 className="text-[20px] font-semibold text-white leading-tight truncate min-w-0">{room.name}</h1>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 text-white/80">
-              <button type="button" onClick={() => alert('Room Settings')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Room Settings" aria-label="Room Settings">
-                <SvgSettingsGear className="w-5 h-5" />
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                className={`w-8 h-10 flex items-center justify-center rounded-lg transition-colors ${canCloseRoom ? 'cursor-pointer text-[#e66868] hover:bg-white/[0.08] hover:text-[#ea7e7e]' : 'cursor-default text-[#e66868]'}`}
+                title={canCloseRoom ? 'Close room for everyone' : 'Only the owner or controllers can close the room'}
+                aria-label="Close room for everyone"
+              >
+                <SvgPower className="w-5 h-5 text-[#e66868]" />
               </button>
+              <MobileRoomMembersMenu onOpenMembers={() => setIsMembersSheetOpen(true)}>
+                <SvgSettingsGear className="w-5 h-5" />
+              </MobileRoomMembersMenu>
               <button type="button" onClick={() => navigate('/friends')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Go to Friends" aria-label="Go to Friends">
                 <SvgAddUser className="w-5 h-5" />
               </button>
@@ -363,7 +660,6 @@ export default function RoomView() {
               <RoomRightPanel
                 room={room}
                 isMobile
-                isMobilePortrait
                 hideHeader
                 activeMobileTab={mobileTab}
                 showMobileTabs
@@ -371,6 +667,7 @@ export default function RoomView() {
                 onDeleteRoom={() => setIsDeleteDialogOpen(true)}
                 onRemoveRoom={handleRemoveRoom}
                 onAddUser={() => navigate('/friends')}
+                onInvite={() => setIsInviteDialogOpen(true)}
                 panelStyle={{ width: '100%', height: '100%' }}
               />
             </div>
@@ -395,6 +692,10 @@ export default function RoomView() {
               onDisconnect={handleDisconnect}
               ownerAvatar={ownerAvatar}
               ownerName={ownerName}
+              members={roomMembers}
+              ownerUid={ownerUid}
+              ownerUsername={ownerUsername}
+              controllers={controllers}
               panelStyle={{ height: bottomPanelHeight }}
             />
           </main>
@@ -409,6 +710,7 @@ export default function RoomView() {
                 onDeleteRoom={() => setIsDeleteDialogOpen(true)}
                 onRemoveRoom={handleRemoveRoom}
                 onAddUser={() => navigate('/friends')}
+                onInvite={() => setIsInviteDialogOpen(true)}
                 panelStyle={{ width: '100%', height: '100%' }}
               />
             </div>
@@ -431,6 +733,27 @@ export default function RoomView() {
           navigate('/room', { replace: true })
         }}
       />
+      <ShutdownRoomDialog
+        isOpen={isShutdownDialogOpen && canCloseRoom}
+        onClose={() => setIsShutdownDialogOpen(false)}
+        onConfirm={handleConfirmShutdown}
+      />
+      <InviteRoomDialog
+        isOpen={isInviteDialogOpen}
+        roomCode={id}
+        onClose={() => setIsInviteDialogOpen(false)}
+        onToast={setRoomToast}
+      />
+      {isMobile && isMembersSheetOpen && (
+        <RoomMembersSheet
+          members={roomMembers}
+          ownerUid={ownerUid}
+          ownerUsername={ownerUsername}
+          controllers={controllers}
+          onClose={closeMembersSheet}
+        />
+      )}
+      <ToastNotice toast={roomToast} onClose={() => setRoomToast(null)} />
     </div>
     </RoomErrorBoundary>
   )

@@ -1,26 +1,26 @@
 # Watch Party
 
-Watch Party is a React and Vite learning clone for watch party rooms, room membership, and friends. It uses Firebase for authentication and room/account data, Realtime Database for presence, and Cloudinary for custom avatar uploads.
+Watch Party is a React and Vite learning clone for creating rooms, joining friends, and sharing a watch-party-style room experience. It uses Firebase for authentication, account and room records, and realtime presence, with Cloudinary unsigned uploads for custom avatars.
 
 ## Features
 
-- Create rooms and join rooms by code or link, with room cards for owned and joined rooms.
-- See live room membership and unique online counts, with a maximum of 10 members per room.
-- View room online/offline status, account online/offline status, and last-seen time.
-- Use the room's browser/media area, chat interface, queue, and history panel.
-- Sign in with email/password or Google through Firebase Authentication.
+- Create rooms, join with a room code or link, and manage owned and joined room cards.
+- View room members and online counts, plus room online/offline status.
+- Use a room interface with browser controls and chat, queue, and history panels.
+- Sign in or register with Firebase email/password or Google authentication.
 - Send, accept, reject, and manage friend requests, including pending requests.
-- Choose room avatars and banners, including preset avatars and optional Cloudinary images.
+- View online/offline presence and last-seen status backed by Realtime Database.
+- Choose room avatars and banners using preset artwork or a custom Cloudinary image.
 - Edit the account avatar in Settings and manage account, appearance, and notification preferences.
 
-The room page provides a watch-together interface, but synchronized media playback and persisted shared chat are not implemented in this client yet.
+The room browser and chat panels are client-side interface elements. This project does not currently connect shared media playback or persist room chat messages.
 
 ## Tech stack
 
 - React 18, Vite, and React Router
 - Tailwind CSS and PostCSS
 - Firebase Authentication, Cloud Firestore, and Realtime Database
-- Cloudinary image uploads
+- Cloudinary unsigned image uploads
 - Lucide React and React Easy Crop
 
 ## Getting started
@@ -29,7 +29,8 @@ The room page provides a watch-together interface, but synchronized media playba
 
 - Node.js 18 or later
 - npm
-- A Firebase project and a Cloudinary account for custom avatar uploads
+- A Firebase project for authentication and data
+- A Cloudinary account and unsigned upload preset for custom avatar uploads
 
 ### Install and configure
 
@@ -39,13 +40,13 @@ cd watchparty-website
 npm install
 ```
 
-Copy `.env.example` to `.env` and fill in the values for your Firebase web app and Cloudinary upload preset. In Windows PowerShell:
+Copy `.env.example` to `.env` and fill in your Firebase web app settings and Cloudinary upload settings. In Windows PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-The app reads these environment variables; `.env.example` contains the same names with empty values:
+The app reads these environment variable names:
 
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
@@ -58,7 +59,7 @@ The app reads these environment variables; `.env.example` contains the same name
 - `VITE_CLOUDINARY_CLOUD_NAME`
 - `VITE_CLOUDINARY_UPLOAD_PRESET`
 
-Start the development server with:
+Start the development server:
 
 ```bash
 npm run dev
@@ -66,36 +67,36 @@ npm run dev
 
 ### npm scripts
 
-- `npm run dev` — start the Vite development server.
-- `npm run build` — create a production build in `dist/`.
-- `npm run preview` — serve the production build locally.
+- `npm run dev` starts the Vite development server.
+- `npm run build` creates a production build in `dist/`.
+- `npm run preview` serves the production build locally.
 
 ## Firebase setup
 
-1. Create a Firebase project and web app. Put its web configuration in the corresponding `VITE_FIREBASE_*` variables in `.env`.
+1. Create a Firebase project and register a web app. Put its web configuration in the matching `VITE_FIREBASE_*` variables in `.env`.
 2. Enable Email/Password and Google sign-in in Firebase Authentication.
-3. Create a Cloud Firestore database. The rules are in `firestore.rules` and indexes are in `firestore.indexes.json`.
-4. Create a Realtime Database in the Singapore region and set its full database URL in `VITE_FIREBASE_DATABASE_URL`. Its rules are in `database.rules.json`; the rules cover user status, room membership and slots, room live status, and room shutdown signals.
-5. Install and authenticate with the Firebase CLI, select your project, and deploy the configured rules:
+3. Create a Cloud Firestore database. Its security rules are in `firestore.rules`, with indexes in `firestore.indexes.json`.
+4. Create a Realtime Database in the Singapore region and set its database URL in `VITE_FIREBASE_DATABASE_URL`. The rules in `database.rules.json` cover user status, room membership and slots, room live status, and room shutdown signals.
+5. Install and authenticate with the Firebase CLI, select your Firebase project, then deploy the configured rules:
 
    ```bash
-   npm install -g firebase-tools
+   npm install --global firebase-tools
    firebase login
    firebase use --add
    firebase deploy --only firestore:rules,database
    ```
 
-`firebase.json` connects the CLI to the Firestore rules and indexes and the Realtime Database rules. Review the rules and Firebase project configuration before deploying to your own project.
+`firebase.json` points the Firebase CLI to the Realtime Database rules, Firestore rules, and Firestore indexes. Review the rules and select your own Firebase project before deployment.
 
 ## Cloudinary setup
 
-Create an **unsigned upload preset** in Cloudinary and set its name in `VITE_CLOUDINARY_UPLOAD_PRESET`; set your Cloudinary cloud name in `VITE_CLOUDINARY_CLOUD_NAME`. Keep any Cloudinary API secret out of the client and out of `.env.example`.
+Create an unsigned upload preset in Cloudinary. Set its name in `VITE_CLOUDINARY_UPLOAD_PRESET` and your cloud name in `VITE_CLOUDINARY_CLOUD_NAME`. Do not put a Cloudinary API secret in this client application or in `.env.example`.
 
 ## Project structure
 
 ```text
 public/                  Static images, icons, fonts, and videos
-src/components/          Shared, dashboard, room, and settings UI
+src/components/          Shared, dashboard, room, and settings components
 src/context/              Authentication, friends, and settings state
 src/data/                 Static data and options
 src/pages/                Application pages

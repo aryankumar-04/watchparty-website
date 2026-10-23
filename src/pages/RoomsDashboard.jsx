@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { getUserRooms, getJoinedRooms, refreshJoinedRooms, removeJoinedRoom, subscribeToUserRooms } from '../services/roomService'
+import { getUserRooms, getJoinedRooms, refreshJoinedRooms, removeJoinedRoom, cleanupDeletedJoinedRoom, subscribeToUserRooms, subscribeToRoomRecords } from '../services/roomService'
 import {
   getCachedUserRooms,
   setCachedUserRooms,
@@ -64,10 +64,15 @@ export default function RoomsDashboard() {
   const [navigationToast, setNavigationToast] = useState(null)
   const [areRoomsResolved, setAreRoomsResolved] = useState(false)
   const [roomLiveStatuses, setRoomLiveStatuses] = useState({})
+  const [roomRecordStatuses, setRoomRecordStatuses] = useState({})
 
   const hasLoadedRef = useRef(false)
   const lastLoadFailedRef = useRef(false)
   const currentRoomCodesRef = useRef([])
+  const roomRecordsSubscriptionRef = useRef(null)
+  const joinedRoomCleanupInFlightRef = useRef(new Set())
+  const roomsRef = useRef(rooms)
+  roomsRef.current = rooms
   const reconcileRoomListenersRef = useRef(null)
   currentRoomCodesRef.current = rooms.map((room) => room.roomCode || room.roomId || room.id).filter(Boolean)
 
@@ -137,6 +142,57 @@ export default function RoomsDashboard() {
 
   useEffect(() => {
     reconcileRoomListenersRef.current?.()
+  }, [rooms, user?.uid])
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setRoomRecordStatuses({})
+      return undefined
+    }
+
+    setRoomRecordStatuses({})
+    let active = true
+    const subscription = subscribeToRoomRecords(currentRoomCodesRef.current, (statuses) => {
+      if (!active) return
+      setRoomRecordStatuses(statuses)
+      const missingCodes = new Set(Object.entries(statuses)
+        .filter(([, status]) => status.resolved && status.exists === false)
+        .map(([code]) => code))
+      if (missingCodes.size === 0) return
+
+      setRooms((current) => current.filter((room) => {
+        const code = room.roomCode || room.roomId || room.id
+        return !missingCodes.has(code)
+      }))
+
+      roomsRef.current.forEach((room) => {
+        const code = room.roomCode || room.roomId || room.id
+        if (!missingCodes.has(code)) return
+        if (room.isJoined) {
+          const cleanupKey = `${user.uid}:${code}`
+          if (joinedRoomCleanupInFlightRef.current.has(cleanupKey)) return
+          joinedRoomCleanupInFlightRef.current.add(cleanupKey)
+          void cleanupDeletedJoinedRoom(user.uid, code).catch(() => {}).finally(() => {
+            joinedRoomCleanupInFlightRef.current.delete(cleanupKey)
+          })
+          return
+        }
+        removeRoomFromCache(user.uid, room.roomId || room.id, code)
+      })
+    }, (error) => {
+      if (import.meta.env.DEV) console.warn('Room record subscription failed:', error)
+    })
+    roomRecordsSubscriptionRef.current = subscription
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+      if (roomRecordsSubscriptionRef.current === subscription) roomRecordsSubscriptionRef.current = null
+    }
+  }, [user?.uid])
+
+  useEffect(() => {
+    roomRecordsSubscriptionRef.current?.update(currentRoomCodesRef.current)
   }, [rooms, user?.uid])
 
   useEffect(() => {
@@ -335,13 +391,18 @@ export default function RoomsDashboard() {
     }
   }
 
-  const showEmptyState = areRoomsResolved && rooms.length === 0
-  const allRoomStatusesResolved = rooms.every((room) => {
+  const availableRooms = rooms.filter((room) => {
+    const code = room.roomCode || room.roomId || room.id
+    const status = roomRecordStatuses[code]
+    return !status?.resolved || status.exists !== false
+  })
+  const showEmptyState = areRoomsResolved && availableRooms.length === 0
+  const allRoomStatusesResolved = availableRooms.every((room) => {
     const code = room.roomCode || room.roomId || room.id
     return !/^[A-Za-z0-9]{10}$/.test(code || '') || roomLiveStatuses[code]?.resolved
   })
-  const onlineRooms = rooms.filter((room) => roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
-  const offlineRooms = rooms.filter((room) => !roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
+  const onlineRooms = availableRooms.filter((room) => roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
+  const offlineRooms = availableRooms.filter((room) => !roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
   const renderRoomCards = (sectionRooms) => sectionRooms.map((room) => (
     <RoomCard
       key={room.roomCode || room.roomId || room.id}
@@ -520,7 +581,7 @@ export default function RoomsDashboard() {
 
             {!allRoomStatusesResolved ? (
               <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden" aria-label="Loading room statuses">
-                {rooms.map((room) => <RoomCardSkeleton key={room.roomCode || room.roomId || room.id} />)}
+                {availableRooms.map((room) => <RoomCardSkeleton key={room.roomCode || room.roomId || room.id} />)}
               </div>
             ) : (
               <>

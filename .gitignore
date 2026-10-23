@@ -61,6 +61,13 @@ temp/
 # Editor & IDE directories
 .vscode/
 .idea/
+.cursor/
+.windsurf/
+.claude/
+.codex/
+.gemini/
+.aider*
+.continue/
 *.suo
 *.ntvs*
 *.njsproj

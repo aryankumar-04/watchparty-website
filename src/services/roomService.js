@@ -1,8 +1,8 @@
 import {
   collection,
-  collectionGroup,
   deleteDoc,
   doc,
+  documentId,
   getDocFromServer,
   getDocsFromServer,
   onSnapshot,
@@ -356,7 +356,10 @@ export async function getRoomByCode(roomCode, { forceRefresh = false, onRoomMiss
     return null;
   }
 
-  const lookupData = lookupSnap.data();
+  return resolveRoomLookupData(roomCode, lookupSnap.data());
+}
+
+async function resolveRoomLookupData(roomCode, lookupData) {
   const { uid, roomId } = lookupData || {};
   if (!uid || !roomId) return null;
 
@@ -427,13 +430,72 @@ export async function getRoomByCode(roomCode, { forceRefresh = false, onRoomMiss
 }
 
 /**
+ * Watches the public room record and resolves its display data from each snapshot.
+ * A missing cached snapshot is not authoritative; only a server-confirmed deletion
+ * is reported to callers.
+ */
+export function subscribeToRoomCode(roomCode, { onRoom, onMissing, onError } = {}) {
+  if (!roomCode || typeof roomCode !== 'string') return () => {};
+
+  let active = true;
+  let version = 0;
+  let missingReported = false;
+  const unsubscribe = onSnapshot(
+    doc(db, 'roomCodes', roomCode),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      const currentVersion = ++version;
+      const isAuthoritative = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+      if (!snapshot.exists()) {
+        if (isAuthoritative && !missingReported) {
+          missingReported = true;
+          onMissing?.();
+        }
+        return;
+      }
+
+      missingReported = false;
+      resolveRoomLookupData(roomCode, snapshot.data()).then((room) => {
+        if (!active || currentVersion !== version) return;
+        if (room) onRoom?.(room, { fromCache: snapshot.metadata.fromCache });
+        else onError?.(new Error('Room data was not available.'));
+      }).catch((error) => {
+        if (active && currentVersion === version) onError?.(error);
+      });
+    },
+    (error) => {
+      if (active) onError?.(error);
+    }
+  );
+
+  return () => {
+    active = false;
+    version += 1;
+    unsubscribe();
+  };
+}
+
+/**
  * Confirms room access before a client publishes room presence.
  * Private rooms require the owner or an existing joinedRooms document.
  */
 export async function canUserEnterRoom({ uid, roomCode, room }) {
-  if (!uid || !roomCode || !room) return false;
+  if (!uid || !roomCode || !room) return { allowed: false, roomExists: false };
   const accessKey = getRoomAccountAccessKey(uid, roomCode);
-  if (roomAccountAccessCache.has(accessKey)) return roomAccountAccessCache.get(accessKey);
+
+  // Cached membership cannot outlive the public room record. Every new RTDB
+  // connection must confirm this server-side before it can publish presence.
+  const lookupSnapshot = await withNetwork(getDocFromServer(doc(db, 'roomCodes', roomCode)), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  });
+  if (!lookupSnapshot.exists()) {
+    rememberRoomAccountAccess(uid, roomCode, false);
+    return { allowed: false, roomExists: false };
+  }
+  const lookupData = lookupSnapshot.data();
+  if (roomAccountAccessCache.has(accessKey) && roomAccountAccessCache.get(accessKey)) {
+    return { allowed: true, roomExists: true };
+  }
 
   const isRoomMatch = (candidate) =>
     candidate?.roomCode === roomCode || candidate?.id === roomCode || candidate?.roomId === roomCode;
@@ -441,13 +503,14 @@ export async function canUserEnterRoom({ uid, roomCode, room }) {
   const cachedJoinedRooms = getCachedJoinedRooms(uid);
   if (cachedOwnedRooms?.some(isRoomMatch) || cachedJoinedRooms?.some(isRoomMatch)) {
     rememberRoomAccountAccess(uid, roomCode, true);
-    return true;
+    return { allowed: true, roomExists: true };
   }
 
-  const ownerUid = room.uid || room.ownerUid;
+  const ownerUid = lookupData.uid || room.uid || room.ownerUid;
+  const roomId = lookupData.roomId || room.roomId || room.id;
   let allowed = false;
-  if (ownerUid === uid && (room.roomId || room.id)) {
-    const ownedRef = doc(db, 'users', uid, 'rooms', room.roomId || room.id);
+  if (ownerUid === uid && roomId) {
+    const ownedRef = doc(db, 'users', uid, 'rooms', roomId);
     const ownedSnapshot = await withNetwork(getDocFromServer(ownedRef), {
       timeoutMs: READ_WRITE_TIMEOUT_MS,
     });
@@ -462,7 +525,7 @@ export async function canUserEnterRoom({ uid, roomCode, room }) {
   }
 
   rememberRoomAccountAccess(uid, roomCode, allowed);
-  return allowed;
+  return { allowed, roomExists: true };
 }
 
 /**
@@ -554,8 +617,96 @@ export function subscribeToUserRooms(uid, onUpdate, onError) {
 }
 
 /**
+ * Watches all room-code records currently represented on a user's dashboard.
+ * Firestore's `in` limit is handled with small query chunks; snapshots only mark
+ * a record missing after a server-confirmed result.
+ */
+export function subscribeToRoomRecords(roomCodes, onUpdate, onError) {
+  const CHUNK_SIZE = 30;
+  const subscriptions = new Map();
+  const statuses = new Map();
+  let desiredCodes = [];
+  let active = true;
+
+  const publish = () => {
+    if (!active) return;
+    onUpdate?.(Object.fromEntries(desiredCodes.map((code) => [
+      code,
+      statuses.get(code) || { exists: null, resolved: false },
+    ])));
+  };
+
+  const updateCodes = (codes = []) => {
+    if (!active) return;
+    desiredCodes = Array.from(new Set(codes.filter((code) => /^[A-Za-z0-9]{10}$/.test(code || '')))).sort();
+    const chunks = [];
+    for (let index = 0; index < desiredCodes.length; index += CHUNK_SIZE) {
+      chunks.push(desiredCodes.slice(index, index + CHUNK_SIZE));
+    }
+    const desiredKeys = new Set(chunks.map((chunk) => chunk.join('|')));
+
+    subscriptions.forEach((entry, key) => {
+      if (desiredKeys.has(key)) return;
+      entry.unsubscribe();
+      subscriptions.delete(key);
+    });
+    const retainedCodes = new Set(desiredCodes);
+    Array.from(statuses.keys()).forEach((code) => {
+      if (!retainedCodes.has(code)) statuses.delete(code);
+    });
+
+    chunks.forEach((chunk) => {
+      const key = chunk.join('|');
+      if (subscriptions.has(key)) return;
+      chunk.forEach((code) => {
+        if (!statuses.has(code)) statuses.set(code, { exists: null, resolved: false });
+      });
+      const entry = { unsubscribe: () => {}, codes: chunk };
+      subscriptions.set(key, entry);
+      entry.unsubscribe = onSnapshot(
+        query(collection(db, 'roomCodes'), where(documentId(), 'in', chunk)),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (!active || subscriptions.get(key) !== entry) return;
+          const existingCodes = new Set(snapshot.docs.map((document) => document.id));
+          const authoritative = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+          chunk.forEach((code) => {
+            const exists = existingCodes.has(code);
+            const previous = statuses.get(code);
+            if (exists) {
+              statuses.set(code, { exists: true, resolved: authoritative || Boolean(previous?.resolved) });
+            } else if (authoritative) {
+              statuses.set(code, { exists: false, resolved: true });
+            } else if (!previous) {
+              statuses.set(code, { exists: null, resolved: false });
+            }
+          });
+          publish();
+        },
+        (error) => {
+          if (!active || subscriptions.get(key) !== entry) return;
+          onError?.(error);
+        }
+      );
+    });
+    publish();
+  };
+
+  const unsubscribe = () => {
+    if (!active) return;
+    active = false;
+    subscriptions.forEach((entry) => entry.unsubscribe());
+    subscriptions.clear();
+    statuses.clear();
+  };
+
+  updateCodes(roomCodes || []);
+  return { update: updateCodes, unsubscribe };
+}
+
+/**
  * Joins a room by roomCode using the roomCodes mirror document.
- * Reads roomCodes/<code> once (cache first) for validation, not-found and private checks.
+ * Reads roomCodes/<code> from the server for validation, not-found and private checks.
  * Inside guarded transaction: reads original room document only for memberCount check/increment and duplicate check.
  */
 export async function joinRoom({ joinerUid, roomCode }) {
@@ -564,27 +715,15 @@ export async function joinRoom({ joinerUid, roomCode }) {
     throw new Error('Please enter a valid room link.');
   }
 
-  // 1. Read roomCodes/<code> once (cache first)
-  let lookupData = getCachedRoom(roomCode);
-
-  if (
-    !lookupData ||
-    (lookupData.roomTitle === undefined && lookupData.ownerName === undefined) ||
-    !normalizeBannerIndex(lookupData.bannerIndex) ||
-    !hasResolvedRoomAvatarData(lookupData)
-  ) {
-    const lookupRef = doc(db, 'roomCodes', roomCode);
-    const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
-      timeoutMs: READ_WRITE_TIMEOUT_MS,
-    }).catch(() => null);
-
-    if (lookupSnap?.exists()) {
-      lookupData = lookupSnap.data();
-      setCachedRoom(roomCode, lookupData);
-    } else if (!lookupData) {
-      throw new Error('Room not found.');
-    }
-  }
+  // 1. Confirm the room record from the server. A cached joined or room entry
+  // must never allow an old link to reopen a deleted room.
+  const lookupRef = doc(db, 'roomCodes', roomCode);
+  const lookupSnap = await withNetwork(getDocFromServer(lookupRef), {
+    timeoutMs: READ_WRITE_TIMEOUT_MS,
+  });
+  if (!lookupSnap.exists()) throw new Error('Room not found.');
+  const lookupData = lookupSnap.data();
+  setCachedRoom(roomCode, lookupData);
 
   const hasNewFields = lookupData.roomTitle !== undefined || lookupData.ownerName !== undefined;
   const ownerUid = lookupData.uid;
@@ -920,10 +1059,9 @@ export async function updateRoomVisibility(uid, roomId, roomCode, newVisibility)
 }
 
 /**
- * Permanently deletes a room (owner only):
- * Step A: Queries collection group 'joinedRooms' for all joiners' documents (roomCode == roomCode, ownerUid == uid).
- * Step B: Single guarded transaction atomically deleting all joiners' joinedRooms docs, roomCodes/{code}, and users/{uid}/rooms/{roomId}.
- * Local cleanup: Deletes room avatar from IndexedDB and clears all caches.
+ * Permanently deletes the owner's room record and room-code mirror atomically.
+ * Each joiner removes their own joinedRooms document after observing the missing
+ * room-code record.
  */
 export async function deleteRoom({ uid, roomId, roomCode }) {
   if (!uid || !roomId) {
@@ -933,21 +1071,7 @@ export async function deleteRoom({ uid, roomId, roomCode }) {
   // 1. Connectivity probe
   await probeConnection();
 
-  // Step A: query joinedRooms collection group
-  let joinerDocRefs = [];
-  if (roomCode) {
-    const q = query(
-      collectionGroup(db, 'joinedRooms'),
-      where('roomCode', '==', roomCode),
-      where('ownerUid', '==', uid)
-    );
-    const joinersSnap = await withNetwork(getDocsFromServer(q), {
-      timeoutMs: READ_WRITE_TIMEOUT_MS,
-    });
-    joinerDocRefs = joinersSnap.docs.map((d) => d.ref);
-  }
-
-  // Step B: One guarded transaction (single attempt)
+  // Delete the authoritative room records in one guarded transaction.
   const roomRef = doc(db, 'users', uid, 'rooms', roomId);
   const codeRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
 
@@ -962,10 +1086,6 @@ export async function deleteRoom({ uid, roomId, roomCode }) {
       }
       guard.assertActive();
 
-      // Delete all joiners' joinedRooms documents found in Step A
-      for (const ref of joinerDocRefs) {
-        tx.delete(ref);
-      }
       // Delete roomCodes/{code} document
       if (codeRef && codeSnap && codeSnap.exists()) {
         tx.delete(codeRef);

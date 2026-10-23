@@ -240,26 +240,37 @@ function startRetryWindow(session, error) {
   scheduleRetryAttempt(session)
 }
 
-async function ensureRoomAccess(session) {
-  if (session.accessGranted) return true
+async function ensureRoomAccess(session, generation) {
+  if (session.accessGranted && session.accessValidatedGeneration === generation) return true
   if (session.denied) return false
-  if (session.accessPromise) return session.accessPromise
+  if (session.accessPromise?.generation === generation) return session.accessPromise.promise
 
   const accessPromise = (async () => {
-    const allowed = await session.validateAccess()
-    if (session.stopping || session.takenOver) return false
+    const accessResult = await session.validateAccess()
+    if (
+      session.stopping || session.takenOver || session.presenceState?.generation !== generation ||
+      !session.presenceState?.connected || !session.presenceState?.browserOnline
+    ) return false
+    const allowed = typeof accessResult === 'object'
+      ? Boolean(accessResult?.allowed)
+      : Boolean(accessResult)
     if (!allowed) {
       session.denied = true
-      try { session.onDenied?.() } catch (error) {
+      const onDenied = accessResult?.roomExists === false
+        ? (session.onRoomMissing || session.onDenied)
+        : session.onDenied
+      try { onDenied?.() } catch (error) {
         logRoomPresence(session, 'The access-denied callback failed.', error)
       }
       void stopRoomPresence(session)
       return false
     }
     session.accessGranted = true
+    session.accessValidatedGeneration = generation
     return true
   })()
-  session.accessPromise = accessPromise
+  const accessRecord = { generation, promise: accessPromise }
+  session.accessPromise = accessRecord
   try {
     return await accessPromise
   } catch (error) {
@@ -267,7 +278,7 @@ async function ensureRoomAccess(session) {
     startRetryWindow(session, error)
     throw error
   } finally {
-    if (session.accessPromise === accessPromise) session.accessPromise = null
+    if (session.accessPromise === accessRecord) session.accessPromise = null
   }
 }
 
@@ -797,7 +808,7 @@ async function registerRoomConnection(session, state) {
   session.database = state.database
 
   const work = (async () => {
-    if (!await ensureRoomAccess(session) || session.stopping || session.takenOver) return false
+    if (!await ensureRoomAccess(session, state.generation) || session.stopping || session.takenOver) return false
     const uidReference = state.api.ref(state.database, `roomMembers/${session.roomCode}/${session.uid}`)
     const existing = await readConnections(session, uidReference)
     if (session.stopping || session.takenOver || session.presenceState?.generation !== state.generation) return false
@@ -940,9 +951,15 @@ function handlePresenceState(session, state) {
   if (session.stopping || state?.uid !== session.uid) return
   session.presenceState = state
   session.hidden = Boolean(state.hidden)
+  if (!state.connected || !state.browserOnline) {
+    session.accessGranted = false
+    session.accessValidatedGeneration = null
+  }
 
   if (state.type === 'hidden') {
     session.hidden = true
+    session.accessGranted = false
+    session.accessValidatedGeneration = null
     stopRetryClock(session)
     stopRetryAttempt(session)
     return
@@ -954,6 +971,8 @@ function handlePresenceState(session, state) {
   }
   if (state.type === 'stopped' || state.type === 'paused' || state.type === 'disconnected' || state.type === 'offline' || state.type === 'error') {
     session.ready = false
+    session.accessGranted = false
+    session.accessValidatedGeneration = null
     removeLocalSessionMember(session)
     startRetryWindow(session, state.error || new Error('Realtime Database connection unavailable'))
   }
@@ -982,6 +1001,7 @@ function createSession(options) {
     onReady: options.onReady,
     onError: options.onError,
     onDenied: options.onDenied,
+    onRoomMissing: options.onRoomMissing,
     onTakenOver: options.onTakenOver,
     onFull: options.onFull,
     onTimeout: options.onTimeout,
@@ -992,6 +1012,7 @@ function createSession(options) {
     hidden: typeof document !== 'undefined' && document.visibilityState === 'hidden',
     ready: false,
     accessGranted: false,
+    accessValidatedGeneration: null,
     accessPromise: null,
     denied: false,
     stopping: false,
@@ -1050,9 +1071,6 @@ export function startRoomPresence(options) {
     }
     if (session.stopping) return
     session.unsubscribePresence = subscribePresenceConnection((state) => handlePresenceState(session, state))
-    void ensureRoomAccess(session).catch((error) => {
-      logRoomPresence(session, 'Initial room access check failed; the bounded retry window is active.', error)
-    })
     if (session.hidden) {
       startRetryWindow(session, new Error('Room connection retry paused while hidden'))
       stopRetryClock(session)

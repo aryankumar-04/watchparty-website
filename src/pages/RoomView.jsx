@@ -10,7 +10,7 @@ import { getRoomMemberRole } from '../components/room/RoomMemberAvatar'
 import RoomRightPanel, { RoomTabBar } from '../components/room/RoomRightPanel'
 import RoomLoadingSkeleton from '../components/room/RoomLoadingSkeleton'
 import ToastNotice from '../components/common/ToastNotice'
-import { getRoomByCode, canUserEnterRoom, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
+import { getRoomByCode, subscribeToRoomCode, canUserEnterRoom, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
 import { getNetworkMessage, isNetworkError } from '../services/networkUtils'
 import {
   ROOM_PRESENCE_MAX_RETRY_ATTEMPTS,
@@ -162,6 +162,7 @@ export default function RoomView() {
   const roomKey = `${user?.uid || ''}:${id || ''}`
   const memberProfileRef = useRef(null)
   const roomPresenceControllerRef = useRef(null)
+  const roomPresenceReadyRef = useRef(false)
   memberProfileRef.current = {
     username: username || displayName || user?.displayName || 'User',
     name: displayName || user?.displayName || username || 'User',
@@ -181,6 +182,7 @@ export default function RoomView() {
     let retryTimer = null
     let timeoutTimer = null
     let didRoomNotExist = false
+    let unsubscribeRoomCode = null
     setRoomLookupResolved(false)
     setLoadedRoomKey(null)
 
@@ -238,6 +240,29 @@ export default function RoomView() {
       window.removeEventListener('online', handleOnline)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
+    const handleRoomMissing = () => {
+      if (!active || didRoomNotExist) return
+      const roomWasLoaded = roomPresenceReadyRef.current
+      didRoomNotExist = true
+      finishLookup()
+      unsubscribeRoomCode?.()
+      unsubscribeRoomCode = null
+      void roomPresenceControllerRef.current?.stop()
+      if (user?.uid) {
+        void cleanupDeletedJoinedRoom(user.uid, id).catch((error) => {
+          if (import.meta.env.DEV) console.warn('Could not clean up the missing joined room:', error)
+        })
+      }
+      active = false
+      navigate('/rooms', {
+        replace: true,
+        state: {
+          toast: roomWasLoaded
+            ? { type: 'error', title: 'Room deleted', message: 'This room was deleted.' }
+            : { type: 'error', title: 'Room unavailable', message: 'This room could not be found.' },
+        },
+      })
+    }
     const handleRoomFailure = (error) => {
       if (!active || lookupSettled || didRoomNotExist) return
       if (import.meta.env.DEV) console.warn('Failed to resolve room:', error)
@@ -253,21 +278,7 @@ export default function RoomView() {
       try {
         const data = await getRoomByCode(id, {
           forceRefresh: true,
-          onRoomMissing: async () => {
-            didRoomNotExist = true
-            if (user?.uid) {
-              try {
-                await cleanupDeletedJoinedRoom(user.uid, id)
-              } catch (error) {
-                if (import.meta.env.DEV) console.warn('Could not clean up the missing joined room:', error)
-              }
-            }
-            if (active) {
-              finishLookup()
-              active = false
-              navigate('/room', { replace: true })
-            }
-          },
+          onRoomMissing: handleRoomMissing,
         })
         if (!active || lookupSettled) return
         if (!data) {
@@ -318,11 +329,25 @@ export default function RoomView() {
 
     window.addEventListener('online', handleOnline)
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    void loadRoom()
+    unsubscribeRoomCode = subscribeToRoomCode(id, {
+      onRoom: (data) => {
+        if (!active || document.visibilityState === 'hidden' || navigator.onLine === false) return
+        finishLookup()
+        setResolvedRoom(data)
+        setRoomLookupResolved(true)
+        setLoadedRoomKey(roomKey)
+        setRoomToast(null)
+      },
+      onMissing: handleRoomMissing,
+      onError: handleRoomFailure,
+    })
+    if (navigator.onLine === false) handleRoomFailure(new Error('The device is offline.'))
+    else void loadRoom()
 
     return () => {
       active = false
       clearRetryTimers()
+      unsubscribeRoomCode?.()
       window.removeEventListener('online', handleOnline)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
@@ -330,6 +355,7 @@ export default function RoomView() {
 
   useEffect(() => {
     setPresenceReady(false)
+    roomPresenceReadyRef.current = false
     setReadyRoomKey(null)
     setRoomMembers([])
     if (!id || !user?.uid || !roomLookupResolved || loadedRoomKey !== roomKey) return undefined
@@ -358,6 +384,7 @@ export default function RoomView() {
           if (!active) return
           setRoomMembers(members)
           setPresenceReady(true)
+          roomPresenceReadyRef.current = true
           setReadyRoomKey(roomKey)
           setRoomToast(null)
         },
@@ -369,6 +396,12 @@ export default function RoomView() {
           title: 'Room not in your account',
           message: 'Add this room to your account first.',
         }),
+        onRoomMissing: () => {
+          void cleanupDeletedJoinedRoom(user.uid, id).catch(() => {})
+          redirectWithToast(roomPresenceReadyRef.current
+            ? { type: 'error', title: 'Room deleted', message: 'This room was deleted.' }
+            : { type: 'error', title: 'Room unavailable', message: 'This room could not be found.' })
+        },
         onFull: () => redirectWithToast({
           type: 'error',
           title: 'Room is full',
@@ -407,7 +440,7 @@ export default function RoomView() {
       if (roomPresenceControllerRef.current === controller) roomPresenceControllerRef.current = null
       void controller?.stop()
     }
-  }, [id, user?.uid, roomLookupResolved, loadedRoomKey, roomKey, resolvedRoom, navigate])
+  }, [id, user?.uid, roomLookupResolved, loadedRoomKey, roomKey, resolvedRoom?.maxMembers, navigate])
 
   const room = {
     id: id || '',

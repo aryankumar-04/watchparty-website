@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { ArrowDown, Check, CheckCheck, CircleAlert, Clock3, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleAlert, Clock3, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   DEFAULT_ROOM_AVATAR_URL,
   getRoomAvatarKey,
   hasRoomAvatarImageData,
   resolveRoomAvatarSource,
 } from '../../services/roomCache'
+import { SlowModeSlider } from './RoomMembersSheet'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgAddUser = ({ className = 'w-6 h-6' }) => (
@@ -104,6 +106,15 @@ const SAMPLE_GIFS = [
   { id: 'mindblown', label: 'Mind Blown', url: '\u{1F92F}\u{2728}', text: '[GIF: Mind Blown]' },
 ]
 
+function formatSlowModeCountdown(milliseconds) {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  return `${Math.floor(totalSeconds / 60)}:${String(seconds).padStart(2, '0')}`
+}
+
 export default function RoomRightPanel({
   room = null,
   onClose,
@@ -121,7 +132,7 @@ export default function RoomRightPanel({
   onSendMessage = () => {},
   onRetryMessage = () => {},
   canManageSlowMode = false,
-  slowModeIntervalMs = 2000,
+  slowModeIntervalSeconds = 2,
   onSlowModeChange = () => {},
   canModerateChat = false,
   onEditMessage = () => Promise.resolve(),
@@ -151,7 +162,8 @@ export default function RoomRightPanel({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [showGifPicker, setShowGifPicker] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [openMessageMenuId, setOpenMessageMenuId] = useState(null)
+  const [isRoomSettingsOpen, setIsRoomSettingsOpen] = useState(false)
+  const [activeMessageMenu, setActiveMessageMenu] = useState(null)
   const [canHoverMessages, setCanHoverMessages] = useState(false)
   const [editingMessageId, setEditingMessageId] = useState(null)
   const [editDraft, setEditDraft] = useState('')
@@ -162,11 +174,19 @@ export default function RoomRightPanel({
   const [feedAtBottom, setFeedAtBottom] = useState(true)
   const [newMessageCount, setNewMessageCount] = useState(0)
   const feedRef = useRef(null)
+  const inputRef = useRef(null)
+  const shouldRestoreInputFocusRef = useRef(false)
+  const cooldownWasActiveRef = useRef(false)
   const feedAtBottomRef = useRef(true)
   const renderedMessageCountRef = useRef(0)
   const pendingPrependScrollRef = useRef(null)
   const loadingOlderRef = useRef(false)
+  const lastFeedScrollRef = useRef({ top: 0, time: 0 })
   const menuRef = useRef(null)
+  const messageActionMenuRef = useRef(null)
+  const touchLongPressTimerRef = useRef(null)
+  const touchLongPressOriginRef = useRef(null)
+  const touchLongPressHandledRef = useRef(null)
   const effectiveTab = showMobileTabs ? activeMobileTab : activeTab
   const effectiveTabRef = useRef(effectiveTab)
   effectiveTabRef.current = effectiveTab
@@ -216,12 +236,14 @@ export default function RoomRightPanel({
     const handleOutsideClick = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setIsMenuOpen(false)
+        setIsRoomSettingsOpen(false)
       }
     }
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setIsMenuOpen(false)
+        setIsRoomSettingsOpen(false)
       }
     }
 
@@ -232,6 +254,63 @@ export default function RoomRightPanel({
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [isMenuOpen])
+
+  useEffect(() => {
+    if (!activeMessageMenu) return undefined
+    const closeMessageMenu = (event) => {
+      if (event?.target?.closest?.('[data-message-action-trigger]')) return
+      if (messageActionMenuRef.current?.contains(event?.target)) return
+      setActiveMessageMenu(null)
+    }
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setActiveMessageMenu(null)
+    }
+    document.addEventListener('pointerdown', closeMessageMenu)
+    document.addEventListener('scroll', closeMessageMenu, true)
+    window.addEventListener('resize', closeMessageMenu)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeMessageMenu)
+      document.removeEventListener('scroll', closeMessageMenu, true)
+      window.removeEventListener('resize', closeMessageMenu)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [activeMessageMenu])
+
+  useEffect(() => () => {
+    if (touchLongPressTimerRef.current) window.clearTimeout(touchLongPressTimerRef.current)
+    const origin = touchLongPressOriginRef.current
+    if (origin?.element) {
+      origin.element.style.userSelect = ''
+      origin.element.style.webkitUserSelect = ''
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const menu = messageActionMenuRef.current
+    if (!menu || !activeMessageMenu) return
+    const bounds = menu.getBoundingClientRect()
+    const margin = 8
+    const maxLeft = Math.max(margin, window.innerWidth - bounds.width - margin)
+    const maxTop = Math.max(margin, window.innerHeight - bounds.height - margin)
+    menu.style.left = `${Math.max(margin, Math.min(activeMessageMenu.left, maxLeft))}px`
+    menu.style.top = `${Math.max(margin, Math.min(activeMessageMenu.top, maxTop))}px`
+  }, [activeMessageMenu])
+
+  useEffect(() => {
+    const handlePointerDown = (event) => {
+      if (!inputRef.current?.contains(event.target)) shouldRestoreInputFocusRef.current = false
+    }
+    const handleFocusIn = (event) => {
+      if (event.target !== inputRef.current) shouldRestoreInputFocusRef.current = false
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('focusin', handleFocusIn)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('focusin', handleFocusIn)
+    }
+  }, [])
 
   // Use mobile tab if supplied from parent
   const previousEffectiveTabRef = useRef(effectiveTab)
@@ -325,10 +404,12 @@ export default function RoomRightPanel({
   const handleSendMessage = (e) => {
     if (e) e.preventDefault()
     if (!inputText.trim() || chatStatus !== 'joined' || cooldownRemainingMs > 0) return
+    shouldRestoreInputFocusRef.current = true
     onSendMessage(inputText)
     setInputText('')
     setShowEmojiPicker(false)
     setShowGifPicker(false)
+    inputRef.current?.focus({ preventScroll: true })
   }
 
   const handleAddEmoji = (emoji) => {
@@ -342,27 +423,112 @@ export default function RoomRightPanel({
   }
 
   const isChatConnected = chatStatus === 'joined'
-  const isInputDisabled = !isChatConnected || cooldownRemainingMs > 0
-  const cooldownSeconds = Math.ceil(cooldownRemainingMs / 1000)
-  const slowModeRate = Number((1000 / Math.max(2000, slowModeIntervalMs)).toFixed(1))
+  const isInputDisabled = !isChatConnected
+  const canSendMessage = isChatConnected && cooldownRemainingMs <= 0
+  const cooldownCountdown = formatSlowModeCountdown(cooldownRemainingMs)
   const inputPlaceholder = cooldownRemainingMs > 0
-    ? `Slow mode ${slowModeRate} msg/s · try again in ${cooldownSeconds}s`
+    ? 'Message'
     : chatStatus === 'connecting' || chatStatus === 'reconnecting'
       ? 'Connecting…'
       : chatStatus === 'joined'
-        ? `Type a message · ${slowModeRate} msg/s`
+        ? 'Message'
         : 'Chat unavailable'
 
+  useEffect(() => {
+    if (cooldownRemainingMs > 0) {
+      cooldownWasActiveRef.current = true
+      return
+    }
+    if (!cooldownWasActiveRef.current) return
+    cooldownWasActiveRef.current = false
+    if (!shouldRestoreInputFocusRef.current) return
+    const isTouchDevice = window.matchMedia?.('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0
+    if (isTouchDevice) {
+      shouldRestoreInputFocusRef.current = false
+      return
+    }
+    if (document.activeElement === document.body) inputRef.current?.focus({ preventScroll: true })
+    shouldRestoreInputFocusRef.current = false
+  }, [cooldownRemainingMs])
+
   const handleFeedScroll = () => {
+    clearTouchLongPress()
     const feed = feedRef.current
     if (!feed) return
+    const now = performance.now()
+    const previous = lastFeedScrollRef.current
+    const elapsed = Math.max(16, now - previous.time)
+    const upwardSpeed = Math.max(0, previous.top - feed.scrollTop) / elapsed
+    lastFeedScrollRef.current = { top: feed.scrollTop, time: now }
     const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 48
     feedAtBottomRef.current = atBottom
     setFeedAtBottom(atBottom)
     if (atBottom) setNewMessageCount(0)
-    if (feed.scrollTop <= 24 && hasOlderHistory && !loadingOlderRef.current) {
+    const loadThreshold = Math.min(300, 24 + Math.round(upwardSpeed * 500))
+    if (feed.scrollTop <= loadThreshold && hasOlderHistory && !loadingOlderRef.current) {
       void handleLoadOlder()
     }
+  }
+
+  const openMessageMenuAt = (messageId, left, top) => {
+    setActiveMessageMenu({ messageId, left, top })
+  }
+
+  const clearTouchLongPress = (event) => {
+    const origin = touchLongPressOriginRef.current
+    if (!origin) return
+    if (event && origin && event.pointerId !== origin.pointerId) return
+    if (touchLongPressTimerRef.current) window.clearTimeout(touchLongPressTimerRef.current)
+    touchLongPressTimerRef.current = null
+    if (origin?.element) {
+      origin.element.style.userSelect = ''
+      origin.element.style.webkitUserSelect = ''
+    }
+    touchLongPressOriginRef.current = null
+  }
+
+  const handleMessagePointerDown = (event, messageId, canOpenMenu) => {
+    touchLongPressHandledRef.current = null
+    if (event.pointerType !== 'touch' || !canOpenMenu || event.target.closest?.('button, input, textarea')) return
+    clearTouchLongPress()
+    const origin = {
+      messageId,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      element: event.currentTarget,
+    }
+    touchLongPressOriginRef.current = origin
+    event.currentTarget.style.userSelect = 'none'
+    event.currentTarget.style.webkitUserSelect = 'none'
+    touchLongPressTimerRef.current = window.setTimeout(() => {
+      if (touchLongPressOriginRef.current !== origin) return
+      touchLongPressHandledRef.current = { messageId, expiresAt: Date.now() + 1500 }
+      openMessageMenuAt(messageId, origin.x, origin.y)
+    }, 500)
+  }
+
+  const handleMessagePointerMove = (event) => {
+    const origin = touchLongPressOriginRef.current
+    if (!origin || event.pointerId !== origin.pointerId) return
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) clearTouchLongPress(event)
+  }
+
+  const handleMessageContextMenu = (event, messageId, canOpenMenu) => {
+    const origin = touchLongPressOriginRef.current
+    if (origin?.messageId === messageId) {
+      event.preventDefault()
+      touchLongPressHandledRef.current = { messageId, expiresAt: Date.now() + 1500 }
+      openMessageMenuAt(messageId, origin.x, origin.y)
+      return
+    }
+    if (touchLongPressHandledRef.current?.messageId === messageId && touchLongPressHandledRef.current.expiresAt > Date.now()) {
+      event.preventDefault()
+      return
+    }
+    if (!canHoverMessages || !canOpenMenu || event.target.closest?.('button, input, textarea')) return
+    event.preventDefault()
+    openMessageMenuAt(messageId, event.clientX, event.clientY)
   }
 
   const handleLoadOlder = async () => {
@@ -450,8 +616,8 @@ export default function RoomRightPanel({
                 <span className="text-base font-semibold text-white leading-tight truncate max-w-[150px]">
                   {currentRoom.name}
                 </span>
-                <span className="text-xs text-[#57c95c] flex items-center gap-1.5 font-medium mt-0.5">
-                  <span className="w-2 h-2 rounded-full bg-[#57c95c] inline-block" />
+                <span className="text-sm text-[#57c95c] flex items-center gap-1.5 font-medium mt-0.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#57c95c] inline-block" />
                   {currentRoom.onlineCount} online
                 </span>
               </div>
@@ -475,6 +641,7 @@ export default function RoomRightPanel({
                   onClick={(e) => {
                     e.stopPropagation()
                     setIsMenuOpen((prev) => !prev)
+                    setIsRoomSettingsOpen(false)
                   }}
                   className="p-1.5 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
                   title="Room options"
@@ -484,7 +651,7 @@ export default function RoomRightPanel({
                 </button>
 
                 {/* Image 3 style Room Options Dropdown */}
-                {isMenuOpen && (
+                {isMenuOpen && !isRoomSettingsOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className="absolute right-0 top-full mt-2 min-w-[200px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn select-none"
@@ -512,15 +679,18 @@ export default function RoomRightPanel({
                     </button>
 
                     {/* 3. Room settings */}
-                    <button
-                      type="button"
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
-                    >
-                      <span>Room settings</span>
-                      <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
-                        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
-                      </svg>
-                    </button>
+                    {canManageSlowMode && (
+                      <button
+                        type="button"
+                        onClick={() => setIsRoomSettingsOpen(true)}
+                        className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      >
+                        <span>Room settings</span>
+                        <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                          <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c-.22-.08-.47 0-.59.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+                        </svg>
+                      </button>
+                    )}
 
                     {/* 4. Members */}
                     <button
@@ -566,6 +736,29 @@ export default function RoomRightPanel({
                         <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
                       </svg>
                     </button>
+                  </div>
+                )}
+                {isMenuOpen && isRoomSettingsOpen && canManageSlowMode && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute right-0 top-full mt-2 max-h-[calc(100dvh-6rem)] w-[280px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-[8px] border border-white/10 bg-[#1a1b20] p-3 shadow-2xl z-[501] animate-fadeIn select-none"
+                  >
+                    <div className="mb-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsRoomSettingsOpen(false)}
+                        className="flex h-7 w-7 items-center justify-center rounded text-white/65 transition-colors hover:bg-white/[0.08] hover:text-white"
+                        aria-label="Back to room options"
+                        title="Back"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
+                      <span className="font-plein text-sm font-semibold text-white">Slow Mode</span>
+                    </div>
+                    <SlowModeSlider
+                      slowModeIntervalSeconds={slowModeIntervalSeconds}
+                      onSlowModeChange={onSlowModeChange}
+                    />
                   </div>
                 )}
               </div>
@@ -619,69 +812,98 @@ export default function RoomRightPanel({
                 const messageTime = Number.isFinite(Number(msg.serverTimeMs))
                   ? new Date(Number(msg.serverTimeMs)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
                   : ''
-                return (
+                const messageMeta = (
+                  <span className="float-right ml-2 mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-none text-white/45">
+                    {msg.editedAt && <span>Edited</span>}
+                    {messageTime && <span>{messageTime}</span>}
+                    {isOwnMessage && messageStatus === 'sending' && <Clock3 aria-label="Sending" className="h-3.5 w-3.5 text-white/50" />}
+                    {isOwnMessage && messageStatus === 'sent' && <Check aria-label="Sent" className="h-4 w-4 text-[#a888ff]" />}
+                    {isOwnMessage && messageStatus === 'delivered' && <CheckCheck aria-label="Delivered" className="h-5 w-5 text-[#a888ff]" />}
+                    {isOwnMessage && messageStatus === 'failed' && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <CircleAlert aria-label="Failed" className="h-3.5 w-3.5 text-[#e66868]" />
+                        <button type="button" onClick={() => onRetryMessage(msg)} className="text-xs text-[#a888ff] underline hover:text-white">Retry</button>
+                      </span>
+                    )}
+                  </span>
+                )
+                const canOpenMessageMenu = (canEdit || canDelete) && editingMessageId !== msg.id
+                const messageMenuIsOpen = activeMessageMenu?.messageId === msg.id
+                const messageActions = canOpenMessageMenu ? (
+                  <>
+                    <button
+                      type="button"
+                      data-message-action-trigger
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        if (messageMenuIsOpen) {
+                          setActiveMessageMenu(null)
+                          return
+                        }
+                        const bounds = event.currentTarget.getBoundingClientRect()
+                        openMessageMenuAt(msg.id, bounds.right - 160, bounds.bottom + 4)
+                      }}
+                      className={`absolute right-1 top-1 z-20 flex h-6 w-6 items-center justify-center rounded text-white/60 hover:bg-white/[0.1] hover:text-white ${canHoverMessages ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'} transition-opacity`}
+                      title="Message actions"
+                      aria-label="Message actions"
+                      aria-expanded={messageMenuIsOpen}
+                    >
+                      <MoreVertical className="h-4 w-4" />
+                    </button>
+                    {messageMenuIsOpen && createPortal(
+                      <div
+                        ref={messageActionMenuRef}
+                        role="menu"
+                        className="fixed z-[1200] min-w-[160px] rounded-[8px] border border-white/10 bg-[#1a1b20] py-1 shadow-2xl"
+                        style={{ left: activeMessageMenu.left, top: activeMessageMenu.top }}
+                      >
+                        {canEdit && <button type="button" role="menuitem" onClick={() => { setEditDraft(msg.text); setEditingMessageId(msg.id); setEditFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-white/85 hover:bg-white/[0.08]"><Pencil className="h-3.5 w-3.5" /><span>Edit Message</span></button>}
+                        {canDelete && <button type="button" role="menuitem" onClick={() => { setDeleteConfirmId(msg.id); setDeleteFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#e66868] hover:bg-white/[0.08]"><Trash2 className="h-3.5 w-3.5" /><span>Delete Message</span></button>}
+                      </div>,
+                      document.body,
+                      'chat-message-actions',
+                    )}
+                  </>
+                ) : null
+                const messageBubble = (
                   <div
-                    key={msg.id}
-                    className={`group relative flex w-full items-start gap-2.5 rounded-md p-1 transition-colors hover:bg-white/[0.035] ${isOwnMessage ? 'justify-end text-right' : 'justify-start text-left'}`}
+                    className={`relative inline-block min-w-0 max-w-[85%] rounded-xl px-3 py-2 text-left transition-colors ${isOwnMessage ? 'bg-white/[0.08] hover:bg-white/[0.12]' : 'bg-black/[0.18] hover:bg-black/[0.24]'}`}
+                    onPointerDown={(event) => handleMessagePointerDown(event, msg.id, canOpenMessageMenu)}
+                    onPointerMove={handleMessagePointerMove}
+                    onPointerUp={clearTouchLongPress}
+                    onPointerCancel={clearTouchLongPress}
+                    onContextMenu={(event) => handleMessageContextMenu(event, msg.id, canOpenMessageMenu)}
+                    style={{ touchAction: 'pan-y' }}
                   >
+                    {messageActions}
+                    {editingMessageId === msg.id ? (
+                      <div className="flex w-full min-w-0 flex-col gap-1.5">
+                        <input autoFocus value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="w-full select-text rounded-md border border-white/10 bg-[#17181c] px-2 py-1 text-left text-sm text-white outline-none focus:border-[#a888ff]/60" aria-label="Edit message" />
+                        <div className="flex items-center gap-2">
+                          <button type="button" onClick={() => setEditingMessageId(null)} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
+                          <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{msg.name}</div>
+                        <p className="mt-0.5 break-words whitespace-pre-wrap text-left text-base leading-relaxed text-white/90">{msg.text}{messageMeta}</p>
+                      </>
+                    )}
+                  </div>
+                )
+                return (
+                  <div key={msg.id} className="group relative flex w-full items-start gap-2.5 p-1">
                     {isOwnMessage ? (
                       <>
-                        <div className="flex min-w-0 max-w-[calc(100%-52px)] flex-col items-end">
-                          <div className="flex max-w-full items-center justify-end gap-2">
-                            <span className="text-base font-semibold text-[#a888ff] truncate">{msg.name}</span>
-                            <span className="text-xs text-white/40 flex-shrink-0">{messageTime}</span>
-                            {messageStatus === 'sending' && <Clock3 aria-label="Sending" className="w-3 h-3 text-white/50 flex-shrink-0" />}
-                            {messageStatus === 'sent' && <Check aria-label="Sent" className="w-3 h-3 text-white/60 flex-shrink-0" />}
-                            {messageStatus === 'delivered' && <CheckCheck aria-label="Delivered" className="w-3.5 h-3.5 text-[#a888ff] flex-shrink-0" />}
-                            {messageStatus === 'failed' && (
-                              <span className="inline-flex items-center gap-1.5 flex-shrink-0">
-                                <CircleAlert aria-label="Failed" className="w-3 h-3 text-[#e66868]" />
-                                <button type="button" onClick={() => onRetryMessage(msg)} className="text-xs text-[#a888ff] hover:text-white underline">Retry</button>
-                              </span>
-                            )}
-                          </div>
-                          {editingMessageId === msg.id ? (
-                            <div className="mt-1 flex w-full flex-col items-end gap-1.5">
-                              <input autoFocus value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="w-full select-text rounded-md border border-white/10 bg-[#17181c] px-2 py-1 text-left text-sm text-white outline-none focus:border-[#a888ff]/60" aria-label="Edit message" />
-                              <div className="flex items-center gap-2">
-                                <button type="button" onClick={() => setEditingMessageId(null)} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
-                                <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <p className="text-base text-white/90 mt-0.5 leading-relaxed break-words whitespace-pre-wrap">{msg.text}</p>
-                              {msg.editedAt && <span className="mt-0.5 text-[11px] text-white/40">(edited)</span>}
-                            </>
-                          )}
-                        </div>
-                        <img src={msg.avatar} alt={msg.name || 'Your avatar'} className="w-10 h-10 rounded-full object-cover flex-shrink-0 mt-0.5" />
+                        <div className="flex min-w-0 flex-1 justify-end">{messageBubble}</div>
+                        <img src={msg.avatar} alt={msg.name || 'Your avatar'} className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-full object-cover" />
                       </>
                     ) : (
                       <>
-                        <img src={msg.avatar} alt={msg.name || 'Member avatar'} className="w-10 h-10 rounded-full object-cover flex-shrink-0 mt-0.5" />
-                        <div className="flex min-w-0 max-w-[calc(100%-52px)] flex-col items-start">
-                          <div className="flex max-w-full items-center gap-2">
-                            <span className="text-base font-semibold text-[#a888ff] truncate">{msg.name}</span>
-                            <span className="text-xs text-white/40 flex-shrink-0">{messageTime}</span>
-                          </div>
-                          <p className="text-base text-white/90 mt-0.5 leading-relaxed break-words whitespace-pre-wrap">{msg.text}</p>
-                          {msg.editedAt && <span className="mt-0.5 text-[11px] text-white/40">(edited)</span>}
-                        </div>
+                        <img src={msg.avatar} alt={msg.name || 'Member avatar'} className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-full object-cover" />
+                        <div className="flex min-w-0 flex-1 justify-start">{messageBubble}</div>
                       </>
-                    )}
-                    {(canEdit || canDelete) && editingMessageId !== msg.id && (
-                      <div className={`absolute right-1 top-1 z-20 ${canHoverMessages ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'} transition-opacity`}>
-                        <button type="button" onClick={() => setOpenMessageMenuId((current) => current === msg.id ? null : msg.id)} className="flex h-7 w-7 items-center justify-center rounded text-white/60 hover:bg-white/[0.1] hover:text-white" title="Message actions" aria-label="Message actions" aria-expanded={openMessageMenuId === msg.id}>
-                          <MoreVertical className="h-4 w-4" />
-                        </button>
-                        {openMessageMenuId === msg.id && (
-                          <div className="absolute right-0 top-full mt-1 min-w-[160px] rounded-[8px] border border-white/10 bg-[#1a1b20] py-1 shadow-2xl">
-                            {canEdit && <button type="button" onClick={() => { setEditDraft(msg.text); setEditingMessageId(msg.id); setEditFailedId(null); setOpenMessageMenuId(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-white/85 hover:bg-white/[0.08]"><Pencil className="h-3.5 w-3.5" /><span>Edit Message</span></button>}
-                            {canDelete && <button type="button" onClick={() => { setDeleteConfirmId(msg.id); setDeleteFailedId(null); setOpenMessageMenuId(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#e66868] hover:bg-white/[0.08]"><Trash2 className="h-3.5 w-3.5" /><span>Delete Message</span></button>}
-                          </div>
-                        )}
-                      </div>
                     )}
                     {deleteConfirmId === msg.id && (
                       <div className={`absolute ${isOwnMessage ? 'right-12' : 'left-12'} top-full z-30 mt-1 flex items-center gap-2 rounded-md border border-white/10 bg-[#1a1b20] px-2.5 py-2 shadow-xl`}>
@@ -803,14 +1025,15 @@ export default function RoomRightPanel({
             className="h-16 px-4 flex items-center justify-between"
           >
             <input
+              ref={inputRef}
               type="text"
               placeholder={inputPlaceholder}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               disabled={isInputDisabled}
-              title={`Slow mode: ${slowModeRate} messages per second`}
-              aria-label={`Type a chat message. Slow mode is ${slowModeRate} messages per second.`}
-              className="bg-transparent text-white text-sm w-full outline-none placeholder:text-white/40 min-w-0 font-sans disabled:cursor-not-allowed"
+              title="Type a message"
+              aria-label="Type a chat message"
+              className="min-w-0 w-full bg-transparent font-sans text-lg text-white outline-none placeholder:text-white/40 disabled:cursor-not-allowed"
             />
 
             <div className="flex items-center gap-2 text-white/50 flex-shrink-0 ml-3">
@@ -846,20 +1069,32 @@ export default function RoomRightPanel({
                 <SvgEmoji className="w-5 h-5 fill-current" />
               </button>
 
+              {!isMobile && cooldownRemainingMs > 0 && (
+                <span className="min-w-[3.5rem] text-center text-sm font-semibold text-white/75" aria-live="off">
+                  {cooldownCountdown}
+                </span>
+              )}
+
               {/* Send Arrow Button with exact SVG (Mobile View only) */}
               {isMobile && (
-                <button
-                  type="submit"
-                  disabled={!inputText.trim() || isInputDisabled}
-                  className={`p-1.5 rounded transition-all cursor-pointer ${
-                    inputText.trim() && !isInputDisabled
-                      ? 'text-[#a888ff] hover:text-white'
-                      : 'text-white/20 cursor-not-allowed'
-                  }`}
-                  title="Send message"
-                >
-                  <SvgSend className="w-5 h-5 fill-current" />
-                </button>
+                cooldownRemainingMs > 0 ? (
+                  <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">
+                    {cooldownCountdown}
+                  </span>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!inputText.trim() || !canSendMessage}
+                    className={`p-1.5 rounded transition-all cursor-pointer ${
+                      inputText.trim() && canSendMessage
+                        ? 'text-[#a888ff] hover:text-white'
+                        : 'text-white/20 cursor-not-allowed'
+                    }`}
+                    title="Send message"
+                  >
+                    <SvgSend className="w-5 h-5 fill-current" />
+                  </button>
+                )
               )}
             </div>
           </form>

@@ -1,6 +1,6 @@
-import React, { memo, useEffect, useMemo } from 'react'
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
 import Avatar from '../common/Avatar'
 import {
   getRoomMemberRole,
@@ -58,12 +58,104 @@ const MemberListRow = memo(function MemberListRow({
   )
 })
 
+export const SLOW_MODE_STEPS = Object.freeze([
+  { seconds: 2, label: '2s', description: '2 seconds' },
+  { seconds: 5, label: '5s', description: '5 seconds' },
+  { seconds: 10, label: '10s', description: '10 seconds' },
+  { seconds: 30, label: '30s', description: '30 seconds' },
+  { seconds: 60, label: '1m', description: 'minute' },
+  { seconds: 300, label: '5m', description: '5 minutes' },
+  { seconds: 900, label: '15m', description: '15 minutes' },
+  { seconds: 3600, label: '1h', description: 'hour' },
+])
+
+export function SlowModeSlider({ slowModeIntervalSeconds = 2, onSlowModeChange = () => {} }) {
+  const selectedIndex = Math.max(0, SLOW_MODE_STEPS.findIndex((step) => step.seconds === slowModeIntervalSeconds))
+  const [draftIndex, setDraftIndex] = useState(selectedIndex)
+  const [isSaving, setIsSaving] = useState(false)
+  const draftIndexRef = useRef(selectedIndex)
+  const savingRef = useRef(false)
+
+  useEffect(() => {
+    draftIndexRef.current = selectedIndex
+    setDraftIndex(selectedIndex)
+  }, [selectedIndex])
+
+  const updateDraft = (value) => {
+    const nextIndex = Math.max(0, Math.min(SLOW_MODE_STEPS.length - 1, Number(value)))
+    draftIndexRef.current = nextIndex
+    setDraftIndex(nextIndex)
+  }
+  const commitDraft = async () => {
+    const nextIndex = draftIndexRef.current
+    const nextStep = SLOW_MODE_STEPS[nextIndex]
+    if (!nextStep || nextStep.seconds === slowModeIntervalSeconds || savingRef.current) return
+    savingRef.current = true
+    setIsSaving(true)
+    try {
+      const result = await onSlowModeChange(nextStep.seconds)
+      if (result === false) throw new Error('Slow mode was not saved.')
+    } catch {
+      draftIndexRef.current = selectedIndex
+      setDraftIndex(selectedIndex)
+    } finally {
+      savingRef.current = false
+      setIsSaving(false)
+    }
+  }
+  const visibleIndex = isSaving ? selectedIndex : draftIndex
+  const progress = (visibleIndex / (SLOW_MODE_STEPS.length - 1)) * 100
+  const selectedStep = SLOW_MODE_STEPS[visibleIndex]
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-8 gap-0.5">
+        {SLOW_MODE_STEPS.map((step, index) => (
+          <span
+            key={step.seconds}
+            className={`text-center font-plein text-[10px] font-semibold leading-none ${index === visibleIndex ? 'text-[#a888ff]' : 'text-white/45'}`}
+          >
+            {step.label}
+          </span>
+        ))}
+      </div>
+      <div className="relative flex h-6 items-center px-1">
+        <div className="absolute left-1 right-1 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/20">
+          <span className="absolute inset-y-0 left-0 rounded-full bg-[#a888ff]" style={{ width: `${progress}%` }} />
+        </div>
+        <div className="pointer-events-none absolute left-1 right-1 top-1/2 flex -translate-y-1/2 justify-between">
+          {SLOW_MODE_STEPS.map((step, index) => (
+            <span key={step.seconds} className={`h-2 w-2 rounded-full ${index <= visibleIndex ? 'bg-[#a888ff]' : 'bg-white/35'}`} />
+          ))}
+        </div>
+        <input
+          type="range"
+          min="0"
+          max={SLOW_MODE_STEPS.length - 1}
+          step="1"
+          value={visibleIndex}
+          onChange={(event) => updateDraft(event.target.value)}
+          onPointerUp={() => void commitDraft()}
+          onKeyUp={() => void commitDraft()}
+          disabled={isSaving}
+          aria-label="Slow mode interval"
+          aria-valuetext={`1 message every ${selectedStep.description}`}
+          aria-busy={isSaving}
+          className="relative z-10 h-6 w-full cursor-pointer appearance-none bg-transparent accent-[#a888ff] disabled:cursor-wait"
+        />
+      </div>
+      <p className="font-plein text-xs text-white/55" aria-live="polite">
+        1 message every {selectedStep.description}
+      </p>
+    </div>
+  )
+}
+
 export function MobileRoomMembersMenu({
   children,
   onOpenMembers,
+  onOpenSettings = () => {},
   canManageSlowMode = false,
-  slowModeIntervalMs = 2000,
-  onSlowModeChange = () => {},
 }) {
   const [isOpen, setIsOpen] = React.useState(false)
   const menuRef = React.useRef(null)
@@ -117,29 +209,93 @@ export function MobileRoomMembersMenu({
             </svg>
           </button>
           {canManageSlowMode && (
-            <div className="border-t border-white/[0.08] mt-1 pt-1">
-              <div className="px-3.5 py-1.5 font-plein text-[11px] font-semibold uppercase tracking-wide text-white/45">Slow mode</div>
-              {[{ intervalMs: 2000, label: '0.5 messages / second' }, { intervalMs: 3334, label: '0.3 messages / second' }, { intervalMs: 5000, label: '0.2 messages / second' }].map((option) => (
-                <button
-                  key={option.intervalMs}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={slowModeIntervalMs === option.intervalMs}
-                  onClick={() => {
-                    setIsOpen(false)
-                    onSlowModeChange(option.intervalMs)
-                  }}
-                  className={`flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-3.5 py-2 text-left font-plein text-sm font-medium transition-colors hover:bg-white/[0.08] ${slowModeIntervalMs === option.intervalMs ? 'text-[#a888ff]' : 'text-white/80'}`}
-                >
-                  <span>{option.label}</span>
-                  {slowModeIntervalMs === option.intervalMs && <span aria-hidden="true" className="ml-3 text-[#a888ff]">✓</span>}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsOpen(false)
+                onOpenSettings()
+              }}
+              className="flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-3.5 py-2 text-left font-plein text-sm font-medium text-white/80 transition-colors hover:bg-white/[0.08]"
+            >
+              <span>Room settings</span>
+              <svg className="ml-3 h-4 w-4 shrink-0 fill-current text-white/70" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+              </svg>
+            </button>
           )}
         </div>
       )}
     </div>
+  )
+}
+
+export function RoomSettingsSheet({
+  slowModeIntervalSeconds = 2,
+  onSlowModeChange = () => {},
+  onClose,
+}) {
+  useEffect(() => {
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [onClose])
+
+  if (typeof document === 'undefined') return null
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/70 sm:items-center"
+      style={{
+        paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)',
+        paddingRight: 'max(env(safe-area-inset-right, 0px), 0.75rem)',
+        paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 0.75rem)',
+        paddingLeft: 'max(env(safe-area-inset-left, 0px), 0.75rem)',
+      }}
+      onClick={onClose}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="room-settings-title"
+        className="w-full max-w-lg overflow-y-auto rounded-t-xl border border-white/10 bg-[#1e1f25] shadow-2xl animate-fadeIn sm:rounded-xl"
+        style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem)' }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white"
+              aria-label="Back to room"
+              title="Back"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h2 id="room-settings-title" className="font-lato text-base font-semibold text-white">Slow Mode</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white"
+            aria-label="Close room settings"
+            title="Close"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <div className="px-4 py-5">
+          <SlowModeSlider
+            slowModeIntervalSeconds={slowModeIntervalSeconds}
+            onSlowModeChange={onSlowModeChange}
+          />
+        </div>
+      </section>
+    </div>,
+    document.body,
   )
 }
 

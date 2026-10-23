@@ -106,9 +106,11 @@ function attemptJoin(session) {
     session.callbacks.onHistory?.(Array.isArray(response.history) ? response.history : [], {
       cursor: response.historyCursor || null,
       hasOlder: Boolean(response.hasOlder),
-      deliveredMessageIds: Array.isArray(response.deliveredMessageIds) ? response.deliveredMessageIds : [],
+      cooldownRemainingMs: Number.isFinite(response.cooldownRemainingMs)
+        ? Math.max(0, response.cooldownRemainingMs)
+        : 0,
     })
-    session.callbacks.onSlowMode?.(response.slowModeIntervalMs || 2000)
+    session.callbacks.onSlowMode?.(response.slowModeIntervalSeconds || 2)
     const nextDeliveryStreamId = response.deliveryStreamId || null
     if (session.deliveryStreamId !== nextDeliveryStreamId) {
       session.pendingDeliveryAck = 0
@@ -212,9 +214,9 @@ function addSocketListeners(session) {
       if (!session.active || !messageId || (streamId && streamId !== session.deliveryStreamId)) return
       try { session.callbacks.onDelivered?.(messageId) } catch { /* Keep transport listeners isolated. */ }
     },
-    slowMode: ({ intervalMs }) => {
+    slowMode: ({ intervalSeconds }) => {
       if (!session.active) return
-      try { session.callbacks.onSlowMode?.(intervalMs) } catch { /* Keep transport listeners isolated. */ }
+      try { session.callbacks.onSlowMode?.(intervalSeconds) } catch { /* Keep transport listeners isolated. */ }
     },
     error: (payload) => {
       if (!session.active || !payload?.message) return
@@ -416,8 +418,8 @@ export function loadOlderRoomChat(cursor) {
   return requestJoinedRoomEvent('chat:history-older', { cursor })
 }
 
-export function setRoomChatSlowMode(intervalMs) {
-  return requestJoinedRoomEvent('chat:slow-mode', { intervalMs })
+export function setRoomChatSlowMode(intervalSeconds) {
+  return requestJoinedRoomEvent('chat:slow-mode', { intervalSeconds })
 }
 
 export function requestRoomChatDeletion(roomCode, user, operationId = createClientTempId('delete')) {

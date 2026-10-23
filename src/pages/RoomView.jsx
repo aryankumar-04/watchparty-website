@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Upload } from 'lucide-react'
 import AppSidebar from '../components/common/AppSidebar'
 import RoomControls, { SvgPower } from '../components/room/RoomControls'
-import { MobileRoomMembersMenu, RoomMembersSheet } from '../components/room/RoomMembersSheet'
+import { MobileRoomMembersMenu, RoomMembersSheet, RoomSettingsSheet } from '../components/room/RoomMembersSheet'
 import InviteRoomDialog from '../components/room/InviteRoomDialog'
 import ShutdownRoomDialog from '../components/room/ShutdownRoomDialog'
 import { getRoomMemberRole } from '../components/room/RoomMemberAvatar'
@@ -166,13 +166,15 @@ export default function RoomView() {
   const [chatMessages, setChatMessages] = useState([])
   const [chatStatus, setChatStatus] = useState('connecting')
   const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState(0)
-  const [chatSlowModeIntervalMs, setChatSlowModeIntervalMs] = useState(2000)
+  const [chatSlowModeIntervalSeconds, setChatSlowModeIntervalSeconds] = useState(2)
   const [hasOlderChatHistory, setHasOlderChatHistory] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [isShutdownDialogOpen, setIsShutdownDialogOpen] = useState(false)
   const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false)
   const [isMembersSheetOpen, setIsMembersSheetOpen] = useState(false)
+  const [isRoomSettingsSheetOpen, setIsRoomSettingsSheetOpen] = useState(false)
   const closeMembersSheet = useCallback(() => setIsMembersSheetOpen(false), [])
+  const closeRoomSettingsSheet = useCallback(() => setIsRoomSettingsSheetOpen(false), [])
   const roomKey = `${user?.uid || ''}:${id || ''}`
   const memberProfileRef = useRef(null)
   const roomPresenceControllerRef = useRef(null)
@@ -180,6 +182,8 @@ export default function RoomView() {
   const chatTempIdPrefixRef = useRef('message')
   const pendingChatSendsRef = useRef(new Map())
   const historyCursorRef = useRef(null)
+  const historyLoadingRef = useRef(false)
+  const lastOwnChatMessageTimeRef = useRef(0)
   const chatActionOperationsRef = useRef(new Map())
   const deletedChatMessageIdsRef = useRef(new Set())
   const chatRoomKeyRef = useRef(roomKey)
@@ -202,6 +206,12 @@ export default function RoomView() {
 
   const mergeChatMessage = useCallback((message, deliveryStatus) => {
     if (!message?.id) return
+    if (message.senderUid === user?.uid && deliveryStatus === 'sent') {
+      lastOwnChatMessageTimeRef.current = Math.max(
+        lastOwnChatMessageTimeRef.current,
+        Number(message.serverTimeMs) || 0,
+      )
+    }
     if (deliveryStatus === 'sent' && message.clientTempId && pendingChatSendsRef.current.has(message.clientTempId)) {
       pendingChatSendsRef.current.set(message.clientTempId, 'confirmed')
     }
@@ -224,15 +234,19 @@ export default function RoomView() {
       }
       return updated
     })
-  }, [])
+  }, [user?.uid])
 
   const replaceChatHistory = useCallback((history, metadata = {}) => {
     historyCursorRef.current = metadata.cursor || null
     setHasOlderChatHistory(Boolean(metadata.hasOlder))
-    const delivered = new Set(metadata.deliveredMessageIds || [])
+    const historyMessages = history || []
+    const latestOwnMessageTime = historyMessages.reduce((latest, message) =>
+      message.senderUid === user?.uid ? Math.max(latest, Number(message.serverTimeMs) || 0) : latest,
+      0,
+    )
+    lastOwnChatMessageTimeRef.current = Math.max(lastOwnChatMessageTimeRef.current, latestOwnMessageTime)
     setChatMessages((previous) => {
       const next = new Map()
-      const historyMessages = history || []
       const newestHistoryTime = historyMessages.reduce((newest, message) =>
         Math.max(newest, Number(message.serverTimeMs) || 0), 0,
       )
@@ -242,7 +256,7 @@ export default function RoomView() {
         }
         next.set(message.id, {
           ...message,
-          ...(message.senderUid === user?.uid ? { deliveryStatus: delivered.has(message.id) ? 'delivered' : 'sent' } : {}),
+          ...(message.senderUid === user?.uid ? { deliveryStatus: 'delivered' } : {}),
         })
       }
       for (const message of previous) {
@@ -345,7 +359,10 @@ export default function RoomView() {
   }, [getChatActionOperationId, showChatError])
 
   const loadOlderChatHistory = useCallback(async () => {
-    if (!historyCursorRef.current || !hasOlderChatHistory) return { messages: [], hasOlder: false }
+    if (historyLoadingRef.current || !historyCursorRef.current || !hasOlderChatHistory) {
+      return { messages: [], hasOlder: hasOlderChatHistory }
+    }
+    historyLoadingRef.current = true
     try {
       const page = await loadOlderRoomChat(historyCursorRef.current)
       historyCursorRef.current = page.cursor || null
@@ -354,7 +371,7 @@ export default function RoomView() {
       setChatMessages((previous) => {
         const combined = new Map(previous.map((message) => [message.id, message]))
         for (const message of olderMessages) {
-          combined.set(message.id, { ...message, ...(message.senderUid === user?.uid ? { deliveryStatus: 'sent' } : {}) })
+          combined.set(message.id, { ...message, ...(message.senderUid === user?.uid ? { deliveryStatus: 'delivered' } : {}) })
         }
         return Array.from(combined.values()).sort((left, right) =>
           Number(left.serverTimeMs) - Number(right.serverTimeMs) || left.id.localeCompare(right.id),
@@ -364,15 +381,19 @@ export default function RoomView() {
     } catch (error) {
       showChatError(error)
       throw error
+    } finally {
+      historyLoadingRef.current = false
     }
   }, [hasOlderChatHistory, showChatError, user?.uid])
 
-  const changeChatSlowMode = useCallback(async (intervalMs) => {
+  const changeChatSlowMode = useCallback(async (intervalSeconds) => {
     try {
-      const response = await setRoomChatSlowMode(intervalMs)
-      setChatSlowModeIntervalMs(response.intervalMs)
+      const response = await setRoomChatSlowMode(intervalSeconds)
+      setChatSlowModeIntervalSeconds(response.intervalSeconds)
+      return response
     } catch (error) {
       showChatError(error)
+      throw error
     }
   }, [showChatError])
 
@@ -380,11 +401,12 @@ export default function RoomView() {
     setChatMessages([])
     setChatStatus('connecting')
     setChatCooldownUntilMs(0)
-    setChatSlowModeIntervalMs(2000)
+    setChatSlowModeIntervalSeconds(2)
     setHasOlderChatHistory(false)
     historyCursorRef.current = null
     chatActionOperationsRef.current.clear()
     deletedChatMessageIdsRef.current.clear()
+    lastOwnChatMessageTimeRef.current = 0
     chatTempIdPrefixRef.current = 'message'
     pendingChatSendsRef.current.clear()
   }, [roomKey])
@@ -396,7 +418,11 @@ export default function RoomView() {
       user,
       roomCode: id,
       onState: setChatStatus,
-      onHistory: replaceChatHistory,
+      onHistory: (history, metadata) => {
+        replaceChatHistory(history, metadata)
+        const cooldownRemainingMs = Number(metadata?.cooldownRemainingMs) || 0
+        setChatCooldownUntilMs(cooldownRemainingMs > 0 ? Date.now() + cooldownRemainingMs : 0)
+      },
       onClientTempIdPrefix: (prefix) => {
         if (typeof prefix === 'string' && prefix) chatTempIdPrefixRef.current = prefix
       },
@@ -412,7 +438,16 @@ export default function RoomView() {
       onDelivered: (messageId) => setChatMessages((previous) => previous.map((message) =>
         message.id === messageId ? { ...message, deliveryStatus: 'delivered' } : message,
       )),
-      onSlowMode: setChatSlowModeIntervalMs,
+      onSlowMode: (intervalSeconds) => {
+        const interval = Number(intervalSeconds)
+        if (!Number.isFinite(interval) || interval <= 0) return
+        setChatSlowModeIntervalSeconds(interval)
+        const lastSentAt = lastOwnChatMessageTimeRef.current
+        const remainingMs = lastSentAt
+          ? Math.max(0, interval * 1000 - (Date.now() - lastSentAt))
+          : 0
+        setChatCooldownUntilMs(remainingMs > 0 ? Date.now() + remainingMs : 0)
+      },
       onError: showChatError,
       onForcedLeave: (payload) => {
         void roomPresenceControllerRef.current?.stop()
@@ -853,7 +888,10 @@ export default function RoomView() {
   const isMobile = windowSize.width <= 768
 
   useEffect(() => {
-    if (!isMobile) setIsMembersSheetOpen(false)
+    if (!isMobile) {
+      setIsMembersSheetOpen(false)
+      setIsRoomSettingsSheetOpen(false)
+    }
   }, [isMobile])
 
   if (!roomLookupResolved || loadedRoomKey !== roomKey || !presenceReady || readyRoomKey !== roomKey) {
@@ -919,7 +957,13 @@ export default function RoomView() {
               <Link to="/rooms" className="p-1.5 -ml-1 text-white/80 hover:text-white transition-colors cursor-pointer flex-shrink-0" title="Back to Rooms">
                 <SvgBackArrow className="w-6 h-6" />
               </Link>
-              <h1 className="text-[20px] font-semibold text-white leading-tight truncate min-w-0">{room.name}</h1>
+              <div className="flex min-w-0 flex-col">
+                <h1 className="text-[20px] font-semibold text-white leading-tight truncate min-w-0">{room.name}</h1>
+                <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium leading-none text-[#57c95c]">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#57c95c]" />
+                  {room.onlineCount} online
+                </span>
+              </div>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 text-white/80">
               <button
@@ -933,9 +977,8 @@ export default function RoomView() {
               </button>
               <MobileRoomMembersMenu
                 onOpenMembers={() => setIsMembersSheetOpen(true)}
+                onOpenSettings={() => setIsRoomSettingsSheetOpen(true)}
                 canManageSlowMode={canManageSlowMode}
-                slowModeIntervalMs={chatSlowModeIntervalMs}
-                onSlowModeChange={changeChatSlowMode}
               >
                 <SvgSettingsGear className="w-5 h-5" />
               </MobileRoomMembersMenu>
@@ -976,7 +1019,7 @@ export default function RoomView() {
                 onSendMessage={submitChatMessage}
                 onRetryMessage={retryChatMessage}
                 canManageSlowMode={canManageSlowMode}
-                slowModeIntervalMs={chatSlowModeIntervalMs}
+                slowModeIntervalSeconds={chatSlowModeIntervalSeconds}
                 onSlowModeChange={changeChatSlowMode}
                 canModerateChat={canManageSlowMode}
                 onEditMessage={editChatMessage}
@@ -1033,7 +1076,7 @@ export default function RoomView() {
                 onSendMessage={submitChatMessage}
                 onRetryMessage={retryChatMessage}
                 canManageSlowMode={canManageSlowMode}
-                slowModeIntervalMs={chatSlowModeIntervalMs}
+                slowModeIntervalSeconds={chatSlowModeIntervalSeconds}
                 onSlowModeChange={changeChatSlowMode}
                 canModerateChat={canManageSlowMode}
                 onEditMessage={editChatMessage}
@@ -1080,6 +1123,13 @@ export default function RoomView() {
           ownerUsername={ownerUsername}
           controllers={controllers}
           onClose={closeMembersSheet}
+        />
+      )}
+      {isMobile && isRoomSettingsSheetOpen && canManageSlowMode && (
+        <RoomSettingsSheet
+          slowModeIntervalSeconds={chatSlowModeIntervalSeconds}
+          onSlowModeChange={changeChatSlowMode}
+          onClose={closeRoomSettingsSheet}
         />
       )}
       <ToastNotice toast={roomToast} onClose={() => setRoomToast(null)} />

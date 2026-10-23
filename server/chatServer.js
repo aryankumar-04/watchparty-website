@@ -7,7 +7,7 @@ const BATCH_ESTIMATED_BYTE_LIMIT = 400 * 1024
 const BATCH_SAVE_INTERVAL_MS = 5000
 const PRESENCE_GRACE_PERIOD_MS = 10_000
 const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
-const DEFAULT_SLOW_MODE_INTERVAL_MS = 2000
+const DEFAULT_SLOW_MODE_INTERVAL_SECONDS = 2
 const SAVE_RETRY_BASE_MS = 1000
 const SAVE_RETRY_MAX_MS = 30_000
 const SERVER_MESSAGE_TIMEOUT_MS = 30_000
@@ -23,8 +23,10 @@ const MAX_PENDING_DELIVERY_RECEIPTS = 1000
 const DELETE_BATCH_CHUNK_SIZE = 400
 const DELETE_OPERATION_CACHE_MS = 5 * 60_000
 const MAX_DELETE_OPERATION_CACHE_SIZE = 1000
-const SLOW_MODE_FIELD = 'chatSlowModeIntervalMs'
-const SLOW_MODE_INTERVALS_MS = Object.freeze([2000, 3334, 5000])
+const SLOW_MODE_SECONDS_FIELD = 'chatSlowModeIntervalSeconds'
+const LEGACY_SLOW_MODE_MS_FIELD = 'chatSlowModeIntervalMs'
+const SLOW_MODE_INTERVALS_SECONDS = Object.freeze([2, 5, 10, 30, 60, 300, 900, 3600])
+const HISTORY_PAGE_SIZE = 50
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
 const DEFAULT_AVATAR = '/assets/design/dprofile.svg'
 
@@ -79,8 +81,20 @@ function recordWindowHit(timestamps, now) {
   timestamps.push(now)
 }
 
-function messagesPerSecondForInterval(intervalMs) {
-  return Number((1000 / intervalMs).toFixed(intervalMs === 3334 ? 1 : 1))
+function normalizeSlowModeSeconds(value, fallback = DEFAULT_SLOW_MODE_INTERVAL_SECONDS, legacyMilliseconds = false) {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric) || numeric <= 0) return fallback
+  const isCurrentStep = SLOW_MODE_INTERVALS_SECONDS.includes(numeric)
+  const seconds = numeric < 1
+    ? 1 / numeric
+    : legacyMilliseconds
+      ? numeric / 1000
+      : !isCurrentStep && numeric >= 1000
+        ? numeric / 1000
+        : numeric
+  return SLOW_MODE_INTERVALS_SECONDS.reduce((closest, candidate) =>
+    Math.abs(candidate - seconds) < Math.abs(closest - seconds) ? candidate : closest,
+  SLOW_MODE_INTERVALS_SECONDS[0])
 }
 
 function errorPayload(error) {
@@ -108,12 +122,11 @@ function createRoom(code, firestore, realtimeDatabase, io, log) {
     deletedClientTempIds: new Set(),
     clientTempIdPrefix: randomBytes(8).toString('hex'),
     lastSentAtByUser: new Map(),
-    slowModeIntervalMs: DEFAULT_SLOW_MODE_INTERVAL_MS,
+    slowModeIntervalSeconds: DEFAULT_SLOW_MODE_INTERVAL_SECONDS,
     nextMessageSequence: 0,
     deliveryStreamId: randomBytes(8).toString('hex'),
     highestAckByUser: new Map(),
     deliveryReceipts: new Map(),
-    deliveredMessageIdsByUser: new Map(),
     mutationTimesByUser: new Map(),
     ownDeleteTimesByUser: new Map(),
     moderationDeleteTimesByUser: new Map(),
@@ -129,10 +142,12 @@ function createRoom(code, firestore, realtimeDatabase, io, log) {
     presenceUnsubscribe: null,
     presenceDisconnectTimers: new Map(),
     historyPromise: null,
+    historyBatchCache: new Map(),
     historyOlderCursor: null,
     hasOlderHistory: false,
     buffer: null,
     queuedBatches: [],
+    queuedBatchDeletes: [],
     flushTimer: null,
     retryTimer: null,
     retryAttempt: 0,
@@ -144,12 +159,21 @@ function createRoom(code, firestore, realtimeDatabase, io, log) {
 
 function startBuffer(room) {
   if (room.buffer) return room.buffer
-  room.buffer = { id: randomBatchId(), messages: [], clientTempIds: [], estimatedBytes: 0, nextOrdinal: 1 }
+  room.buffer = {
+    id: randomBatchId(),
+    messages: [],
+    clientTempIds: [],
+    estimatedBytes: 0,
+    nextOrdinal: 1,
+    revision: 0,
+    persistedRevision: 0,
+    persistRequested: false,
+  }
   return room.buffer
 }
 
 function makeSavedBatch(buffer) {
-  const messages = buffer.messages
+  const messages = buffer.messages.map((message) => ({ ...message }))
   if (!messages.length) return null
   return {
     id: buffer.id,
@@ -164,6 +188,39 @@ function makeSavedBatch(buffer) {
   }
 }
 
+function cacheHistoryBatch(room, batchId, data) {
+  const cached = {
+    ...data,
+    messages: (data.messages || []).map((message) => ({ ...message })),
+    clientTempIds: [...(data.clientTempIds || [])],
+  }
+  room.historyBatchCache.set(batchId, cached)
+  return cached
+}
+
+function scheduleBatchWriteRetry(room, batchId, error) {
+  room.retryAttempt += 1
+  const delay = Math.min(
+    SAVE_RETRY_MAX_MS,
+    SAVE_RETRY_BASE_MS * (2 ** Math.min(room.retryAttempt - 1, 8)),
+  )
+  room.log(`Could not save chat batch ${batchId}; it remains queued.`, error)
+  if (!room.saveErrorNotified) {
+    room.saveErrorNotified = true
+    room.io.to(room.code).emit('chat:error', {
+      code: 'history-save-failed',
+      message: 'Chat history could not be saved yet. It will retry automatically.',
+    })
+  }
+  if (!room.retryTimer) {
+    room.retryTimer = setTimeout(() => {
+      room.retryTimer = null
+      void flushQueuedBatches(room)
+    }, delay)
+    if (room.isDraining) room.retryTimer.ref?.()
+  }
+}
+
 function sealBuffer(room) {
   if (!room.buffer?.messages.length) {
     room.buffer = null
@@ -171,10 +228,16 @@ function sealBuffer(room) {
   }
   const savedBatch = makeSavedBatch(room.buffer)
   room.queuedBatches.push(savedBatch)
+  cacheHistoryBatch(room, savedBatch.id, savedBatch.data)
   room.buffer = null
   if (room.flushTimer) clearTimeout(room.flushTimer)
   room.flushTimer = null
   return true
+}
+
+function queueBatchDelete(room, batchId) {
+  if (!batchId || room.queuedBatchDeletes.includes(batchId)) return
+  room.queuedBatchDeletes.push(batchId)
 }
 
 function scheduleBufferFlush(room) {
@@ -182,7 +245,7 @@ function scheduleBufferFlush(room) {
   room.flushTimer = setTimeout(() => {
     room.flushTimer = null
     if (room.isDeleting) return
-    sealBuffer(room)
+    if (room.buffer?.messages.length) room.buffer.persistRequested = true
     void flushQueuedBatches(room)
   }, BATCH_SAVE_INTERVAL_MS)
 }
@@ -191,42 +254,75 @@ async function flushQueuedBatches(room) {
   if (room.isDeleting) return
   if (room.flushPromise) return room.flushPromise
   room.flushPromise = (async () => {
-    while (room.queuedBatches.length > 0 && !room.isDeleting) {
-      const batch = room.queuedBatches[0]
-      try {
-        await room.firestore
-          .collection('roomCodes')
-          .doc(room.code)
-          .collection('chatBatches')
-          .doc(batch.id)
-          .set(batch.data)
-        room.queuedBatches.shift()
-        room.retryAttempt = 0
-        room.saveErrorNotified = false
-        room.log(`Saved chat batch ${batch.id} for room ${room.code}.`)
-      } catch (error) {
-        room.retryAttempt += 1
-        const delay = Math.min(
-          SAVE_RETRY_MAX_MS,
-          SAVE_RETRY_BASE_MS * (2 ** Math.min(room.retryAttempt - 1, 8)),
-        )
-        room.log(`Could not save chat batch ${batch.id}; it remains queued.`, error)
-        if (!room.saveErrorNotified) {
-          room.saveErrorNotified = true
-          room.io.to(room.code).emit('chat:error', {
-            code: 'history-save-failed',
-            message: 'Chat history could not be saved yet. It will retry automatically.',
-          })
+    while (!room.isDeleting) {
+      if (room.queuedBatches.length > 0) {
+        const batch = room.queuedBatches[0]
+        try {
+          await room.firestore
+            .collection('roomCodes')
+            .doc(room.code)
+            .collection('chatBatches')
+            .doc(batch.id)
+            .set(batch.data)
+          room.queuedBatches.shift()
+          cacheHistoryBatch(room, batch.id, batch.data)
+          room.retryAttempt = 0
+          room.saveErrorNotified = false
+          room.log(`Saved chat batch ${batch.id} for room ${room.code}.`)
+        } catch (error) {
+          scheduleBatchWriteRetry(room, batch.id, error)
+          break
         }
-        if (!room.retryTimer) {
-          room.retryTimer = setTimeout(() => {
-            room.retryTimer = null
-            void flushQueuedBatches(room)
-          }, delay)
-          if (room.isDraining) room.retryTimer.ref?.()
-        }
-        break
+        continue
       }
+
+      const openBuffer = room.buffer
+      if (openBuffer?.messages.length && openBuffer.persistRequested) {
+        const revision = openBuffer.revision
+        const batch = makeSavedBatch(openBuffer)
+        try {
+          await room.firestore
+            .collection('roomCodes')
+            .doc(room.code)
+            .collection('chatBatches')
+            .doc(batch.id)
+            .set(batch.data)
+          cacheHistoryBatch(room, batch.id, batch.data)
+          room.retryAttempt = 0
+          room.saveErrorNotified = false
+          room.log(`Saved open chat batch ${batch.id} for room ${room.code}.`)
+          if (room.buffer === openBuffer) {
+            openBuffer.persistedRevision = revision
+            openBuffer.persistRequested = openBuffer.revision !== revision
+          }
+        } catch (error) {
+          scheduleBatchWriteRetry(room, batch.id, error)
+          break
+        }
+        continue
+      }
+
+      if (room.queuedBatchDeletes.length > 0) {
+        const batchId = room.queuedBatchDeletes[0]
+        try {
+          await room.firestore
+            .collection('roomCodes')
+            .doc(room.code)
+            .collection('chatBatches')
+            .doc(batchId)
+            .delete()
+          room.queuedBatchDeletes.shift()
+          room.historyBatchCache.delete(batchId)
+          room.retryAttempt = 0
+          room.saveErrorNotified = false
+        } catch (error) {
+          scheduleBatchWriteRetry(room, batchId, error)
+          break
+        }
+        continue
+      }
+
+      break
     }
   })().finally(() => {
     room.flushPromise = null
@@ -257,6 +353,19 @@ async function findSavedDuplicate(room, uid, clientTempId) {
     }
   }
 
+  for (const [batchId, data] of room.historyBatchCache) {
+    if (!(data.clientTempIds || []).includes(clientTempId)) continue
+    const match = (data.messages || []).find((message) =>
+      message.senderUid === uid && message.clientTempId === clientTempId,
+    )
+    if (match) {
+      room.clientMessageCache.set(tempKey(uid, clientTempId), match)
+      return match
+    }
+    room.log(`Found deleted chat message ${clientTempId} in cached batch ${batchId}.`)
+    throw createError('message-deleted', 'This message was deleted and cannot be retried.')
+  }
+
   const snapshot = await room.firestore
     .collection('roomCodes')
     .doc(room.code)
@@ -265,7 +374,8 @@ async function findSavedDuplicate(room, uid, clientTempId) {
     .get()
 
   for (const batchDoc of snapshot.docs) {
-    const savedMessages = batchDoc.get('messages') || []
+    const savedData = cacheHistoryBatch(room, batchDoc.id, batchDoc.data() || {})
+    const savedMessages = savedData.messages || []
     const match = savedMessages.find((message) =>
       message.senderUid === uid && message.clientTempId === clientTempId,
     )
@@ -273,7 +383,7 @@ async function findSavedDuplicate(room, uid, clientTempId) {
       room.clientMessageCache.set(tempKey(uid, clientTempId), match)
       return match
     }
-    if (!match && (batchDoc.get('clientTempIds') || []).includes(clientTempId)) {
+    if (!match && (savedData.clientTempIds || []).includes(clientTempId)) {
       throw createError('message-deleted', 'This message was deleted and cannot be retried.')
     }
   }
@@ -288,15 +398,18 @@ async function loadHistory(room) {
     room.historyPromise = (async () => {
       const batches = room.firestore.collection('roomCodes').doc(room.code).collection('chatBatches')
       const loadedMessages = []
+      const loadedBatchDocs = []
       let cursor = null
-      while (loadedMessages.length < 50) {
-        let query = batches.orderBy('lastServerTimeMs', 'desc').limit(1)
+      while (loadedMessages.length < HISTORY_PAGE_SIZE) {
+        let query = batches.orderBy('lastServerTimeMs', 'desc').orderBy(FieldPath.documentId(), 'desc').limit(1)
         if (cursor) query = query.startAfter(cursor)
         const snapshot = await query.get()
         if (snapshot.empty) break
         const batchDoc = snapshot.docs[0]
         cursor = batchDoc
-        loadedMessages.push(...(batchDoc.get('messages') || []))
+        const batchData = cacheHistoryBatch(room, batchDoc.id, batchDoc.data() || {})
+        loadedBatchDocs.push({ id: batchDoc.id, data: batchData })
+        loadedMessages.push(...(batchData.messages || []))
       }
       for (const pending of room.pendingSavedMutations.values()) {
         await pending.loadPromise
@@ -316,12 +429,37 @@ async function loadHistory(room) {
       )
       room.messages = uniqueMessages.slice(-50)
       room.historyOlderCursor = parseMessageId(room.messages[0]?.id)
-      room.hasOlderHistory = Boolean(room.historyOlderCursor && loadedMessages.length >= 50)
+      room.hasOlderHistory = Boolean(room.historyOlderCursor && loadedMessages.length >= HISTORY_PAGE_SIZE)
       room.lastServerTimeMs = room.messages.reduce((latest, message) =>
         Math.max(latest, Number(message.serverTimeMs) || 0), 0,
       )
       for (const message of room.messages) {
         room.clientMessageCache.set(tempKey(message.senderUid, message.clientTempId), message)
+        room.lastSentAtByUser.set(message.senderUid, Math.max(
+          room.lastSentAtByUser.get(message.senderUid) || 0,
+          Number(message.serverTimeMs) || 0,
+        ))
+      }
+      const newestBatch = loadedBatchDocs[0]
+      if (newestBatch && newestBatch.data.messages?.length > 0 && newestBatch.data.messages.length < BATCH_MESSAGE_LIMIT) {
+        const messages = newestBatch.data.messages
+        const estimatedBytes = messages.reduce((total, message) => total + messageBytes(message), 0)
+        if (estimatedBytes < BATCH_ESTIMATED_BYTE_LIMIT) {
+          const lastOrdinal = messages.reduce((largest, message) =>
+            Math.max(largest, Number(parseMessageId(message.id)?.ordinal) || 0), 0,
+          )
+          const highestAllocatedOrdinal = Math.max(lastOrdinal, newestBatch.data.clientTempIds?.length || 0)
+          room.buffer = {
+            id: newestBatch.id,
+            messages: messages.map((message) => ({ ...message })),
+            clientTempIds: [...(newestBatch.data.clientTempIds || [])],
+            estimatedBytes,
+            nextOrdinal: highestAllocatedOrdinal + 1,
+            revision: 1,
+            persistedRevision: 1,
+            persistRequested: false,
+          }
+        }
       }
       return room.messages
     })().finally(() => {
@@ -351,20 +489,32 @@ function localBatchData(room, batchId) {
   if (queued) return { ...queued, source: 'queued' }
   const pending = room.pendingSavedMutations.get(batchId)
   if (pending) return { id: batchId, data: pending.data, source: 'saved-pending', pending }
+  const cached = room.historyBatchCache.get(batchId)
+  if (cached) return { id: batchId, data: cached, source: 'cached' }
   return null
 }
 
 function refreshBatchRanges(batch) {
   const messages = batch.data.messages || []
+  const batchId = batch.id || batch.batchId
+  const previousLastId = parseMessageId(batch.data.lastMessageId)
   batch.data.clientTempIds = Array.from(new Set([
     ...(batch.data.clientTempIds || []),
     ...messages.map((message) => message.clientTempId).filter(Boolean),
   ]))
   if (messages.length) {
     batch.data.firstMessageId = messages[0].id
-    batch.data.lastMessageId = messages.at(-1).id
+    const currentLastId = parseMessageId(messages.at(-1).id)
+    const highestAllocatedOrdinal = Math.max(
+      Number(previousLastId?.batchId === batchId ? previousLastId.ordinal : 0),
+      Number(currentLastId?.ordinal) || 0,
+    )
+    batch.data.lastMessageId = `${batchId}:${highestAllocatedOrdinal}`
     batch.data.firstServerTimeMs = Number(messages[0].serverTimeMs) || 0
-    batch.data.lastServerTimeMs = Number(messages.at(-1).serverTimeMs) || 0
+    batch.data.lastServerTimeMs = Math.max(
+      Number(batch.data.lastServerTimeMs) || 0,
+      Number(messages.at(-1).serverTimeMs) || 0,
+    )
   }
 }
 
@@ -505,7 +655,7 @@ function scheduleRoomCleanup(room, rooms, log) {
     if (room.userSockets.size > 0) return
     await flushRoom(room)
     if (room.userSockets.size > 0) return
-    if (room.buffer?.messages.length || room.queuedBatches.length > 0 || room.flushPromise || room.pendingSavedMutations.size > 0) {
+    if (room.buffer?.messages.length || room.queuedBatches.length > 0 || room.queuedBatchDeletes.length > 0 || room.flushPromise || room.pendingSavedMutations.size > 0) {
       scheduleRoomCleanup(room, rooms, log)
       return
     }
@@ -674,6 +824,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
     try {
       await firestore.collection('roomCodes').doc(room.code).collection('chatBatches')
         .doc(pending.batchId).set(dataToWrite)
+      cacheHistoryBatch(room, pending.batchId, dataToWrite)
       const changedDuringWrite = pending.dirtyDuringWrite
       if (!changedDuringWrite && room.pendingSavedMutations.get(pending.batchId) === pending) {
         room.pendingSavedMutations.delete(pending.batchId)
@@ -756,62 +907,50 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
       throw createError('invalid-history-cursor', 'Older chat history could not be loaded.')
     }
     const batches = firestore.collection('roomCodes').doc(room.code).collection('chatBatches')
-    const local = localBatchData(room, cursor.batchId)
-    if (local) {
-      const olderInMemoryBatch = local.data.messages
-        .filter((message) => Number(parseMessageId(message.id)?.ordinal) < Number(cursor.ordinal))
-        .sort((left, right) => Number(parseMessageId(right.id)?.ordinal) - Number(parseMessageId(left.id)?.ordinal))
-      if (olderInMemoryBatch.length) {
-        return { messages: olderInMemoryBatch, cursor: parseMessageId(olderInMemoryBatch.at(-1).id), hasOlder: true }
+    let current = localBatchData(room, cursor.batchId)
+    if (!current) {
+      const currentSnapshot = await batches.doc(cursor.batchId).get()
+      if (!currentSnapshot.exists) return { messages: [], cursor: null, hasOlder: false }
+      current = {
+        id: cursor.batchId,
+        data: cacheHistoryBatch(room, cursor.batchId, currentSnapshot.data() || {}),
+        source: 'cached',
       }
     }
-    const currentRef = batches.doc(cursor.batchId)
-    const currentSnapshot = await currentRef.get()
-    if (currentSnapshot.exists) {
-      const currentBatch = local?.data || currentSnapshot.data() || {}
-      const olderInBatch = (currentBatch.messages || [])
-        .filter((message) => Number(parseMessageId(message.id)?.ordinal) < Number(cursor.ordinal))
-        .sort((left, right) => Number(parseMessageId(right.id)?.ordinal) - Number(parseMessageId(left.id)?.ordinal))
-      if (olderInBatch.length) {
-        const nextCursor = parseMessageId(olderInBatch.at(-1).id)
-        return { messages: olderInBatch, cursor: nextCursor, hasOlder: true }
-      }
-      const batchTime = Number(currentBatch.lastServerTimeMs) || 0
-      let query = batches.orderBy('lastServerTimeMs', 'desc').orderBy(FieldPath.documentId(), 'desc')
-        .startAfter(batchTime, cursor.batchId).limit(1)
-      while (true) {
-        const previous = await query.get()
-        if (previous.empty) return { messages: [], cursor: null, hasOlder: false }
-        const batchDoc = previous.docs[0]
-        const pendingBatch = localBatchData(room, batchDoc.id)
-        const older = (pendingBatch?.data.messages || batchDoc.get('messages') || []).slice().sort((left, right) =>
-          Number(parseMessageId(right.id)?.ordinal) - Number(parseMessageId(left.id)?.ordinal),
-        )
-        if (older.length) {
-          const nextCursor = parseMessageId(older.at(-1).id)
-          return { messages: older, cursor: nextCursor, hasOlder: true }
-        }
-        query = batches.orderBy('lastServerTimeMs', 'desc').orderBy(FieldPath.documentId(), 'desc')
-          .startAfter(Number(batchDoc.get('lastServerTimeMs')) || 0, batchDoc.id).limit(1)
-      }
-    } else if (local?.data.messages?.length) {
-      const firstLocalTime = Number(local.data.messages[0].serverTimeMs) || 0
-      let query = batches.where('lastServerTimeMs', '<', firstLocalTime)
-        .orderBy('lastServerTimeMs', 'desc').limit(1)
-      while (true) {
-        const previous = await query.get()
-        if (previous.empty) return { messages: [], cursor: null, hasOlder: false }
-        const batchDoc = previous.docs[0]
-        const pendingBatch = localBatchData(room, batchDoc.id)
-        const older = (pendingBatch?.data.messages || batchDoc.get('messages') || []).slice().sort((left, right) =>
-          Number(parseMessageId(right.id)?.ordinal) - Number(parseMessageId(left.id)?.ordinal),
-        )
-        if (older.length) return { messages: older, cursor: parseMessageId(older.at(-1).id), hasOlder: true }
-        query = batches.where('lastServerTimeMs', '<', Number(batchDoc.get('lastServerTimeMs')) || 0)
-          .orderBy('lastServerTimeMs', 'desc').limit(1)
-      }
+
+    const olderInCurrent = (current.data.messages || [])
+      .filter((message) => Number(parseMessageId(message.id)?.ordinal) < Number(cursor.ordinal))
+      .sort((left, right) => Number(parseMessageId(right.id)?.ordinal) - Number(parseMessageId(left.id)?.ordinal))
+    const olderMessages = [...olderInCurrent]
+    let afterTime = Number(current.data.lastServerTimeMs) || 0
+    let afterBatchId = cursor.batchId
+    while (olderMessages.length < HISTORY_PAGE_SIZE) {
+      const query = batches.orderBy('lastServerTimeMs', 'desc').orderBy(FieldPath.documentId(), 'desc')
+        .startAfter(afterTime, afterBatchId).limit(1)
+      const querySnapshot = await query.get()
+      if (querySnapshot.empty) break
+      const batchDoc = querySnapshot.docs[0]
+      const localBatch = localBatchData(room, batchDoc.id)
+      const batchData = localBatch?.data || cacheHistoryBatch(room, batchDoc.id, batchDoc.data() || {})
+      const batchMessages = (batchData.messages || []).slice().sort((left, right) =>
+        Number(parseMessageId(right.id)?.ordinal) - Number(parseMessageId(left.id)?.ordinal),
+      )
+      olderMessages.push(...batchMessages)
+      afterTime = Number(batchData.lastServerTimeMs) || Number(batchDoc.get('lastServerTimeMs')) || 0
+      afterBatchId = batchDoc.id
     }
-    return { messages: [], cursor: null, hasOlder: false }
+
+    olderMessages.sort((left, right) =>
+      Number(right.serverTimeMs) - Number(left.serverTimeMs) || right.id.localeCompare(left.id),
+    )
+    const pageDescending = olderMessages.slice(0, HISTORY_PAGE_SIZE)
+    const messages = pageDescending.reverse()
+    const pageHasOlder = olderMessages.length >= HISTORY_PAGE_SIZE
+    return {
+      messages,
+      cursor: parseMessageId(messages[0]?.id),
+      hasOlder: Boolean(messages.length && pageHasOlder),
+    }
   }
 
   io.on('connection', (socket) => {
@@ -843,10 +982,10 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
 
         const room = ensureRoom(code)
         if (room.isDeleting) throw createError('room-deleting', 'This room is being deleted.')
-        const configuredInterval = Number(roomData[SLOW_MODE_FIELD])
-        room.slowModeIntervalMs = SLOW_MODE_INTERVALS_MS.includes(configuredInterval)
-          ? configuredInterval
-          : DEFAULT_SLOW_MODE_INTERVAL_MS
+        const configuredIntervalSeconds = roomData[SLOW_MODE_SECONDS_FIELD]
+        room.slowModeIntervalSeconds = configuredIntervalSeconds !== undefined && configuredIntervalSeconds !== null
+          ? normalizeSlowModeSeconds(configuredIntervalSeconds)
+          : normalizeSlowModeSeconds(roomData[LEGACY_SLOW_MODE_MS_FIELD], DEFAULT_SLOW_MODE_INTERVAL_SECONDS, true)
         joiningRoom = room
         const existing = room.userSockets.get(uid)
         if (existing && existing.id !== socket.id) {
@@ -874,14 +1013,18 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           throw createError('taken-over', 'This room was opened in another tab.')
         }
         room.profileCache.set(uid, profile)
+        const lastSentAt = room.lastSentAtByUser.get(uid) || 0
+        const cooldownRemainingMs = lastSentAt
+          ? Math.max(0, room.slowModeIntervalSeconds * 1000 - (Date.now() - lastSentAt))
+          : 0
         acknowledge({
           ok: true,
           history,
           historyCursor: room.historyOlderCursor,
           hasOlder: room.hasOlderHistory,
-          slowModeIntervalMs: room.slowModeIntervalMs,
+          slowModeIntervalSeconds: room.slowModeIntervalSeconds,
+          cooldownRemainingMs,
           deliveryStreamId: room.deliveryStreamId,
-          deliveredMessageIds: Array.from(room.deliveredMessageIdsByUser.get(uid) || []),
           room: { code },
           clientTempIdPrefix: room.clientTempIdPrefix,
         })
@@ -948,7 +1091,9 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         const text = cleanText(payload?.text)
         const now = Math.max(Date.now(), room.lastServerTimeMs + 1)
         const lastSentAt = room.lastSentAtByUser.get(uid) || 0
-        const retryAfterMs = lastSentAt ? Math.max(0, room.slowModeIntervalMs - (now - lastSentAt)) : 0
+        const retryAfterMs = lastSentAt
+          ? Math.max(0, room.slowModeIntervalSeconds * 1000 - (now - lastSentAt))
+          : 0
         if (retryAfterMs > 0) {
           throw createError('rate-limit', `Too fast. Try again in ${Math.ceil(retryAfterMs / 1000)} seconds.`, { retryAfterMs })
         }
@@ -993,6 +1138,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         buffer.messages.push(message)
         buffer.clientTempIds.push(clientTempId)
         buffer.estimatedBytes += bytes
+        buffer.revision += 1
         room.messages.push(message)
         room.lastServerTimeMs = now
         if (room.messages.length > 50) {
@@ -1017,7 +1163,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
             room.deliveryReceipts.delete(room.deliveryReceipts.keys().next().value)
           }
         }
-        acknowledge({ ok: true, message, sequence, cooldownUntilMs: now + room.slowModeIntervalMs })
+        acknowledge({ ok: true, message, sequence, cooldownUntilMs: now + room.slowModeIntervalSeconds * 1000 })
         io.to(code).emit('chat:message', { message, sequence, streamId: room.deliveryStreamId })
 
         if (buffer.messages.length >= BATCH_MESSAGE_LIMIT || buffer.estimatedBytes >= BATCH_ESTIMATED_BYTE_LIMIT) {
@@ -1043,10 +1189,6 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           if (receiptSequence > highest || !receipt.recipientUids.has(uid)) continue
           receipt.ackedUids.add(uid)
           if (receipt.ackedUids.size >= receipt.recipientUids.size) {
-            const delivered = room.deliveredMessageIdsByUser.get(receipt.senderUid) || new Set()
-            delivered.add(receipt.messageId)
-            while (delivered.size > 1000) delivered.delete(delivered.values().next().value)
-            room.deliveredMessageIdsByUser.set(receipt.senderUid, delivered)
             room.userSockets.get(receipt.senderUid)?.emit('chat:delivered', {
               messageId: receipt.messageId,
               sequence: receipt.sequence,
@@ -1074,14 +1216,18 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         const { reference, data } = await getRoomDataForAction(code)
         const role = await roleForUser(room, uid, data)
         if (!role.isModerator) throw createError('not-authorized', 'Only the owner or controllers can change slow mode.')
-        const intervalMs = Number(payload?.intervalMs)
-        if (!SLOW_MODE_INTERVALS_MS.includes(intervalMs)) {
+        const intervalSeconds = Number(payload?.intervalSeconds)
+        if (!SLOW_MODE_INTERVALS_SECONDS.includes(intervalSeconds)) {
           throw createError('invalid-slow-mode', 'Choose one of the available slow-mode limits.')
         }
-        await reference.update({ [SLOW_MODE_FIELD]: intervalMs })
-        room.slowModeIntervalMs = intervalMs
-        io.to(code).emit('chat:slow-mode', { intervalMs, messagesPerSecond: messagesPerSecondForInterval(intervalMs) })
-        acknowledge({ ok: true, intervalMs })
+        try {
+          await reference.update({ [SLOW_MODE_SECONDS_FIELD]: intervalSeconds })
+        } catch (error) {
+          throw createError('slow-mode-save-failed', 'Slow mode could not be saved. Please try again.', { cause: error })
+        }
+        room.slowModeIntervalSeconds = intervalSeconds
+        io.to(code).emit('chat:slow-mode', { intervalSeconds })
+        acknowledge({ ok: true, intervalSeconds })
       } catch (error) {
         acknowledge(errorPayload(error))
       }
@@ -1107,10 +1253,17 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           let current = located?.message
           let savedBatch = null
           if (!current) {
-            const ref = firestore.collection('roomCodes').doc(code).collection('chatBatches').doc(parsed.batchId)
-            const snapshot = await ref.get()
-            if (!snapshot.exists) throw createError('message-not-found', 'This message could not be found.')
-            savedBatch = { id: parsed.batchId, data: { ...snapshot.data(), messages: [...(snapshot.get('messages') || [])] } }
+            let batchData = room.historyBatchCache.get(parsed.batchId) || null
+            if (!batchData) {
+              const ref = firestore.collection('roomCodes').doc(code).collection('chatBatches').doc(parsed.batchId)
+              const snapshot = await ref.get()
+              if (!snapshot.exists) throw createError('message-not-found', 'This message could not be found.')
+              batchData = cacheHistoryBatch(room, parsed.batchId, snapshot.data() || {})
+            }
+            savedBatch = {
+              id: parsed.batchId,
+              data: batchData,
+            }
             current = savedBatch.data.messages.find((message) => message.id === payload.messageId)
             if (!current) throw createError('message-not-found', 'This message could not be found.')
           }
@@ -1155,28 +1308,49 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
             : message
           let persistence = Promise.resolve()
           if (located?.source === 'buffer') {
+            const buffer = room.buffer
             if (type === 'delete') {
+              const hadPersistRequest = buffer.persistRequested
               located.data.messages.splice(located.data.messages.findIndex((message) => message.id === current.id), 1)
-              room.buffer.estimatedBytes = located.data.messages.reduce((sum, message) => sum + messageBytes(message), 0)
-              if (!room.buffer.messages.length) room.buffer = null
+              buffer.estimatedBytes = located.data.messages.reduce((sum, message) => sum + messageBytes(message), 0)
+              buffer.revision += 1
+              buffer.persistRequested = true
+              if (!buffer.messages.length) {
+                if (buffer.persistedRevision > 0 || hadPersistRequest) queueBatchDelete(room, buffer.id)
+                room.historyBatchCache.delete(buffer.id)
+                room.buffer = null
+                void flushQueuedBatches(room)
+              } else {
+                void flushQueuedBatches(room)
+              }
             } else {
               Object.assign(current, apply(current))
-              room.buffer.estimatedBytes = room.buffer.messages.reduce((sum, message) => sum + messageBytes(message), 0)
+              buffer.estimatedBytes = buffer.messages.reduce((sum, message) => sum + messageBytes(message), 0)
+              buffer.revision += 1
+              buffer.persistRequested = true
+              void flushQueuedBatches(room)
             }
           } else if (located?.source === 'queued') {
             if (type === 'delete') located.data.messages.splice(located.data.messages.findIndex((message) => message.id === current.id), 1)
             else Object.assign(current, apply(current))
             refreshBatchRanges(located)
+            cacheHistoryBatch(room, parsed.batchId, located.data)
           } else if (located?.source === 'saved-pending') {
             if (located.pending.writing) located.pending.dirtyDuringWrite = true
             const index = located.data.messages.findIndex((message) => message.id === current.id)
             if (type === 'delete') located.data.messages.splice(index, 1)
             else Object.assign(located.data.messages[index], apply(current))
             refreshBatchRanges(located)
+            cacheHistoryBatch(room, parsed.batchId, located.data)
             persistence = new Promise((resolve) => located.pending.waiters.push(resolve))
             scheduleSavedMutationFlush(room, located.pending)
           } else {
-            persistence = queueSavedBatchMutation(room, parsed.batchId, { type, messageId: current.id, apply }, savedBatch.data)
+            persistence = queueSavedBatchMutation(
+              room,
+              parsed.batchId,
+              { type, messageId: current.id, apply },
+              savedBatch?.data || located?.data,
+            )
           }
 
           if (type === 'delete') {
@@ -1284,8 +1458,10 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           }
           room.buffer = null
           room.queuedBatches = []
+          room.queuedBatchDeletes = []
           room.pendingSavedMutations.clear()
           room.messages = []
+          room.historyBatchCache.clear()
           room.clientMessageCache.clear()
           room.deliveryReceipts.clear()
           rooms.delete(code)
@@ -1297,7 +1473,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           room.isDeleting = false
           room.deleteOperationId = null
           if (room.buffer?.messages.length) scheduleBufferFlush(room)
-          if (room.queuedBatches.length) void flushQueuedBatches(room)
+          if (room.queuedBatches.length || room.queuedBatchDeletes.length) void flushQueuedBatches(room)
           for (const pending of room.pendingSavedMutations.values()) scheduleSavedMutationFlush(room, pending)
           const failure = errorPayload(createError('room-cleanup-failed', 'Chat cleanup did not finish. The room was not deleted. Please retry.', { cause: error }))
           for (const resolve of room.deletionWaiters.splice(0)) resolve(failure)
@@ -1326,7 +1502,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         room.retryTimer = null
         await flushRoom(room)
         await flushSavedMutations(room)
-        if (room.buffer?.messages.length || room.queuedBatches.length || room.flushPromise || room.pendingSavedMutations.size) {
+        if (room.buffer?.messages.length || room.queuedBatches.length || room.queuedBatchDeletes.length || room.flushPromise || room.pendingSavedMutations.size) {
           hasPendingWrites = true
         }
       }
@@ -1355,6 +1531,6 @@ export const CHAT_SERVER_CONSTANTS = Object.freeze({
   BATCH_SAVE_INTERVAL_MS,
   PRESENCE_GRACE_PERIOD_MS,
   ROOM_MEMORY_CLEANUP_DELAY_MS,
-  DEFAULT_SLOW_MODE_INTERVAL_MS,
+  DEFAULT_SLOW_MODE_INTERVAL_SECONDS,
   SERVER_MESSAGE_TIMEOUT_MS,
 })

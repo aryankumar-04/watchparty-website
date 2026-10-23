@@ -1,0 +1,502 @@
+import { io } from 'socket.io-client'
+import { READ_WRITE_TIMEOUT_MS } from './networkUtils'
+
+const CHAT_SERVER_URL = import.meta.env.VITE_CHAT_SERVER_URL || (
+  import.meta.env.DEV && typeof window !== 'undefined'
+    ? `http://${window.location.hostname}:3001`
+    : 'http://localhost:3001'
+)
+const JOIN_ACK_TIMEOUT_MS = 30_000
+const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 10_000
+const TEMPORARY_PRESENCE_RETRY_INTERVAL_MS = 1000
+const TOKEN_REFRESH_RETRY_INTERVAL_MS = 5000
+const DELETE_CLEANUP_TIMEOUT_MS = 130_000
+const DELIVERY_ACK_BATCH_WINDOW_MS = 100
+
+let sharedSession = null
+let pendingDisconnectTimer = null
+
+function makeChatError(code, message, extra = {}) {
+  return Object.assign(new Error(message), { code, ...extra })
+}
+
+function clearSessionTimers(session) {
+  if (session.joinRetryTimer) clearTimeout(session.joinRetryTimer)
+  if (session.presenceRetryTimer) clearTimeout(session.presenceRetryTimer)
+  if (session.tokenRetryTimer) clearTimeout(session.tokenRetryTimer)
+  session.joinRetryTimer = null
+  session.presenceRetryTimer = null
+  session.tokenRetryTimer = null
+}
+
+function reportError(session, error) {
+  if (!session.active || session.lastReportedError === error.message) return
+  session.lastReportedError = error.message
+  try { session.callbacks.onError?.(error) } catch { /* Consumer errors do not affect the socket. */ }
+}
+
+function settleJoinFailure(session, payload) {
+  session.joined = false
+  session.callbacks.onState?.('error')
+  const error = makeChatError(
+    payload?.code || 'chat-error',
+    payload?.message || 'The chat connection could not be established.',
+    { retryAfterMs: payload?.retryAfterMs },
+  )
+  reportError(session, error)
+}
+
+function receiveForcedLeave(session, payload) {
+  if (!session.active || session.permanentLeave) return
+  session.permanentLeave = true
+  session.joined = false
+  clearSessionTimers(session)
+  session.callbacks.onState?.('error')
+  try { session.callbacks.onForcedLeave?.(payload || { reason: 'removed' }) } catch { /* Navigation is owned by the page. */ }
+  session.socket.disconnect()
+}
+
+function attemptJoin(session) {
+  if (!session.active || !session.socket.connected || session.permanentLeave) return
+  session.callbacks.onState?.('connecting')
+  session.socket.timeout(JOIN_ACK_TIMEOUT_MS).emit('chat:join', { roomCode: session.roomCode }, (timeoutError, response) => {
+    if (!session.active || session.permanentLeave) return
+    if (timeoutError) {
+      session.joined = false
+      session.callbacks.onState?.('connecting')
+      reportError(session, makeChatError('network/timeout', 'The chat server is taking longer than expected. Reconnecting…'))
+      if (!session.joinRetryTimer) {
+        session.joinRetryTimer = setTimeout(() => {
+          session.joinRetryTimer = null
+          attemptJoin(session)
+        }, 1000)
+      }
+      return
+    }
+    if (!response?.ok) {
+      if (response?.code === 'not-in-room') {
+        if (session.presenceRetryStartedAt == null) session.presenceRetryStartedAt = Date.now()
+        if (Date.now() - session.presenceRetryStartedAt < TEMPORARY_PRESENCE_RETRY_WINDOW_MS) {
+          session.callbacks.onState?.('connecting')
+          if (!session.presenceRetryTimer) {
+            session.presenceRetryTimer = setTimeout(() => {
+              session.presenceRetryTimer = null
+              attemptJoin(session)
+            }, TEMPORARY_PRESENCE_RETRY_INTERVAL_MS)
+          }
+          return
+        }
+        receiveForcedLeave(session, { reason: 'removed', message: 'Your room presence is no longer active.' })
+        return
+      }
+      if (response?.code === 'room-not-found') {
+        receiveForcedLeave(session, { reason: 'room-deleted', message: response.message })
+        return
+      }
+      settleJoinFailure(session, response)
+      return
+    }
+
+    clearSessionTimers(session)
+    session.presenceRetryStartedAt = null
+    session.joined = true
+    session.clientTempIdPrefix = response.clientTempIdPrefix || 'message'
+    session.lastReportedError = null
+    session.callbacks.onClientTempIdPrefix?.(session.clientTempIdPrefix)
+    session.callbacks.onHistory?.(Array.isArray(response.history) ? response.history : [], {
+      cursor: response.historyCursor || null,
+      hasOlder: Boolean(response.hasOlder),
+      deliveredMessageIds: Array.isArray(response.deliveredMessageIds) ? response.deliveredMessageIds : [],
+    })
+    session.callbacks.onSlowMode?.(response.slowModeIntervalMs || 2000)
+    const nextDeliveryStreamId = response.deliveryStreamId || null
+    if (session.deliveryStreamId !== nextDeliveryStreamId) {
+      session.pendingDeliveryAck = 0
+      if (session.deliveryAckTimer) clearTimeout(session.deliveryAckTimer)
+      session.deliveryAckTimer = null
+    }
+    session.deliveryStreamId = nextDeliveryStreamId
+    session.lastDeliveryAck = 0
+    session.callbacks.onState?.('joined')
+  })
+}
+
+function addSocketListeners(session) {
+  const { socket } = session
+  session.handlers = {
+    connect: () => {
+      if (!session.active || session.permanentLeave) {
+        socket.disconnect()
+        return
+      }
+      session.joined = false
+      session.lastReportedError = null
+      attemptJoin(session)
+    },
+    connectError: (cause) => {
+      if (!session.active || session.permanentLeave) return
+      if (session.authRefreshFailed) {
+        session.authRefreshFailed = false
+        session.callbacks.onState?.('reconnecting')
+        if (!session.tokenRetryTimer) {
+          session.tokenRetryTimer = setTimeout(() => {
+            session.tokenRetryTimer = null
+            if (session.active && !session.permanentLeave) socket.connect()
+          }, TOKEN_REFRESH_RETRY_INTERVAL_MS)
+        }
+        return
+      }
+      const code = cause?.data?.code || 'server-reconnecting'
+      if (code === 'token-expired') {
+        session.forceTokenRefresh = true
+        session.callbacks.onState?.('reconnecting')
+        reportError(session, makeChatError(code, cause?.data?.reason || cause.message))
+        return
+      }
+      if (code === 'invalid-token') {
+        session.permanentLeave = true
+        socket.disconnect()
+        session.callbacks.onState?.('error')
+        reportError(session, makeChatError(code, cause?.data?.reason || cause.message))
+        return
+      }
+      session.callbacks.onState?.('connecting')
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        reportError(session, makeChatError('network/offline', 'No internet connection. Please check your network and try again.'))
+      } else {
+        reportError(session, makeChatError('network/timeout', 'The chat server is waking or reconnecting. Please wait.'))
+      }
+    },
+    disconnect: (reason) => {
+      session.joined = false
+      if (!session.active || session.permanentLeave) return
+      session.callbacks.onState?.('reconnecting')
+      if (reason === 'io server disconnect') {
+        receiveForcedLeave(session, {
+          reason: 'removed',
+          message: 'This chat connection was ended by the server.',
+        })
+      }
+    },
+    message: (message) => {
+      if (!session.active) return
+      const envelope = message?.message ? message : { message }
+      if (!envelope.message) return
+      try { session.callbacks.onMessage?.(envelope.message, envelope) } catch { /* Consumer errors do not affect delivery. */ }
+      if (Number.isSafeInteger(Number(envelope.sequence)) && envelope.streamId) {
+        session.deliveryStreamId = envelope.streamId
+        session.pendingDeliveryAck = Math.max(session.pendingDeliveryAck || 0, Number(envelope.sequence))
+        if (!session.deliveryAckTimer) {
+          session.deliveryAckTimer = setTimeout(() => {
+            session.deliveryAckTimer = null
+            if (!session.active || !session.joined || !session.socket.connected) return
+            const sequence = session.pendingDeliveryAck
+            session.pendingDeliveryAck = 0
+            if (!sequence || sequence <= (session.lastDeliveryAck || 0)) return
+            session.socket.emit('chat:delivery-ack', { streamId: session.deliveryStreamId, sequence })
+            session.lastDeliveryAck = sequence
+          }, DELIVERY_ACK_BATCH_WINDOW_MS)
+        }
+      }
+    },
+    forcedLeave: (payload) => receiveForcedLeave(session, payload),
+    messageEdited: ({ message }) => {
+      if (!session.active || !message) return
+      try { session.callbacks.onMessageEdited?.(message) } catch { /* Keep transport listeners isolated. */ }
+    },
+    messageDeleted: ({ messageId }) => {
+      if (!session.active || !messageId) return
+      try { session.callbacks.onMessageDeleted?.(messageId) } catch { /* Keep transport listeners isolated. */ }
+    },
+    delivered: ({ messageId, streamId }) => {
+      if (!session.active || !messageId || (streamId && streamId !== session.deliveryStreamId)) return
+      try { session.callbacks.onDelivered?.(messageId) } catch { /* Keep transport listeners isolated. */ }
+    },
+    slowMode: ({ intervalMs }) => {
+      if (!session.active) return
+      try { session.callbacks.onSlowMode?.(intervalMs) } catch { /* Keep transport listeners isolated. */ }
+    },
+    error: (payload) => {
+      if (!session.active || !payload?.message) return
+      reportError(session, makeChatError(payload.code || 'chat-error', payload.message))
+    },
+  }
+  socket.on('connect', session.handlers.connect)
+  socket.on('connect_error', session.handlers.connectError)
+  socket.on('disconnect', session.handlers.disconnect)
+  socket.on('chat:message', session.handlers.message)
+  socket.on('chat:forced-leave', session.handlers.forcedLeave)
+  socket.on('chat:message-edited', session.handlers.messageEdited)
+  socket.on('chat:message-deleted', session.handlers.messageDeleted)
+  socket.on('chat:delivered', session.handlers.delivered)
+  socket.on('chat:slow-mode', session.handlers.slowMode)
+  socket.on('chat:error', session.handlers.error)
+}
+
+function destroySession(session) {
+  if (!session) return
+  session.active = false
+  session.joined = false
+  clearSessionTimers(session)
+  const { socket, handlers } = session
+  if (handlers) {
+    socket.off('connect', handlers.connect)
+    socket.off('connect_error', handlers.connectError)
+    socket.off('disconnect', handlers.disconnect)
+    socket.off('chat:message', handlers.message)
+    socket.off('chat:forced-leave', handlers.forcedLeave)
+    socket.off('chat:message-edited', handlers.messageEdited)
+    socket.off('chat:message-deleted', handlers.messageDeleted)
+    socket.off('chat:delivered', handlers.delivered)
+    socket.off('chat:slow-mode', handlers.slowMode)
+    socket.off('chat:error', handlers.error)
+  }
+  if (session.deliveryAckTimer) clearTimeout(session.deliveryAckTimer)
+  socket.disconnect()
+  if (sharedSession === session) sharedSession = null
+}
+
+export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave }) {
+  if (!user?.uid || !roomCode) return () => {}
+  if (pendingDisconnectTimer) {
+    clearTimeout(pendingDisconnectTimer)
+    pendingDisconnectTimer = null
+  }
+
+  const canReuse = sharedSession && sharedSession.uid === user.uid && sharedSession.roomCode === roomCode
+  if (!canReuse && sharedSession) destroySession(sharedSession)
+
+  let session = sharedSession
+  if (!session) {
+    session = {
+      uid: user.uid,
+      roomCode,
+      user,
+      active: false,
+      joined: false,
+      permanentLeave: false,
+      callbacks: {},
+      joinRetryTimer: null,
+      presenceRetryTimer: null,
+      tokenRetryTimer: null,
+      presenceRetryStartedAt: null,
+      authRefreshFailed: false,
+      forceTokenRefresh: false,
+      clientTempIdPrefix: 'message',
+      lastReportedError: null,
+      socket: null,
+      handlers: null,
+      leaseId: 0,
+    }
+    session.socket = io(CHAT_SERVER_URL, {
+      autoConnect: false,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 10_000,
+      timeout: 65_000,
+      auth(callback) {
+        if (!session.active || session.permanentLeave) {
+          callback({})
+          return
+        }
+        Promise.resolve(session.user.getIdToken(session.forceTokenRefresh))
+          .then((token) => {
+            session.authRefreshFailed = false
+            session.forceTokenRefresh = false
+            callback(session.active ? { token } : {})
+          })
+          .catch((error) => {
+            if (session.active) {
+              session.authRefreshFailed = true
+              const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+              reportError(session, makeChatError(
+                offline ? 'network/offline' : 'network/timeout',
+                offline
+                  ? 'No internet connection. Please check your network and try again.'
+                  : 'Could not refresh your sign-in token. Reconnecting…',
+              ))
+            }
+            callback({})
+          })
+      },
+    })
+    sharedSession = session
+    addSocketListeners(session)
+  }
+
+  session.user = user
+  session.callbacks = { onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave }
+  session.active = true
+  session.permanentLeave = false
+  session.leaseId += 1
+  const leaseId = session.leaseId
+  session.callbacks.onState?.(session.joined ? 'joined' : 'connecting')
+  if (!session.socket.connected && !session.socket.active) session.socket.connect()
+  else if (session.socket.connected && !session.joined) attemptJoin(session)
+
+  return () => {
+    if (session.leaseId !== leaseId || sharedSession !== session) return
+    session.active = false
+    session.joined = false
+    clearSessionTimers(session)
+    pendingDisconnectTimer = setTimeout(() => {
+      pendingDisconnectTimer = null
+      if (session.active || session.leaseId !== leaseId) return
+      destroySession(session)
+    }, 0)
+  }
+}
+
+export function createClientTempId(prefix = 'message') {
+  const randomPart = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().replaceAll('-', '')
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+  return `${prefix}_${randomPart}`
+}
+
+export function sendRoomChatMessage(text, clientTempId) {
+  const session = sharedSession
+  if (!session?.active || !session.joined || !session.socket.connected) {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    return Promise.reject(makeChatError(
+      offline ? 'network/offline' : 'server-reconnecting',
+      offline ? 'No internet connection. Please check your network and try again.' : 'Chat is reconnecting. Please retry when it is connected.',
+    ))
+  }
+
+  return new Promise((resolve, reject) => {
+    session.socket.timeout(READ_WRITE_TIMEOUT_MS).emit('chat:send', { text, clientTempId }, (timeoutError, response) => {
+      if (timeoutError) {
+        reject(makeChatError('network/timeout', 'The message could not be confirmed. Retry to check delivery.'))
+        return
+      }
+      if (!response?.ok) {
+        reject(makeChatError(response?.code || 'chat-error', response?.message || 'The message could not be sent.', {
+          retryAfterMs: response?.retryAfterMs,
+        }))
+        return
+      }
+      resolve(response)
+    })
+  })
+}
+
+function requestJoinedRoomEvent(eventName, payload) {
+  const session = sharedSession
+  if (!session?.active || !session.joined || !session.socket.connected) {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    return Promise.reject(makeChatError(
+      offline ? 'network/offline' : 'server-reconnecting',
+      offline ? 'No internet connection. Please check your network and try again.' : 'Chat is reconnecting. Please retry when it is connected.',
+    ))
+  }
+  return new Promise((resolve, reject) => {
+    session.socket.timeout(READ_WRITE_TIMEOUT_MS).emit(eventName, payload, (timeoutError, response) => {
+      if (timeoutError) {
+        reject(makeChatError('network/timeout', 'The chat action could not be confirmed. Retry the action.'))
+      } else if (!response?.ok) {
+        reject(makeChatError(response?.code || 'chat-error', response?.message || 'The chat action could not be completed.', {
+          retryAfterMs: response?.retryAfterMs,
+        }))
+      } else resolve(response)
+    })
+  })
+}
+
+export function editRoomChatMessage(messageId, text, operationId) {
+  return requestJoinedRoomEvent('chat:edit', { messageId, text, operationId })
+}
+
+export function deleteRoomChatMessage(messageId, operationId) {
+  return requestJoinedRoomEvent('chat:delete', { messageId, operationId })
+}
+
+export function loadOlderRoomChat(cursor) {
+  return requestJoinedRoomEvent('chat:history-older', { cursor })
+}
+
+export function setRoomChatSlowMode(intervalMs) {
+  return requestJoinedRoomEvent('chat:slow-mode', { intervalMs })
+}
+
+export function requestRoomChatDeletion(roomCode, user, operationId = createClientTempId('delete')) {
+  if (!roomCode || !user?.getIdToken) {
+    return Promise.reject(makeChatError('invalid-request', 'Room cleanup could not be started. Sign in and try again.'))
+  }
+  const current = sharedSession
+  if (current?.active && current.joined && current.uid === user.uid && current.roomCode === roomCode && current.socket.connected) {
+    return new Promise((resolve, reject) => {
+      current.permanentLeave = true
+      current.socket.timeout(DELETE_CLEANUP_TIMEOUT_MS).emit('chat:delete-room', { roomCode, operationId }, (timeoutError, response) => {
+        current.joined = false
+        const canRecover = !timeoutError && !response?.ok
+        if (canRecover) current.permanentLeave = false
+        current.callbacks.onState?.(canRecover ? 'reconnecting' : 'disconnected')
+        current.socket.disconnect()
+        if (timeoutError) reject(makeChatError('network/timeout', 'Chat cleanup timed out. The room was not deleted; retry when the server reconnects.'))
+        else if (!response?.ok) {
+          setTimeout(() => {
+            if (current.active && !current.permanentLeave) current.socket.connect()
+          }, 0)
+          reject(makeChatError(response?.code || 'room-cleanup-failed', response?.message || 'Chat cleanup failed. The room was not deleted.'))
+        }
+        else resolve(response)
+      })
+    })
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let lastError = null
+    const socket = io(CHAT_SERVER_URL, {
+      autoConnect: false,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 10_000,
+      timeout: 65_000,
+      auth(callback) {
+        Promise.resolve(user.getIdToken()).then((token) => callback({ token })).catch((error) => {
+          lastError = error
+          callback({})
+        })
+      },
+    })
+    const timer = setTimeout(() => finish(lastError || makeChatError(
+      'network/timeout',
+      'Chat cleanup timed out. The room was not deleted; retry when the server reconnects.',
+    )), DELETE_CLEANUP_TIMEOUT_MS)
+    const finish = (error, response) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.removeAllListeners()
+      socket.disconnect()
+      if (error) reject(error)
+      else if (!response?.ok) reject(makeChatError(response?.code || 'room-cleanup-failed', response?.message || 'Chat cleanup failed. The room was not deleted.'))
+      else resolve(response)
+    }
+    socket.on('connect', () => {
+      socket.timeout(DELETE_CLEANUP_TIMEOUT_MS).emit('chat:delete-room', { roomCode, operationId }, (timeoutError, response) => {
+        if (timeoutError) {
+          lastError = makeChatError('network/timeout', 'Chat cleanup is still reconnecting. Retry without closing this dialog.')
+          return
+        }
+        finish(null, response)
+      })
+    })
+    socket.on('connect_error', (error) => {
+      lastError = makeChatError(error?.data?.code || 'server-reconnecting', error?.data?.reason || error?.message || 'Chat server is waking or reconnecting.')
+    })
+    socket.connect()
+  })
+}
+
+function disposeForHotReload() {
+  if (pendingDisconnectTimer) clearTimeout(pendingDisconnectTimer)
+  pendingDisconnectTimer = null
+  destroySession(sharedSession)
+}
+
+if (import.meta.hot) import.meta.hot.dispose(disposeForHotReload)

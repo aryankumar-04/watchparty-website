@@ -100,6 +100,12 @@ local-reference-images/
 
 # Firebase service account credentials and private configuration
 .firebaserc
+server/.env
+!server/.env.example
+server/service-account*.json
+server/serviceAccount*.json
+server/*firebase-adminsdk*.json
+server/credentials/
 serviceAccountKey.json
 service-account*.json
 firebase-service-account*.json

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import {
   deleteRoom,
@@ -10,6 +10,7 @@ import {
 } from '../../services/roomCache'
 import { deleteRoomAvatarBlob } from '../../services/avatarStorage'
 import { isNetworkError, getNetworkMessage } from '../../services/networkUtils'
+import { createClientTempId, requestRoomChatDeletion } from '../../services/chatSocketService'
 
 export default function DeleteRoomDialog({
   isOpen,
@@ -20,14 +21,18 @@ export default function DeleteRoomDialog({
   const { user } = useAuth()
   const [isDeleting, setIsDeleting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  const deleteOperationIdRef = useRef('')
 
   // Reset all state cleanly each time dialog opens
   useEffect(() => {
     if (isOpen) {
       setIsDeleting(false)
       setErrorMessage('')
+      if (!deleteOperationIdRef.current) deleteOperationIdRef.current = createClientTempId('roomdelete')
+    } else {
+      deleteOperationIdRef.current = ''
     }
-  }, [isOpen, room])
+  }, [isOpen, room?.roomCode, room?.roomId, room?.id])
 
   // Handle Escape key
   useEffect(() => {
@@ -54,6 +59,7 @@ export default function DeleteRoomDialog({
     setErrorMessage('')
 
     try {
+      await requestRoomChatDeletion(roomCode, user, deleteOperationIdRef.current || createClientTempId('roomdelete'))
       await deleteRoom({
         uid: user.uid,
         roomId,
@@ -62,6 +68,7 @@ export default function DeleteRoomDialog({
       // Local cleanup: each step independent so one failure never blocks the rest
       try { onDeleted(room) } catch (e) { console.warn('onDeleted callback error:', e) }
       try { onClose() } catch (e) { console.warn('onClose callback error:', e) }
+      deleteOperationIdRef.current = ''
     } catch (err) {
       const isNet = isNetworkError(err)
       const msg = isNet ? getNetworkMessage(err) : (err.message || 'Failed to delete room.')

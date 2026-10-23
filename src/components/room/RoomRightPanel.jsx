@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { Plus } from 'lucide-react'
-import { currentUser, initialMessages } from '../../data/mockData'
+import { ArrowDown, Check, CheckCheck, CircleAlert, Clock3, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   DEFAULT_ROOM_AVATAR_URL,
   getRoomAvatarKey,
@@ -96,13 +95,13 @@ const SvgSend = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-const QUICK_EMOJIS = ['😊', '😂', '🔥', '🎉', '❤️', '👀', '👍', '🚀', '🍿', '💜']
+const QUICK_EMOJIS = ['\u{1F60A}', '\u{1F602}', '\u{1F525}', '\u{1F389}', '\u{2764}\u{FE0F}', '\u{1F440}', '\u{1F44D}', '\u{1F680}', '\u{1F37F}', '\u{1F49C}']
 
 const SAMPLE_GIFS = [
-  { id: 'cat-dance', label: 'Cat Dance', url: '🐱🕺', text: '[GIF: Cat Dancing]' },
-  { id: 'popcorn', label: 'Eating Popcorn', url: '🍿🥤', text: '[GIF: Eating Popcorn]' },
-  { id: 'hyped', label: 'Hyped Celebration', url: '🎉🥳', text: '[GIF: Hyped Celebration]' },
-  { id: 'mindblown', label: 'Mind Blown', url: '🤯✨', text: '[GIF: Mind Blown]' },
+  { id: 'cat-dance', label: 'Cat Dance', url: '\u{1F431}\u{1F3AD}', text: '[GIF: Cat Dancing]' },
+  { id: 'popcorn', label: 'Eating Popcorn', url: '\u{1F37F}\u{1F964}', text: '[GIF: Eating Popcorn]' },
+  { id: 'hyped', label: 'Hyped Celebration', url: '\u{1F389}\u{1F973}', text: '[GIF: Hyped Celebration]' },
+  { id: 'mindblown', label: 'Mind Blown', url: '\u{1F92F}\u{2728}', text: '[GIF: Mind Blown]' },
 ]
 
 export default function RoomRightPanel({
@@ -115,6 +114,20 @@ export default function RoomRightPanel({
   onMobileTabChange = () => {},
   showMobileTabs = false,
   isOwner = false,
+  messages = [],
+  currentUid = '',
+  chatStatus = 'connecting',
+  cooldownUntilMs = 0,
+  onSendMessage = () => {},
+  onRetryMessage = () => {},
+  canManageSlowMode = false,
+  slowModeIntervalMs = 2000,
+  onSlowModeChange = () => {},
+  canModerateChat = false,
+  onEditMessage = () => Promise.resolve(),
+  onDeleteMessage = () => Promise.resolve(),
+  onLoadOlderHistory = () => Promise.resolve({ messages: [], hasOlder: false }),
+  hasOlderHistory = false,
   onDeleteRoom = () => {},
   onRemoveRoom = () => {},
   onAddUser = () => {},
@@ -133,22 +146,68 @@ export default function RoomRightPanel({
   }
 
   const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'queue' | 'history'
-  const [messages, setMessages] = useState(initialMessages || [])
   const [inputText, setInputText] = useState('')
+  const [cooldownRemainingMs, setCooldownRemainingMs] = useState(0)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [showGifPicker, setShowGifPicker] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const messagesEndRef = useRef(null)
+  const [openMessageMenuId, setOpenMessageMenuId] = useState(null)
+  const [canHoverMessages, setCanHoverMessages] = useState(false)
+  const [editingMessageId, setEditingMessageId] = useState(null)
+  const [editDraft, setEditDraft] = useState('')
+  const [editFailedId, setEditFailedId] = useState(null)
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null)
+  const [deleteFailedId, setDeleteFailedId] = useState(null)
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false)
+  const [feedAtBottom, setFeedAtBottom] = useState(true)
+  const [newMessageCount, setNewMessageCount] = useState(0)
+  const feedRef = useRef(null)
+  const feedAtBottomRef = useRef(true)
+  const renderedMessageCountRef = useRef(0)
+  const pendingPrependScrollRef = useRef(null)
+  const loadingOlderRef = useRef(false)
   const menuRef = useRef(null)
   const effectiveTab = showMobileTabs ? activeMobileTab : activeTab
   const effectiveTabRef = useRef(effectiveTab)
   effectiveTabRef.current = effectiveTab
 
   useEffect(() => {
-    if (effectiveTabRef.current === 'chat') {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const media = window.matchMedia?.('(hover: hover)')
+    if (!media) return undefined
+    const update = () => setCanHoverMessages(media.matches)
+    update()
+    media.addEventListener?.('change', update)
+    return () => media.removeEventListener?.('change', update)
+  }, [])
+
+  useLayoutEffect(() => {
+    const feed = feedRef.current
+    if (!feed || effectiveTabRef.current !== 'chat') return
+    if (pendingPrependScrollRef.current) {
+      const previous = pendingPrependScrollRef.current
+      feed.scrollTop = previous.top + (feed.scrollHeight - previous.height)
+      pendingPrependScrollRef.current = null
+    } else if (renderedMessageCountRef.current === 0 || feedAtBottomRef.current) {
+      feed.scrollTop = feed.scrollHeight
+      feedAtBottomRef.current = true
+      setFeedAtBottom(true)
+      setNewMessageCount(0)
+    } else if (messages.length > renderedMessageCountRef.current) {
+      setNewMessageCount((count) => count + messages.length - renderedMessageCountRef.current)
     }
-  }, [messages])
+    renderedMessageCountRef.current = messages.length
+  }, [messages, effectiveTab])
+
+  useEffect(() => {
+    if (!cooldownUntilMs) {
+      setCooldownRemainingMs(0)
+      return undefined
+    }
+    const updateCooldown = () => setCooldownRemainingMs(Math.max(0, cooldownUntilMs - Date.now()))
+    updateCooldown()
+    const timer = window.setInterval(updateCooldown, 250)
+    return () => window.clearInterval(timer)
+  }, [cooldownUntilMs])
 
   // Handle outside click and Escape key to close the top-right room options menu
   useEffect(() => {
@@ -265,16 +324,8 @@ export default function RoomRightPanel({
 
   const handleSendMessage = (e) => {
     if (e) e.preventDefault()
-    if (!inputText.trim()) return
-
-    const newMsg = {
-      id: `msg-${Date.now()}`,
-      sender: currentUser.name,
-      avatarUrl: currentUser.avatarUrl,
-      text: inputText.trim(),
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    }
-    setMessages((prev) => [...prev, newMsg])
+    if (!inputText.trim() || chatStatus !== 'joined' || cooldownRemainingMs > 0) return
+    onSendMessage(inputText)
     setInputText('')
     setShowEmojiPicker(false)
     setShowGifPicker(false)
@@ -286,15 +337,82 @@ export default function RoomRightPanel({
   }
 
   const handleSendGif = (gif) => {
-    const newMsg = {
-      id: `msg-gif-${Date.now()}`,
-      sender: currentUser.name,
-      avatarUrl: currentUser.avatarUrl,
-      text: `${gif.url} ${gif.text}`,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    }
-    setMessages((prev) => [...prev, newMsg])
+    setInputText((previous) => `${previous}${previous ? ' ' : ''}${gif.url} ${gif.text}`)
     setShowGifPicker(false)
+  }
+
+  const isChatConnected = chatStatus === 'joined'
+  const isInputDisabled = !isChatConnected || cooldownRemainingMs > 0
+  const cooldownSeconds = Math.ceil(cooldownRemainingMs / 1000)
+  const slowModeRate = Number((1000 / Math.max(2000, slowModeIntervalMs)).toFixed(1))
+  const inputPlaceholder = cooldownRemainingMs > 0
+    ? `Slow mode ${slowModeRate} msg/s · try again in ${cooldownSeconds}s`
+    : chatStatus === 'connecting' || chatStatus === 'reconnecting'
+      ? 'Connecting…'
+      : chatStatus === 'joined'
+        ? `Type a message · ${slowModeRate} msg/s`
+        : 'Chat unavailable'
+
+  const handleFeedScroll = () => {
+    const feed = feedRef.current
+    if (!feed) return
+    const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 48
+    feedAtBottomRef.current = atBottom
+    setFeedAtBottom(atBottom)
+    if (atBottom) setNewMessageCount(0)
+    if (feed.scrollTop <= 24 && hasOlderHistory && !loadingOlderRef.current) {
+      void handleLoadOlder()
+    }
+  }
+
+  const handleLoadOlder = async () => {
+    if (loadingOlderRef.current || !hasOlderHistory) return
+    loadingOlderRef.current = true
+    setIsLoadingOlder(true)
+    const feed = feedRef.current
+    pendingPrependScrollRef.current = feed
+      ? { height: feed.scrollHeight, top: feed.scrollTop }
+      : null
+    try {
+      const result = await onLoadOlderHistory()
+      if (!result?.messages?.length) pendingPrependScrollRef.current = null
+    } catch {
+      pendingPrependScrollRef.current = null
+    } finally {
+      loadingOlderRef.current = false
+      setIsLoadingOlder(false)
+    }
+  }
+
+  const handleSaveEdit = async (message) => {
+    const text = editDraft.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()
+    if (!text || Array.from(text).length > 400) return
+    try {
+      await onEditMessage(message.id, text)
+      setEditingMessageId(null)
+      setEditFailedId(null)
+    } catch {
+      setEditFailedId(message.id)
+    }
+  }
+
+  const handleConfirmDelete = async (message) => {
+    try {
+      await onDeleteMessage(message.id)
+      setDeleteConfirmId(null)
+      setDeleteFailedId(null)
+    } catch {
+      setDeleteFailedId(message.id)
+    }
+  }
+
+  const scrollFeedToBottom = () => {
+    const feed = feedRef.current
+    if (!feed) return
+    feed.scrollTop = feed.scrollHeight
+    feedAtBottomRef.current = true
+    setFeedAtBottom(true)
+    setNewMessageCount(0)
   }
 
   return (
@@ -467,8 +585,7 @@ export default function RoomRightPanel({
           aria-hidden={effectiveTab !== 'chat'}
           onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'chat')}
         >
-          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
-        {/* Chat Tab View */}
+          <div ref={feedRef} onScroll={handleFeedScroll} className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
           {messages.length === 0 && currentRoom.onlineCount === 1 ? (
             /* Empty state: Invite your friends */
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
@@ -489,41 +606,109 @@ export default function RoomRightPanel({
             </div>
           ) : messages.length > 0 ? (
             /* Message Feed */
-            <div className="flex flex-col gap-3 pb-4">
-              {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex items-start gap-2.5 text-left ${
-                    msg.isSystem ? 'bg-white/[0.04] p-2.5 rounded-lg border border-white/5' : ''
-                  }`}
-                >
-                  <img
-                    src={msg.avatarUrl}
-                    alt={msg.sender}
-                    className="w-7 h-7 rounded-full object-cover flex-shrink-0 mt-0.5"
-                  />
-                  <div className="flex flex-col min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-xs font-semibold ${
-                          msg.isSystem ? 'text-[#57c95c]' : 'text-[#a888ff]'
-                        }`}
-                      >
-                        {msg.sender}
-                      </span>
-                      <span className="text-[10px] text-white/40">{msg.time}</span>
-                    </div>
-                    <p className="text-xs text-white/90 mt-0.5 leading-relaxed break-words">
-                      {msg.text}
-                    </p>
+            <div className="flex flex-col gap-2 pb-4">
+              {messages.map((msg) => {
+                const isOwnMessage = msg.senderUid === currentUid
+                const messageStatus = isOwnMessage ? (msg.deliveryStatus || 'sent') : null
+                const isConfirmedMessage = !String(msg.id).startsWith('pending:') &&
+                  (!isOwnMessage || messageStatus === 'sent' || messageStatus === 'delivered')
+                const canActOnOwn = isOwnMessage && isConfirmedMessage &&
+                  Date.now() - Number(msg.serverTimeMs) <= 15 * 60_000
+                const canEdit = canActOnOwn && !msg.editedAt
+                const canDelete = canActOnOwn || (canModerateChat && !isOwnMessage && isConfirmedMessage)
+                const messageTime = Number.isFinite(Number(msg.serverTimeMs))
+                  ? new Date(Number(msg.serverTimeMs)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
+                  : ''
+                return (
+                  <div
+                    key={msg.id}
+                    className={`group relative flex w-full items-start gap-2.5 rounded-md p-1 transition-colors hover:bg-white/[0.035] ${isOwnMessage ? 'justify-end text-right' : 'justify-start text-left'}`}
+                  >
+                    {isOwnMessage ? (
+                      <>
+                        <div className="flex min-w-0 max-w-[calc(100%-52px)] flex-col items-end">
+                          <div className="flex max-w-full items-center justify-end gap-2">
+                            <span className="text-base font-semibold text-[#a888ff] truncate">{msg.name}</span>
+                            <span className="text-xs text-white/40 flex-shrink-0">{messageTime}</span>
+                            {messageStatus === 'sending' && <Clock3 aria-label="Sending" className="w-3 h-3 text-white/50 flex-shrink-0" />}
+                            {messageStatus === 'sent' && <Check aria-label="Sent" className="w-3 h-3 text-white/60 flex-shrink-0" />}
+                            {messageStatus === 'delivered' && <CheckCheck aria-label="Delivered" className="w-3.5 h-3.5 text-[#a888ff] flex-shrink-0" />}
+                            {messageStatus === 'failed' && (
+                              <span className="inline-flex items-center gap-1.5 flex-shrink-0">
+                                <CircleAlert aria-label="Failed" className="w-3 h-3 text-[#e66868]" />
+                                <button type="button" onClick={() => onRetryMessage(msg)} className="text-xs text-[#a888ff] hover:text-white underline">Retry</button>
+                              </span>
+                            )}
+                          </div>
+                          {editingMessageId === msg.id ? (
+                            <div className="mt-1 flex w-full flex-col items-end gap-1.5">
+                              <input autoFocus value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="w-full select-text rounded-md border border-white/10 bg-[#17181c] px-2 py-1 text-left text-sm text-white outline-none focus:border-[#a888ff]/60" aria-label="Edit message" />
+                              <div className="flex items-center gap-2">
+                                <button type="button" onClick={() => setEditingMessageId(null)} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
+                                <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="text-base text-white/90 mt-0.5 leading-relaxed break-words whitespace-pre-wrap">{msg.text}</p>
+                              {msg.editedAt && <span className="mt-0.5 text-[11px] text-white/40">(edited)</span>}
+                            </>
+                          )}
+                        </div>
+                        <img src={msg.avatar} alt={msg.name || 'Your avatar'} className="w-10 h-10 rounded-full object-cover flex-shrink-0 mt-0.5" />
+                      </>
+                    ) : (
+                      <>
+                        <img src={msg.avatar} alt={msg.name || 'Member avatar'} className="w-10 h-10 rounded-full object-cover flex-shrink-0 mt-0.5" />
+                        <div className="flex min-w-0 max-w-[calc(100%-52px)] flex-col items-start">
+                          <div className="flex max-w-full items-center gap-2">
+                            <span className="text-base font-semibold text-[#a888ff] truncate">{msg.name}</span>
+                            <span className="text-xs text-white/40 flex-shrink-0">{messageTime}</span>
+                          </div>
+                          <p className="text-base text-white/90 mt-0.5 leading-relaxed break-words whitespace-pre-wrap">{msg.text}</p>
+                          {msg.editedAt && <span className="mt-0.5 text-[11px] text-white/40">(edited)</span>}
+                        </div>
+                      </>
+                    )}
+                    {(canEdit || canDelete) && editingMessageId !== msg.id && (
+                      <div className={`absolute right-1 top-1 z-20 ${canHoverMessages ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'} transition-opacity`}>
+                        <button type="button" onClick={() => setOpenMessageMenuId((current) => current === msg.id ? null : msg.id)} className="flex h-7 w-7 items-center justify-center rounded text-white/60 hover:bg-white/[0.1] hover:text-white" title="Message actions" aria-label="Message actions" aria-expanded={openMessageMenuId === msg.id}>
+                          <MoreVertical className="h-4 w-4" />
+                        </button>
+                        {openMessageMenuId === msg.id && (
+                          <div className="absolute right-0 top-full mt-1 min-w-[160px] rounded-[8px] border border-white/10 bg-[#1a1b20] py-1 shadow-2xl">
+                            {canEdit && <button type="button" onClick={() => { setEditDraft(msg.text); setEditingMessageId(msg.id); setEditFailedId(null); setOpenMessageMenuId(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-white/85 hover:bg-white/[0.08]"><Pencil className="h-3.5 w-3.5" /><span>Edit Message</span></button>}
+                            {canDelete && <button type="button" onClick={() => { setDeleteConfirmId(msg.id); setDeleteFailedId(null); setOpenMessageMenuId(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#e66868] hover:bg-white/[0.08]"><Trash2 className="h-3.5 w-3.5" /><span>Delete Message</span></button>}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {deleteConfirmId === msg.id && (
+                      <div className={`absolute ${isOwnMessage ? 'right-12' : 'left-12'} top-full z-30 mt-1 flex items-center gap-2 rounded-md border border-white/10 bg-[#1a1b20] px-2.5 py-2 shadow-xl`}>
+                        <span className="text-xs text-white/75">Delete this message?</span>
+                        <button type="button" onClick={() => { setDeleteConfirmId(null); setDeleteFailedId(null) }} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
+                        <button type="button" onClick={() => void handleConfirmDelete(msg)} className="rounded px-2 py-1 text-xs font-semibold text-[#e66868] hover:bg-white/[0.08]">{deleteFailedId === msg.id ? 'Retry' : 'Delete'}</button>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
-              <div ref={messagesEndRef} />
+                )
+              })}
             </div>
           ) : <div className="flex-1" aria-hidden="true" />}
 
           </div>
+          {isLoadingOlder && (
+            <div className="pointer-events-none absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-2 rounded bg-[#1a1b20]/90 px-2 py-1 text-xs text-white/55" aria-live="polite">
+              <span className="h-3 w-3 rounded-full border-2 border-white/20 border-t-[#a888ff] animate-spin" />
+              <span>Loading older messages...</span>
+            </div>
+          )}
+          {!feedAtBottom && (
+            <button type="button" onClick={scrollFeedToBottom} className="absolute bottom-3 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-white/10 bg-[#1a1b20] text-white/80 shadow-lg hover:bg-white/[0.08]" title="Go to latest messages" aria-label="Go to latest messages">
+              <ArrowDown className="h-4 w-4" />
+              {newMessageCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#a888ff] px-1 text-[10px] font-semibold leading-4 text-black">{newMessageCount > 9 ? '9+' : newMessageCount}</span>}
+            </button>
+          )}
         </section>
 
         {/* History Tab View */}
@@ -619,10 +804,13 @@ export default function RoomRightPanel({
           >
             <input
               type="text"
-              placeholder="Type a message"
+              placeholder={inputPlaceholder}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              className="bg-transparent text-white text-sm w-full outline-none placeholder:text-white/40 min-w-0 font-sans"
+              disabled={isInputDisabled}
+              title={`Slow mode: ${slowModeRate} messages per second`}
+              aria-label={`Type a chat message. Slow mode is ${slowModeRate} messages per second.`}
+              className="bg-transparent text-white text-sm w-full outline-none placeholder:text-white/40 min-w-0 font-sans disabled:cursor-not-allowed"
             />
 
             <div className="flex items-center gap-2 text-white/50 flex-shrink-0 ml-3">
@@ -662,9 +850,9 @@ export default function RoomRightPanel({
               {isMobile && (
                 <button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={!inputText.trim() || isInputDisabled}
                   className={`p-1.5 rounded transition-all cursor-pointer ${
-                    inputText.trim()
+                    inputText.trim() && !isInputDisabled
                       ? 'text-[#a888ff] hover:text-white'
                       : 'text-white/20 cursor-not-allowed'
                   }`}

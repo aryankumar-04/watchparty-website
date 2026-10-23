@@ -26,6 +26,15 @@ import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { resolveAvatarSource } from '../services/avatar'
+import {
+  connectRoomChat,
+  createClientTempId,
+  deleteRoomChatMessage,
+  editRoomChatMessage,
+  loadOlderRoomChat,
+  sendRoomChatMessage,
+  setRoomChatSlowMode,
+} from '../services/chatSocketService'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgBackArrow = ({ className = 'w-6 h-6' }) => (
@@ -154,6 +163,11 @@ export default function RoomView() {
   const [readyRoomKey, setReadyRoomKey] = useState(null)
   const [roomMembers, setRoomMembers] = useState([])
   const [roomToast, setRoomToast] = useState(null)
+  const [chatMessages, setChatMessages] = useState([])
+  const [chatStatus, setChatStatus] = useState('connecting')
+  const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState(0)
+  const [chatSlowModeIntervalMs, setChatSlowModeIntervalMs] = useState(2000)
+  const [hasOlderChatHistory, setHasOlderChatHistory] = useState(false)
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const [isShutdownDialogOpen, setIsShutdownDialogOpen] = useState(false)
   const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false)
@@ -163,11 +177,259 @@ export default function RoomView() {
   const memberProfileRef = useRef(null)
   const roomPresenceControllerRef = useRef(null)
   const roomPresenceReadyRef = useRef(false)
+  const chatTempIdPrefixRef = useRef('message')
+  const pendingChatSendsRef = useRef(new Map())
+  const historyCursorRef = useRef(null)
+  const chatActionOperationsRef = useRef(new Map())
+  const deletedChatMessageIdsRef = useRef(new Set())
+  const chatRoomKeyRef = useRef(roomKey)
+  chatRoomKeyRef.current = roomKey
   memberProfileRef.current = {
     username: username || displayName || user?.displayName || 'User',
     name: displayName || user?.displayName || username || 'User',
     avatar: avatarSrc,
   }
+
+  const showChatError = useCallback((error) => {
+    const message = isNetworkError(error)
+      ? getNetworkMessage(error)
+      : (error?.message || 'The chat request could not be completed. Please try again.')
+    if (error?.code === 'rate-limit' && Number.isFinite(error.retryAfterMs)) {
+      setChatCooldownUntilMs(Date.now() + Math.max(0, error.retryAfterMs))
+    }
+    setRoomToast({ type: 'error', title: 'Chat issue', message })
+  }, [])
+
+  const mergeChatMessage = useCallback((message, deliveryStatus) => {
+    if (!message?.id) return
+    if (deliveryStatus === 'sent' && message.clientTempId && pendingChatSendsRef.current.has(message.clientTempId)) {
+      pendingChatSendsRef.current.set(message.clientTempId, 'confirmed')
+    }
+    setChatMessages((previous) => {
+      const matchIndex = previous.findIndex((current) =>
+        current.id === message.id || (
+          message.clientTempId && current.senderUid === message.senderUid &&
+          current.clientTempId === message.clientTempId
+        ),
+      )
+      const nextMessage = {
+        ...message,
+        ...(deliveryStatus ? { deliveryStatus } : {}),
+      }
+      if (matchIndex < 0) return [...previous, nextMessage]
+      const updated = previous.slice()
+      updated[matchIndex] = { ...updated[matchIndex], ...nextMessage }
+      if (updated[matchIndex].deliveryStatus === 'delivered' && nextMessage.deliveryStatus === 'sent') {
+        updated[matchIndex].deliveryStatus = 'delivered'
+      }
+      return updated
+    })
+  }, [])
+
+  const replaceChatHistory = useCallback((history, metadata = {}) => {
+    historyCursorRef.current = metadata.cursor || null
+    setHasOlderChatHistory(Boolean(metadata.hasOlder))
+    const delivered = new Set(metadata.deliveredMessageIds || [])
+    setChatMessages((previous) => {
+      const next = new Map()
+      const historyMessages = history || []
+      const newestHistoryTime = historyMessages.reduce((newest, message) =>
+        Math.max(newest, Number(message.serverTimeMs) || 0), 0,
+      )
+      for (const message of historyMessages) {
+        if (message.clientTempId && pendingChatSendsRef.current.has(message.clientTempId)) {
+          pendingChatSendsRef.current.set(message.clientTempId, 'confirmed')
+        }
+        next.set(message.id, {
+          ...message,
+          ...(message.senderUid === user?.uid ? { deliveryStatus: delivered.has(message.id) ? 'delivered' : 'sent' } : {}),
+        })
+      }
+      for (const message of previous) {
+        if (deletedChatMessageIdsRef.current.has(message.id)) continue
+        const byId = next.get(message.id)
+        const byTempId = message.clientTempId
+          ? Array.from(next.values()).find((candidate) =>
+              candidate.senderUid === message.senderUid && candidate.clientTempId === message.clientTempId,
+            )
+          : null
+        if (byId || byTempId) continue
+        if (
+          message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed' ||
+          Number(message.serverTimeMs) >= newestHistoryTime
+        ) {
+          next.set(message.id, message)
+        }
+      }
+      return Array.from(next.values()).sort((left, right) => left.serverTimeMs - right.serverTimeMs)
+    })
+  }, [user?.uid])
+
+  const submitChatMessage = useCallback((text, existingTempId = null) => {
+    if (!user?.uid) return null
+    const sendRoomKey = roomKey
+    const clientTempId = existingTempId || createClientTempId(chatTempIdPrefixRef.current)
+    pendingChatSendsRef.current.set(clientTempId, 'sending')
+    const pendingMessage = {
+      id: `pending:${clientTempId}`,
+      senderUid: user.uid,
+      name: displayName || user.displayName || username || 'You',
+      username: username || displayName || 'User',
+      avatar: resolveAvatarSource(avatarSrc),
+      text: String(text),
+      serverTimeMs: Date.now(),
+      clientTempId,
+      deliveryStatus: 'sending',
+    }
+    mergeChatMessage(pendingMessage, 'sending')
+    void sendRoomChatMessage(text, clientTempId)
+      .then((response) => {
+        if (chatRoomKeyRef.current !== sendRoomKey) return
+        pendingChatSendsRef.current.delete(clientTempId)
+        if (Number.isFinite(response.cooldownUntilMs)) setChatCooldownUntilMs(response.cooldownUntilMs)
+        mergeChatMessage(response.message, 'sent')
+      })
+      .catch((error) => {
+        if (chatRoomKeyRef.current !== sendRoomKey) return
+        const alreadyConfirmed = pendingChatSendsRef.current.get(clientTempId) === 'confirmed'
+        pendingChatSendsRef.current.delete(clientTempId)
+        if (alreadyConfirmed) return
+        setChatMessages((previous) => previous.map((message) => {
+          if (message.senderUid !== user.uid || message.clientTempId !== clientTempId) return message
+          if (message.deliveryStatus === 'sent' && !String(message.id).startsWith('pending:')) return message
+          return { ...message, deliveryStatus: 'failed' }
+        }))
+        showChatError(error)
+      })
+    return clientTempId
+  }, [user?.uid, user?.displayName, displayName, username, avatarSrc, roomKey, mergeChatMessage, showChatError])
+
+  const retryChatMessage = useCallback((message) => {
+    if (!message?.clientTempId) return
+    submitChatMessage(message.text, message.clientTempId)
+  }, [submitChatMessage])
+
+  const getChatActionOperationId = useCallback((type, messageId, signature) => {
+    const key = `${type}:${messageId}`
+    const previous = chatActionOperationsRef.current.get(key)
+    if (previous?.signature === signature) return previous.operationId
+    const operationId = createClientTempId(type)
+    chatActionOperationsRef.current.set(key, { signature, operationId })
+    return operationId
+  }, [])
+
+  const editChatMessage = useCallback(async (messageId, text) => {
+    const operationId = getChatActionOperationId('edit', messageId, text)
+    try {
+      const response = await editRoomChatMessage(messageId, text, operationId)
+      chatActionOperationsRef.current.delete(`edit:${messageId}`)
+      if (response.message) mergeChatMessage(response.message)
+      return response
+    } catch (error) {
+      showChatError(error)
+      throw error
+    }
+  }, [getChatActionOperationId, mergeChatMessage, showChatError])
+
+  const deleteChatMessage = useCallback(async (messageId) => {
+    const operationId = getChatActionOperationId('delete', messageId, messageId)
+    try {
+      const response = await deleteRoomChatMessage(messageId, operationId)
+      chatActionOperationsRef.current.delete(`delete:${messageId}`)
+      setChatMessages((previous) => previous.filter((message) => message.id !== messageId))
+      return response
+    } catch (error) {
+      showChatError(error)
+      throw error
+    }
+  }, [getChatActionOperationId, showChatError])
+
+  const loadOlderChatHistory = useCallback(async () => {
+    if (!historyCursorRef.current || !hasOlderChatHistory) return { messages: [], hasOlder: false }
+    try {
+      const page = await loadOlderRoomChat(historyCursorRef.current)
+      historyCursorRef.current = page.cursor || null
+      setHasOlderChatHistory(Boolean(page.hasOlder))
+      const olderMessages = Array.isArray(page.messages) ? page.messages : []
+      setChatMessages((previous) => {
+        const combined = new Map(previous.map((message) => [message.id, message]))
+        for (const message of olderMessages) {
+          combined.set(message.id, { ...message, ...(message.senderUid === user?.uid ? { deliveryStatus: 'sent' } : {}) })
+        }
+        return Array.from(combined.values()).sort((left, right) =>
+          Number(left.serverTimeMs) - Number(right.serverTimeMs) || left.id.localeCompare(right.id),
+        )
+      })
+      return { ...page, messages: olderMessages }
+    } catch (error) {
+      showChatError(error)
+      throw error
+    }
+  }, [hasOlderChatHistory, showChatError, user?.uid])
+
+  const changeChatSlowMode = useCallback(async (intervalMs) => {
+    try {
+      const response = await setRoomChatSlowMode(intervalMs)
+      setChatSlowModeIntervalMs(response.intervalMs)
+    } catch (error) {
+      showChatError(error)
+    }
+  }, [showChatError])
+
+  useEffect(() => {
+    setChatMessages([])
+    setChatStatus('connecting')
+    setChatCooldownUntilMs(0)
+    setChatSlowModeIntervalMs(2000)
+    setHasOlderChatHistory(false)
+    historyCursorRef.current = null
+    chatActionOperationsRef.current.clear()
+    deletedChatMessageIdsRef.current.clear()
+    chatTempIdPrefixRef.current = 'message'
+    pendingChatSendsRef.current.clear()
+  }, [roomKey])
+
+  useEffect(() => {
+    if (!id || !user?.uid || !presenceReady || readyRoomKey !== roomKey) return undefined
+    setChatStatus('connecting')
+    const disconnect = connectRoomChat({
+      user,
+      roomCode: id,
+      onState: setChatStatus,
+      onHistory: replaceChatHistory,
+      onClientTempIdPrefix: (prefix) => {
+        if (typeof prefix === 'string' && prefix) chatTempIdPrefixRef.current = prefix
+      },
+      onMessage: (message) => mergeChatMessage(
+        message,
+        message.senderUid === user.uid ? 'sent' : undefined,
+      ),
+      onMessageEdited: (message) => mergeChatMessage(message),
+      onMessageDeleted: (messageId) => {
+        deletedChatMessageIdsRef.current.add(messageId)
+        setChatMessages((previous) => previous.filter((message) => message.id !== messageId))
+      },
+      onDelivered: (messageId) => setChatMessages((previous) => previous.map((message) =>
+        message.id === messageId ? { ...message, deliveryStatus: 'delivered' } : message,
+      )),
+      onSlowMode: setChatSlowModeIntervalMs,
+      onError: showChatError,
+      onForcedLeave: (payload) => {
+        void roomPresenceControllerRef.current?.stop()
+        const reason = payload?.reason
+        const toast = reason === 'taken-over'
+          ? { type: 'error', title: 'Room opened in another tab', message: 'This room was opened in another tab.' }
+          : reason === 'room-deleted'
+            ? { type: 'error', title: 'Room deleted', message: 'This room was deleted.' }
+            : { type: 'error', title: 'Removed from room', message: 'You were removed from this room.' }
+        if (reason === 'room-deleted') {
+          void cleanupDeletedJoinedRoom(user.uid, id).catch(() => {})
+        }
+        navigate('/rooms', { replace: true, state: { toast } })
+      },
+    })
+    return disconnect
+  }, [id, user?.uid, presenceReady, readyRoomKey, roomKey, replaceChatHistory, mergeChatMessage, showChatError, navigate, user])
 
   useEffect(() => {
     if (!id) return
@@ -488,6 +750,7 @@ export default function RoomView() {
     { ownerUid, ownerUsername, controllers },
   )
   const canCloseRoom = isOwner || currentMemberRole === 'owner' || currentMemberRole === 'controller'
+  const canManageSlowMode = currentMemberRole === 'owner' || currentMemberRole === 'controller'
 
   const [windowSize, setWindowSize] = useState({
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -668,7 +931,12 @@ export default function RoomView() {
               >
                 <SvgPower className="w-5 h-5 text-[#e66868]" />
               </button>
-              <MobileRoomMembersMenu onOpenMembers={() => setIsMembersSheetOpen(true)}>
+              <MobileRoomMembersMenu
+                onOpenMembers={() => setIsMembersSheetOpen(true)}
+                canManageSlowMode={canManageSlowMode}
+                slowModeIntervalMs={chatSlowModeIntervalMs}
+                onSlowModeChange={changeChatSlowMode}
+              >
                 <SvgSettingsGear className="w-5 h-5" />
               </MobileRoomMembersMenu>
               <button type="button" onClick={() => navigate('/friends')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Go to Friends" aria-label="Go to Friends">
@@ -701,6 +969,20 @@ export default function RoomView() {
                 onRemoveRoom={handleRemoveRoom}
                 onAddUser={() => navigate('/friends')}
                 onInvite={() => setIsInviteDialogOpen(true)}
+                messages={chatMessages}
+                currentUid={user?.uid}
+                chatStatus={chatStatus}
+                cooldownUntilMs={chatCooldownUntilMs}
+                onSendMessage={submitChatMessage}
+                onRetryMessage={retryChatMessage}
+                canManageSlowMode={canManageSlowMode}
+                slowModeIntervalMs={chatSlowModeIntervalMs}
+                onSlowModeChange={changeChatSlowMode}
+                canModerateChat={canManageSlowMode}
+                onEditMessage={editChatMessage}
+                onDeleteMessage={deleteChatMessage}
+                onLoadOlderHistory={loadOlderChatHistory}
+                hasOlderHistory={hasOlderChatHistory}
                 panelStyle={{ width: '100%', height: '100%' }}
               />
             </div>
@@ -744,6 +1026,20 @@ export default function RoomView() {
                 onRemoveRoom={handleRemoveRoom}
                 onAddUser={() => navigate('/friends')}
                 onInvite={() => setIsInviteDialogOpen(true)}
+                messages={chatMessages}
+                currentUid={user?.uid}
+                chatStatus={chatStatus}
+                cooldownUntilMs={chatCooldownUntilMs}
+                onSendMessage={submitChatMessage}
+                onRetryMessage={retryChatMessage}
+                canManageSlowMode={canManageSlowMode}
+                slowModeIntervalMs={chatSlowModeIntervalMs}
+                onSlowModeChange={changeChatSlowMode}
+                canModerateChat={canManageSlowMode}
+                onEditMessage={editChatMessage}
+                onDeleteMessage={deleteChatMessage}
+                onLoadOlderHistory={loadOlderChatHistory}
+                hasOlderHistory={hasOlderChatHistory}
                 panelStyle={{ width: '100%', height: '100%' }}
               />
             </div>

@@ -1,38 +1,36 @@
 # Watch Party
 
-Watch Party is a React and Vite learning clone for creating rooms, joining friends, and sharing a watch-party-style room experience. It uses Firebase for authentication, account and room records, and realtime presence, with Cloudinary unsigned uploads for custom avatars.
+Watch Party is an independent React and Vite learning clone for room-based viewing, real-time chat, friends, and online presence. Room chat is provided by a separate Node.js service and its history is stored in Cloud Firestore. Media uploaded from a device is previewed locally; playback is not synchronized between room members.
 
 ## Features
 
-- Create rooms, join with a room code or link, and manage owned and joined room cards.
-- View room members and online counts, plus room online/offline status.
-- Use a room interface with browser controls and chat, queue, and history panels.
-- Sign in or register with Firebase email/password or Google authentication.
+- Create and join rooms using a room code or link, then view room members and online counts.
+- Send real-time room chat messages, browse persisted chat history, and edit or delete eligible messages.
 - Send, accept, reject, and manage friend requests, including pending requests.
-- View online/offline presence and last-seen status backed by Realtime Database.
-- Choose room avatars and banners using preset artwork or a custom Cloudinary image.
-- Edit the account avatar in Settings and manage account, appearance, and notification preferences.
-
-The room browser and chat panels are client-side interface elements. This project does not currently connect shared media playback or persist room chat messages.
+- Sign up and sign in with Firebase email/password or Google authentication.
+- View online/offline status and last-seen information backed by Realtime Database.
+- Use preset room avatars and banners, or upload a custom room avatar through Cloudinary.
+- Edit the account avatar and manage account, appearance, and notification settings.
+- Upload an image or video for a local room preview.
 
 ## Tech stack
 
-- React 18, Vite, and React Router
-- Tailwind CSS and PostCSS
-- Firebase Authentication, Cloud Firestore, and Realtime Database
-- Cloudinary unsigned image uploads
-- Lucide React and React Easy Crop
+- Front end: React 18, Vite, React Router, Tailwind CSS, and the Firebase web SDK
+- Chat service: Node.js, Express, Socket.IO, and Firebase Admin
+- Data: Cloud Firestore and Realtime Database
+- Media uploads: Cloudinary unsigned upload presets
+- UI utilities: Lucide React and React Easy Crop
 
 ## Getting started
 
 ### Prerequisites
 
-- Node.js 18 or later
-- npm
-- A Firebase project for authentication and data
+- Node.js 18 or later and npm
+- A Firebase project with Authentication, Cloud Firestore, and Realtime Database enabled
+- A Firebase service-account JSON credential for the private chat service
 - A Cloudinary account and unsigned upload preset for custom avatar uploads
 
-### Install and configure
+### Install and configure the front end
 
 ```bash
 git clone https://github.com/aryankumar-04/watchparty-website.git
@@ -40,13 +38,13 @@ cd watchparty-website
 npm install
 ```
 
-Copy `.env.example` to `.env` and fill in your Firebase web app settings and Cloudinary upload settings. In Windows PowerShell:
+Copy `.env.example` to `.env` and fill in the values for your Firebase web app, Realtime Database, optional chat-service URL, and Cloudinary account. In Windows PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-The app reads these environment variable names:
+The front end reads these environment variable names:
 
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
@@ -56,16 +54,48 @@ The app reads these environment variable names:
 - `VITE_FIREBASE_APP_ID`
 - `VITE_FIREBASE_MEASUREMENT_ID`
 - `VITE_FIREBASE_DATABASE_URL`
+- `VITE_CHAT_SERVER_URL`
 - `VITE_CLOUDINARY_CLOUD_NAME`
 - `VITE_CLOUDINARY_UPLOAD_PRESET`
 
-Start the development server:
+`VITE_CHAT_SERVER_URL` can be left empty for local development; the client then connects to the chat service on port 3001.
+
+Start the front end:
 
 ```bash
 npm run dev
 ```
 
-### npm scripts
+### Run the chat service
+
+In a second terminal, install the service dependencies and copy its environment template:
+
+```bash
+cd server
+npm install
+```
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Set the server variables in `server/.env`:
+
+- `PORT`
+- `FRONTEND_ORIGIN`
+- `FIREBASE_DATABASE_URL`
+- `FIREBASE_SERVICE_ACCOUNT_JSON`
+- `NODE_ENV`
+
+`FIREBASE_SERVICE_ACCOUNT_JSON` must contain the Firebase Admin service-account JSON. Keep this credential in the ignored local `server/.env`; never commit it. Start the service from the `server/` directory:
+
+```bash
+npm run dev
+```
+
+The server package also provides `npm start` for a non-watch run.
+
+### Available front-end scripts
 
 - `npm run dev` starts the Vite development server.
 - `npm run build` creates a production build in `dist/`.
@@ -73,41 +103,43 @@ npm run dev
 
 ## Firebase setup
 
-1. Create a Firebase project and register a web app. Put its web configuration in the matching `VITE_FIREBASE_*` variables in `.env`.
+1. Create a Firebase project, register a web app, and set its web configuration in the matching `VITE_FIREBASE_*` variables.
 2. Enable Email/Password and Google sign-in in Firebase Authentication.
-3. Create a Cloud Firestore database. Its security rules are in `firestore.rules`, with indexes in `firestore.indexes.json`.
-4. Create a Realtime Database in the Singapore region and set its database URL in `VITE_FIREBASE_DATABASE_URL`. The rules in `database.rules.json` cover user status, room membership and slots, room live status, and room shutdown signals.
-5. Install and authenticate with the Firebase CLI, select your Firebase project, then deploy the configured rules:
+3. Create a Cloud Firestore database. Its rules are in `firestore.rules`, and indexes are in `firestore.indexes.json`.
+4. Create a Realtime Database in the Singapore region. Set its database URL in both `VITE_FIREBASE_DATABASE_URL` and the chat service's `FIREBASE_DATABASE_URL`. The Realtime Database rules cover user status, room membership and slots, room live status, and room shutdown signals.
+5. Create a service account for the chat service and place its JSON in the local `FIREBASE_SERVICE_ACCOUNT_JSON` setting. The service verifies Firebase sign-in tokens and uses the Admin SDK to store chat history.
+6. Install and authenticate with the Firebase CLI, select your project, and deploy the configured rules and indexes:
 
    ```bash
    npm install --global firebase-tools
    firebase login
    firebase use --add
-   firebase deploy --only firestore:rules,database
+   firebase deploy --only firestore:rules,firestore:indexes,database
    ```
 
-`firebase.json` points the Firebase CLI to the Realtime Database rules, Firestore rules, and Firestore indexes. Review the rules and select your own Firebase project before deployment.
+`firebase.json` points the CLI to `firestore.rules`, `firestore.indexes.json`, and `database.rules.json`. This checkout does not include a `.firebaserc`; `firebase use --add` selects a project for your local checkout.
 
 ## Cloudinary setup
 
-Create an unsigned upload preset in Cloudinary. Set its name in `VITE_CLOUDINARY_UPLOAD_PRESET` and your cloud name in `VITE_CLOUDINARY_CLOUD_NAME`. Do not put a Cloudinary API secret in this client application or in `.env.example`.
+Create an unsigned upload preset in Cloudinary. Set its name in `VITE_CLOUDINARY_UPLOAD_PRESET` and the account cloud name in `VITE_CLOUDINARY_CLOUD_NAME`. The client uses unsigned uploads; do not put a Cloudinary API secret in the app or its environment examples.
 
 ## Project structure
 
 ```text
-public/                  Static images, icons, fonts, and videos
-src/components/          Shared, dashboard, room, and settings components
-src/context/              Authentication, friends, and settings state
-src/data/                 Static data and options
-src/pages/                Application pages
-src/services/             Firebase, presence, room, avatar, and settings services
-src/utils/                Shared utilities
-database.rules.json       Realtime Database security rules
-firestore.rules           Cloud Firestore security rules
-firestore.indexes.json    Cloud Firestore indexes
-firebase.json             Firebase CLI configuration
+public/                    Static images, icons, fonts, and videos
+src/components/            Shared, dashboard, room, and settings components
+src/context/               Authentication, friends, and settings state
+src/data/                  Static data and options
+src/pages/                 Application pages
+src/services/              Firebase, chat, presence, room, avatar, and settings services
+src/utils/                 Shared utilities
+server/                    Socket.IO chat service and Firebase Admin setup
+database.rules.json        Realtime Database security rules
+firestore.rules            Cloud Firestore security rules
+firestore.indexes.json     Cloud Firestore indexes
+firebase.json              Firebase CLI configuration
 ```
 
 This is an independent learning clone project and is not affiliated with or endorsed by Hyperbeam.
 
-Licensed under the [MIT License](LICENSE).
+License: see [LICENSE](LICENSE).

@@ -58,7 +58,13 @@ const MemberListRow = memo(function MemberListRow({
   )
 })
 
-export function MobileRoomMembersMenu({ children, onOpenMembers }) {
+export function MobileRoomMembersMenu({
+  children,
+  onOpenMembers,
+  canManageSlowMode = false,
+  slowModeIntervalMs = 2000,
+  onSlowModeChange = () => {},
+}) {
   const [isOpen, setIsOpen] = React.useState(false)
   const menuRef = React.useRef(null)
 
@@ -110,6 +116,27 @@ export function MobileRoomMembersMenu({ children, onOpenMembers }) {
               <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
             </svg>
           </button>
+          {canManageSlowMode && (
+            <div className="border-t border-white/[0.08] mt-1 pt-1">
+              <div className="px-3.5 py-1.5 font-plein text-[11px] font-semibold uppercase tracking-wide text-white/45">Slow mode</div>
+              {[{ intervalMs: 2000, label: '0.5 messages / second' }, { intervalMs: 3334, label: '0.3 messages / second' }, { intervalMs: 5000, label: '0.2 messages / second' }].map((option) => (
+                <button
+                  key={option.intervalMs}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={slowModeIntervalMs === option.intervalMs}
+                  onClick={() => {
+                    setIsOpen(false)
+                    onSlowModeChange(option.intervalMs)
+                  }}
+                  className={`flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-3.5 py-2 text-left font-plein text-sm font-medium transition-colors hover:bg-white/[0.08] ${slowModeIntervalMs === option.intervalMs ? 'text-[#a888ff]' : 'text-white/80'}`}
+                >
+                  <span>{option.label}</span>
+                  {slowModeIntervalMs === option.intervalMs && <span aria-hidden="true" className="ml-3 text-[#a888ff]">✓</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

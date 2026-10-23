@@ -452,6 +452,12 @@ service cloud.firestore {
         request.resource.data.uid == resource.data.uid &&
         request.resource.data.roomId == resource.data.roomId &&
         (!('roomCode' in resource.data) || request.resource.data.roomCode == resource.data.roomCode);
+
+      // Chat batches are private to the verified chat server. Admin SDK access
+      // bypasses rules; browser clients must never read or write this subcollection.
+      match /chatBatches/{batchId} {
+        allow read, write: if false;
+      }
     }
   }
 }

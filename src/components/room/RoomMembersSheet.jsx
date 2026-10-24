@@ -9,9 +9,17 @@ import {
   useRoomMemberTransitions,
 } from './RoomMemberAvatar'
 
+const MEMBER_SYNC_STATUS_META = {
+  matched: { label: 'In sync', className: 'border-[#57c95c]/40 bg-[#57c95c]/10 text-[#57c95c]' },
+  'not-matched': { label: 'Off sync', className: 'border-[#e66868]/40 bg-[#e66868]/10 text-[#e66868]' },
+  pending: { label: 'No file', className: 'border-white/20 bg-white/[0.06] text-white/45' },
+}
+
 const MemberListRow = memo(function MemberListRow({
   member,
   role,
+  syncStatus = null,
+  showSyncStatus = false,
   isExiting,
   exitId,
   onExitEnd,
@@ -19,6 +27,7 @@ const MemberListRow = memo(function MemberListRow({
   const name = member?.name || member?.username || 'User'
   const username = member?.username ? `@${member.username.replace(/^@/, '')}` : 'Username unavailable'
   const roleLabel = role === 'owner' ? 'Owner / Admin' : role === 'controller' ? 'Controller' : null
+  const syncMeta = showSyncStatus ? MEMBER_SYNC_STATUS_META[syncStatus] || MEMBER_SYNC_STATUS_META.pending : null
 
   return (
     <li className="rounded-lg transition-colors hover:bg-white/[0.05]">
@@ -48,6 +57,11 @@ const MemberListRow = memo(function MemberListRow({
                   : 'border-[#57c95c]/40 bg-[#57c95c]/10 text-[#57c95c]'
               }`}>
                 {roleLabel}
+              </span>
+            )}
+            {syncMeta && (
+              <span className={`rounded-full border px-2 py-0.5 font-lato text-[10px] font-semibold leading-none ${syncMeta.className}`}>
+                {syncMeta.label}
               </span>
             )}
           </span>
@@ -304,6 +318,8 @@ export function RoomMembersSheet({
   ownerUid,
   ownerUsername,
   controllers = [],
+  roomFile = null,
+  matchStatusByUid = {},
   onClose,
 }) {
   const { slots: memberSlots, finishExit } = useRoomMemberTransitions(members)
@@ -372,6 +388,8 @@ export function RoomMembersSheet({
               key={member.uid}
               member={member}
               role={role}
+              syncStatus={matchStatusByUid[member.uid]}
+              showSyncStatus={Boolean(roomFile)}
               isExiting={isExiting}
               exitId={exitId}
               onExitEnd={finishExit}

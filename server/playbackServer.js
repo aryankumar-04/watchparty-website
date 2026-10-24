@@ -1,0 +1,489 @@
+// Local file sync playback server.
+// Holds official playback state in memory per room. Membership is confirmed
+// against the existing Realtime Database member list only — no Firestore use.
+
+const CONTROL_COOLDOWN_MS = 1000
+const CONTROL_WINDOW_MS = 60_000
+const CONTROL_WINDOW_LIMIT = 30
+const FILE_SELECT_MIN_INTERVAL_MS = 500
+const FILE_SELECT_WINDOW_MS = 60_000
+const FILE_SELECT_WINDOW_LIMIT = 8
+const MAX_FILE_NAME_LENGTH = 255
+const MAX_DURATION_SECONDS = 24 * 60 * 60
+const MAX_SKIP_SECONDS = 60
+const MAX_CLOCK_SYNC_PAYLOAD_BYTES = 64
+const SPEED_STEPS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3])
+const ALLOWED_EXTENSIONS = Object.freeze([
+  'mp4', 'm4v', 'webm', 'ogg', 'ogv', 'mov', 'mkv', 'avi', 'mpg', 'mpeg', '3gp', 'ts',
+])
+const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
+
+export const PLAYBACK_SERVER_CONSTANTS = Object.freeze({
+  CONTROL_COOLDOWN_MS,
+  SPEED_STEPS,
+})
+
+function createError(code, message, extra = {}) {
+  return Object.assign(new Error(message), { code, ...extra })
+}
+
+function errorPayload(error) {
+  return {
+    ok: false,
+    code: error?.code || 'playback-error',
+    message: error?.message || 'The playback request could not be completed.',
+    ...(Number.isFinite(error?.retryAfterMs) ? { retryAfterMs: error.retryAfterMs } : {}),
+  }
+}
+
+function normalizeRoomCode(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) {
+    throw createError('invalid-room-code', 'The room code is invalid.')
+  }
+  return value
+}
+
+function cleanFileName(value) {
+  if (typeof value !== 'string') throw createError('invalid-file', 'A video file name is required.')
+  const name = value.replace(CONTROL_CHARACTERS, '').trim()
+  if (!name) throw createError('invalid-file', 'A video file name is required.')
+  if (name.length > MAX_FILE_NAME_LENGTH) {
+    throw createError('invalid-file', `File names can contain up to ${MAX_FILE_NAME_LENGTH} characters.`)
+  }
+  return name.normalize('NFC')
+}
+
+function fileExtensionOf(name) {
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0 || dot === name.length - 1) return ''
+  return name.slice(dot + 1).toLowerCase()
+}
+
+// Duration is stored for seek validation only — it never affects match status.
+function normalizeDurationValue(value) {
+  if (value === null || value === undefined) return null
+  const duration = Number(value)
+  if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_DURATION_SECONDS) return null
+  return duration
+}
+
+function durationValueOf(file) {
+  return normalizeDurationValue(file?.duration)
+}
+
+function validateSpeed(value) {
+  const speed = Number(value)
+  if (!SPEED_STEPS.includes(speed)) {
+    throw createError('invalid-speed', 'Choose one of the available playback speeds.')
+  }
+  return speed
+}
+
+function validatePosition(value, duration) {
+  const position = Number(value)
+  if (!Number.isFinite(position) || position < 0) {
+    throw createError('invalid-position', 'The position is outside the video.')
+  }
+  if (duration != null && position > duration) {
+    throw createError('invalid-position', 'The position is outside the video.')
+  }
+  return position
+}
+
+function validateSkipSeconds(value) {
+  const seconds = Number(value)
+  if (!Number.isFinite(seconds) || seconds === 0 || Math.abs(seconds) > MAX_SKIP_SECONDS) {
+    throw createError('invalid-skip', 'The skip amount is too large.')
+  }
+  return seconds
+}
+
+function hasMember(snapshot, uid) {
+  return Boolean(snapshot && typeof snapshot === 'object' && Object.prototype.hasOwnProperty.call(snapshot, uid))
+}
+
+function memberNameOf(snapshot, uid) {
+  const entry = snapshot?.[uid]
+  if (!entry || typeof entry !== 'object') return 'Someone'
+  const connection = Object.values(entry).find((item) => item && typeof item === 'object')
+  const name = String(connection?.n || connection?.u || '').trim()
+  return name ? name.slice(0, 100) : 'Someone'
+}
+
+function matchesOf(room) {
+  const matches = {}
+  for (const [uid, status] of room.matchStatusByUid) matches[uid] = status
+  return matches
+}
+
+function filePayloadOf(room) {
+  if (!room.file) return null
+  return { name: room.file.name, extension: room.file.extension, duration: room.file.duration }
+}
+
+function playbackPayloadOf(room) {
+  if (!room.file) return null
+  return {
+    playing: room.playing,
+    position: room.position,
+    speed: room.speed,
+    updatedAt: room.updatedAt,
+    updatedByUid: room.updatedByUid,
+    updatedByName: room.updatedByName,
+    file: filePayloadOf(room),
+  }
+}
+
+function effectivePositionOf(room, now) {
+  if (!room.playing) return room.position
+  const elapsedSeconds = Math.max(0, (now - room.updatedAt) / 1000)
+  const duration = durationValueOf(room.file)
+  const target = room.position + elapsedSeconds * room.speed
+  return duration != null ? Math.min(duration, target) : target
+}
+
+function createPlaybackRoom(code, realtimeDatabase, io, log) {
+  return {
+    code,
+    realtimeDatabase,
+    io,
+    log,
+    socketsByUid: new Map(),
+    memberSnapshot: null,
+    membersUnsubscribe: null,
+    file: null,
+    playing: false,
+    position: 0,
+    speed: 1,
+    updatedAt: 0,
+    updatedByUid: null,
+    updatedByName: null,
+    matchStatusByUid: new Map(),
+    controlTimesByUid: new Map(),
+    fileSelectTimesByUid: new Map(),
+    cleanupTimer: null,
+  }
+}
+
+function channelOf(code) {
+  return `playback:${code}`
+}
+
+export function createPlaybackServer({ io, realtimeDatabase, log = console.error }) {
+  const rooms = new Map()
+
+  // Lives inside this closure because the member-list callback must reach
+  // removePlaybackSocket and the room map when a member disappears.
+  const attachPlaybackMemberWatcher = (room) => {
+    if (room.membersUnsubscribe) return
+    const reference = realtimeDatabase.ref(`roomMembers/${room.code}`)
+    const onValue = (snapshot) => {
+      room.memberSnapshot = snapshot.val() || {}
+      for (const [uid, memberSocket] of room.socketsByUid) {
+        if (hasMember(room.memberSnapshot, uid)) continue
+        memberSocket.emit('playback:forced-leave', {
+          message: 'Your room presence is no longer active.',
+        })
+        removePlaybackSocket(memberSocket)
+      }
+      let stale = false
+      for (const uid of room.matchStatusByUid.keys()) {
+        if (hasMember(room.memberSnapshot, uid)) continue
+        room.matchStatusByUid.delete(uid)
+        stale = true
+      }
+      if (stale && room.file && room.socketsByUid.size > 0) {
+        room.io.to(channelOf(room.code)).emit('file:state', {
+          file: filePayloadOf(room),
+          matches: matchesOf(room),
+          updatedByUid: room.updatedByUid,
+          serverTimeMs: Date.now(),
+        })
+      }
+    }
+    const onError = (error) => room.log(`RTDB member watcher failed for playback room ${room.code}.`, error)
+    reference.on('value', onValue, onError)
+    room.membersUnsubscribe = () => reference.off('value', onValue)
+  }
+
+  const ensurePlaybackRoom = (code) => {
+    let room = rooms.get(code)
+    if (!room) {
+      room = createPlaybackRoom(code, realtimeDatabase, io, log)
+      rooms.set(code, room)
+    }
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer)
+      room.cleanupTimer = null
+    }
+    attachPlaybackMemberWatcher(room)
+    return room
+  }
+
+  const schedulePlaybackRoomCleanup = (room) => {
+    if (room.cleanupTimer) clearTimeout(room.cleanupTimer)
+    room.cleanupTimer = setTimeout(() => {
+      room.cleanupTimer = null
+      if (room.socketsByUid.size > 0) return
+      room.membersUnsubscribe?.()
+      room.membersUnsubscribe = null
+      rooms.delete(room.code)
+      log(`Cleared inactive playback room ${room.code}.`)
+    }, ROOM_MEMORY_CLEANUP_DELAY_MS)
+    room.cleanupTimer.unref?.()
+  }
+
+  const removePlaybackSocket = (socket) => {
+    const room = socket.data.playbackRoomState
+    if (!room) return
+    const uid = socket.data.uid
+    socket.data.playbackRoomState = null
+    socket.data.playbackRoomCode = null
+    socket.leave(channelOf(room.code))
+    if (room.socketsByUid.get(uid)?.id === socket.id) {
+      room.socketsByUid.delete(uid)
+      room.controlTimesByUid.delete(uid)
+      room.fileSelectTimesByUid.delete(uid)
+      room.matchStatusByUid.delete(uid)
+      if (room.file && room.socketsByUid.size > 0) {
+        room.io.to(channelOf(room.code)).emit('file:state', {
+          file: filePayloadOf(room),
+          matches: matchesOf(room),
+          updatedByUid: room.updatedByUid,
+          serverTimeMs: Date.now(),
+        })
+      }
+    }
+    if (room.socketsByUid.size === 0) schedulePlaybackRoomCleanup(room)
+  }
+
+  const verifyPlaybackSocket = (socket) => {
+    const room = socket.data.playbackRoomState
+    const uid = socket.data.uid
+    if (!room || socket.data.playbackRoomCode !== room.code || room.socketsByUid.get(uid)?.id !== socket.id) {
+      throw createError('not-joined', 'Join this room before using playback.')
+    }
+    if (!hasMember(room.memberSnapshot, uid)) {
+      throw createError('not-in-room', 'Your room presence is no longer active.')
+    }
+    return { room, uid }
+  }
+
+  const consumeControlAttempt = (room, uid, now) => {
+    const times = room.controlTimesByUid.get(uid) || []
+    const last = times[times.length - 1]
+    if (times.length && now - last < CONTROL_COOLDOWN_MS) {
+      throw createError('rate-limit', 'One playback action per second. Slow down a little.', {
+        retryAfterMs: CONTROL_COOLDOWN_MS - (now - last),
+      })
+    }
+    while (times.length && now - times[0] >= CONTROL_WINDOW_MS) times.shift()
+    if (times.length >= CONTROL_WINDOW_LIMIT) {
+      throw createError('rate-limit', 'Too many playback actions. Try again in a moment.', { retryAfterMs: CONTROL_WINDOW_MS })
+    }
+    times.push(now)
+    room.controlTimesByUid.set(uid, times)
+  }
+
+  const publishPlaybackState = (room) => {
+    room.io.to(channelOf(room.code)).emit('playback:state', {
+      ...playbackPayloadOf(room),
+      serverTimeMs: Date.now(),
+    })
+  }
+
+  const publishFileState = (room) => {
+    room.io.to(channelOf(room.code)).emit('file:state', {
+      file: filePayloadOf(room),
+      matches: matchesOf(room),
+      updatedByUid: room.updatedByUid,
+      serverTimeMs: Date.now(),
+    })
+  }
+
+  io.on('connection', (socket) => {
+    socket.on('playback:join', async (payload, acknowledge = () => {}) => {
+      let room = null
+      try {
+        const uid = socket.data.uid
+        const code = normalizeRoomCode(payload?.roomCode)
+        if (socket.data.playbackRoomCode && socket.data.playbackRoomCode !== code) {
+          throw createError('already-in-room', 'This connection has already joined another room.')
+        }
+        const memberSnapshot = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
+        if (!memberSnapshot.exists()) {
+          throw createError('not-in-room', 'Your room presence is not active. Rejoin the room and try again.')
+        }
+        room = ensurePlaybackRoom(code)
+        const previous = room.socketsByUid.get(uid)
+        if (previous && previous.id !== socket.id) {
+          removePlaybackSocket(previous)
+          setTimeout(() => previous.disconnect(true), 50).unref?.()
+        }
+        socket.data.playbackRoomCode = code
+        socket.data.playbackRoomState = room
+        room.socketsByUid.set(uid, socket)
+        if (room.cleanupTimer) {
+          clearTimeout(room.cleanupTimer)
+          room.cleanupTimer = null
+        }
+        room.matchStatusByUid.set(uid, 'pending')
+        await socket.join(channelOf(code))
+        acknowledge({
+          ok: true,
+          file: filePayloadOf(room),
+          matches: matchesOf(room),
+          playback: playbackPayloadOf(room),
+          serverTimeMs: Date.now(),
+        })
+        if (room.file) publishFileState(room)
+      } catch (error) {
+        if (room) removePlaybackSocket(socket)
+        acknowledge(errorPayload(error))
+      }
+    })
+
+    socket.on('clock:sync', (payload, acknowledge = () => {}) => {
+      const sentAtMs = Number(payload?.t0)
+      if (!Number.isFinite(sentAtMs) || JSON.stringify(payload || {}).length > MAX_CLOCK_SYNC_PAYLOAD_BYTES) {
+        acknowledge(errorPayload(createError('invalid-clock-sync', 'Clock sync failed. Playback may drift slightly.')))
+        return
+      }
+      acknowledge({ ok: true, t0: sentAtMs, serverTimeMs: Date.now() })
+    })
+
+    socket.on('file:select', (payload, acknowledge = () => {}) => {
+      try {
+        const { room, uid } = verifyPlaybackSocket(socket)
+        const now = Date.now()
+        const name = cleanFileName(payload?.name)
+        const extension = fileExtensionOf(name)
+        if (!extension || !ALLOWED_EXTENSIONS.includes(extension)) {
+          throw createError('unsupported-file', 'This video format is not supported.')
+        }
+        if (typeof payload?.extension === 'string' && payload.extension.toLowerCase() !== extension) {
+          throw createError('invalid-file', 'The file name and type do not match.')
+        }
+        const duration = normalizeDurationValue(payload?.duration)
+        const nameKey = name.toLocaleLowerCase()
+
+        // Matching uses name and extension only. A same-file select just refreshes
+        // the stored duration (metadata arriving later) and never counts against
+        // the pick rate limit.
+        if (room.file && room.file.nameKey === nameKey && room.file.extension === extension) {
+          if (duration != null) room.file.duration = duration
+          room.matchStatusByUid.set(uid, 'matched')
+          acknowledge({
+            ok: true,
+            matched: true,
+            file: filePayloadOf(room),
+            playback: playbackPayloadOf(room),
+            serverTimeMs: now,
+          })
+          publishFileState(room)
+          return
+        }
+
+        const times = room.fileSelectTimesByUid.get(uid) || []
+        const last = times[times.length - 1]
+        if (times.length && now - last < FILE_SELECT_MIN_INTERVAL_MS) {
+          throw createError('rate-limit', 'You are picking files too quickly. Try again in a moment.', {
+            retryAfterMs: FILE_SELECT_MIN_INTERVAL_MS - (now - last),
+          })
+        }
+        while (times.length && now - times[0] >= FILE_SELECT_WINDOW_MS) times.shift()
+        if (times.length >= FILE_SELECT_WINDOW_LIMIT) {
+          throw createError('rate-limit', 'Too many file picks. Try again in a moment.', { retryAfterMs: FILE_SELECT_WINDOW_MS })
+        }
+        times.push(now)
+        room.fileSelectTimesByUid.set(uid, times)
+
+        // A different file replaces the room's video; the selector is matched by
+        // definition and everyone else resets to "no file picked yet".
+        room.file = { name, extension, duration, nameKey }
+        room.playing = false
+        room.position = 0
+        room.speed = 1
+        room.updatedAt = now
+        room.updatedByUid = uid
+        room.updatedByName = memberNameOf(room.memberSnapshot, uid)
+        room.matchStatusByUid = new Map([[uid, 'matched']])
+        acknowledge({
+          ok: true,
+          matched: true,
+          file: filePayloadOf(room),
+          playback: playbackPayloadOf(room),
+          serverTimeMs: now,
+        })
+        publishFileState(room)
+        publishPlaybackState(room)
+      } catch (error) {
+        acknowledge(errorPayload(error))
+      }
+    })
+
+    const handleControl = (type, payload, acknowledge = () => {}) => {
+      try {
+        const { room, uid } = verifyPlaybackSocket(socket)
+        if (!room.file) {
+          throw createError('no-file', 'Pick a video file first.')
+        }
+        const now = Date.now()
+        consumeControlAttempt(room, uid, now)
+        const positionBefore = effectivePositionOf(room, now)
+        let nextPlaying = room.playing
+        let nextPosition = positionBefore
+        let nextSpeed = room.speed
+        switch (type) {
+          case 'play':
+            nextPlaying = true
+            break
+          case 'pause':
+            nextPlaying = false
+            break
+          case 'seek':
+            nextPosition = validatePosition(payload?.position, durationValueOf(room.file))
+            break
+          case 'skip': {
+            const duration = durationValueOf(room.file)
+            const target = positionBefore + validateSkipSeconds(payload?.seconds)
+            nextPosition = duration != null ? Math.max(0, Math.min(duration, target)) : Math.max(0, target)
+            break
+          }
+          case 'speed':
+            nextSpeed = validateSpeed(payload?.speed)
+            break
+          default:
+            throw createError('invalid-action', 'This playback action is not supported.')
+        }
+        const changed = nextPlaying !== room.playing || nextSpeed !== room.speed
+        room.playing = nextPlaying
+        room.speed = nextSpeed
+        room.position = nextPosition
+        room.updatedAt = now
+        room.updatedByUid = uid
+        room.updatedByName = memberNameOf(room.memberSnapshot, uid)
+        const state = {
+          ...playbackPayloadOf(room),
+          serverTimeMs: now,
+        }
+        acknowledge({ ok: true, state })
+        if (changed || type === 'seek' || type === 'skip') publishPlaybackState(room)
+      } catch (error) {
+        acknowledge(errorPayload(error))
+      }
+    }
+
+    socket.on('playback:play', (payload, acknowledge) => handleControl('play', payload, acknowledge))
+    socket.on('playback:pause', (payload, acknowledge) => handleControl('pause', payload, acknowledge))
+    socket.on('playback:seek', (payload, acknowledge) => handleControl('seek', payload, acknowledge))
+    socket.on('playback:skip', (payload, acknowledge) => handleControl('skip', payload, acknowledge))
+    socket.on('playback:speed', (payload, acknowledge) => handleControl('speed', payload, acknowledge))
+
+    socket.on('playback:leave', () => removePlaybackSocket(socket))
+    socket.on('disconnect', () => removePlaybackSocket(socket))
+  })
+
+  return { rooms }
+}

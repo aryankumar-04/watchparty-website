@@ -1782,6 +1782,23 @@ h1, h2, h3, h4, h5, h6, p, a, span {
   animation: reconnectBannerFade 0.35s ease-in forwards;
 }
 
+@keyframes playbackOverlayFeedback {
+  0% { opacity: 0; transform: translate(-50%, 4px); }
+  10% { opacity: 1; transform: translate(-50%, 0); }
+  75% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, 0); }
+}
+
+.playback-overlay-appear {
+  animation: playbackOverlayFeedback 1.6s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playback-overlay-appear {
+    animation: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .presence-reconnect-success-text,
   .presence-reconnect-check,
@@ -1834,3 +1851,11 @@ h1, h2, h3, h4, h5, h6, p, a, span {
 }
 
 
+
+/* Embedded subtitle rendering (personal audio & subtitles menu) in theme style. */
+video::cue {
+  font-family: 'Lato', ui-sans-serif, system-ui, sans-serif;
+  font-size: 1.05rem;
+  color: rgba(255, 255, 255, 0.95);
+  background: rgba(12, 13, 15, 0.78);
+}

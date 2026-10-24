@@ -1,6 +1,6 @@
 # Watch Party
 
-Watch Party is an independent React and Vite learning clone for room-based viewing, real-time chat, friends, and online presence. Room chat is provided by a separate Node.js service and its history is stored in Cloud Firestore. Media uploaded from a device is previewed locally; playback is not synchronized between room members.
+Watch Party is an independent React and Vite learning clone for room-based viewing, real-time chat, friends, and online presence. Room chat and synchronized local-video playback are provided by a separate Node.js Socket.IO service, and chat history is stored in Cloud Firestore. Local video files are never uploaded: every member picks the same file on their own device and playback is kept in sync.
 
 ## Features
 
@@ -11,13 +11,15 @@ Watch Party is an independent React and Vite learning clone for room-based viewi
 - View online/offline status and last-seen information backed by Realtime Database.
 - Use preset room avatars and banners, or upload a custom room avatar through Cloudinary.
 - Edit the account avatar and manage account, appearance, and notification settings.
-- Upload an image or video for a local room preview.
+- Watch a local video file together: each member picks the same file on their device (matched by name and extension, never uploaded) and play, pause, seek, skip, and speed changes stay synchronized with periodic clock sync and drift correction.
+- Use the custom player's VLC-style keyboard shortcuts, and switch audio tracks or embedded subtitles locally; personal controls such as mute and fullscreen stay local.
 
 ## Tech stack
 
 - Front end: React 18, Vite, React Router, Tailwind CSS, and the Firebase web SDK
-- Chat service: Node.js, Express, Socket.IO, and Firebase Admin
-- Data: Cloud Firestore and Realtime Database
+- Chat and playback service: Node.js, Express, Socket.IO, and Firebase Admin
+- Data: Cloud Firestore and Realtime Database (playback state lives only in service memory)
+- Local media: mediabunny for audio-track probing and remux, plus custom MP4/Matroska parsers for embedded subtitles
 - Media uploads: Cloudinary unsigned upload presets
 - UI utilities: Lucide React and React Easy Crop
 
@@ -66,9 +68,9 @@ Start the front end:
 npm run dev
 ```
 
-### Run the chat service
+### Run the chat and playback service
 
-In a second terminal, install the service dependencies and copy its environment template:
+In a second terminal, install the service dependencies and copy its environment template. The same Socket.IO service handles room chat and synchronized local-video playback; playback state is kept in memory only, and room membership is read from Realtime Database.
 
 ```bash
 cd server
@@ -133,7 +135,7 @@ src/data/                  Static data and options
 src/pages/                 Application pages
 src/services/              Firebase, chat, presence, room, avatar, and settings services
 src/utils/                 Shared utilities
-server/                    Socket.IO chat service and Firebase Admin setup
+server/                    Socket.IO chat and playback-sync service, Firebase Admin setup
 database.rules.json        Realtime Database security rules
 firestore.rules            Cloud Firestore security rules
 firestore.indexes.json     Cloud Firestore indexes

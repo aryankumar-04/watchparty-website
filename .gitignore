@@ -88,8 +88,12 @@ scratch/
 *.report.json
 *recon*.json
 
+# Stale local duplicate snapshot of the project (kept on disk only)
+/watchparty-website-main/
+
 # Agent, browser automation, and local reference artifacts
 .antigravity/
+.zcode/
 .mcp/
 .playwright-mcp/
 playwright-report/

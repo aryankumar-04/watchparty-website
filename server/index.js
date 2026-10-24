@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { Server } from 'socket.io'
 import { initializeFirebaseAdmin } from './firebase.js'
 import { createChatServer } from './chatServer.js'
+import { createPlaybackServer } from './playbackServer.js'
 
 const PORT = Number(process.env.PORT) || 3001
 const FRONTEND_ORIGIN = (process.env.FRONTEND_ORIGIN || 'http://localhost:3000').trim().replace(/\/+$/, '')
@@ -94,6 +95,15 @@ const { flushAllRooms, stopPresenceListeners } = createChatServer({
   log(message, error) {
     if (error) console.error(`[chat] ${message}`, error)
     else console.info(`[chat] ${message}`)
+  },
+})
+
+createPlaybackServer({
+  io,
+  realtimeDatabase,
+  log(message, error) {
+    if (error) console.error(`[playback] ${message}`, error)
+    else console.info(`[playback] ${message}`)
   },
 })
 

@@ -2,6 +2,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, 
 import { createPortal } from 'react-dom'
 import Avatar from '../common/Avatar'
 import { SidebarTooltip } from '../common/AppSidebar'
+import { subscribeStatus } from '../../services/presenceService'
 
 function normalizeUsername(value) {
   return String(value || '').trim().replace(/^@/, '').toLocaleLowerCase()
@@ -159,6 +160,11 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
   const name = member?.name || member?.username || 'User'
   const roleLabel = role === 'owner' ? 'Owner / Admin' : role === 'controller' ? 'Controller' : 'Member'
   const tooltipId = `room-member-tooltip-${member?.uid || 'unknown'}`
+  // Same presence source as the Friends page; the service shares one RTDB
+  // session and deduplicates listeners per uid.
+  const [presence, setPresence] = useState({ available: false, status: 'unavailable', lastSeen: null })
+  useEffect(() => subscribeStatus(member?.uid, setPresence), [member?.uid])
+  const isOnline = presence.available && presence.status === 'online'
 
   useEffect(() => {
     if (isExiting) setIsTooltipOpen(false)
@@ -255,7 +261,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
         }}
       >
         <span className="relative h-16 w-16 shrink-0 overflow-visible">
-          <span className="block h-16 w-16 overflow-hidden rounded-full border-2 border-[#a888ff] shadow-xl transition-transform hover:scale-105">
+          <span className={`block h-16 w-16 overflow-hidden rounded-full border-2 shadow-xl transition-transform hover:scale-105 ${isOnline ? 'border-emerald-400' : 'border-[#e66868]'}`}>
             <Avatar
               src={member?.avatar}
               alt={name}

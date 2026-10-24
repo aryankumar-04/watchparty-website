@@ -9,9 +9,13 @@ import ShutdownRoomDialog from '../components/room/ShutdownRoomDialog'
 import { getRoomMemberRole } from '../components/room/RoomMemberAvatar'
 import RoomRightPanel, { RoomTabBar } from '../components/room/RoomRightPanel'
 import RoomLoadingSkeleton from '../components/room/RoomLoadingSkeleton'
+import LocalVideoPlayer from '../components/room/LocalVideoPlayer'
+import ReplaceVideoDialog from '../components/room/ReplaceVideoDialog'
+import { useLocalPlaybackSync } from '../components/room/useLocalPlaybackSync'
+import PlaybackStatusPill from '../components/common/PlaybackStatusPill'
 import ToastNotice from '../components/common/ToastNotice'
 import { getRoomByCode, subscribeToRoomCode, canUserEnterRoom, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
-import { getNetworkMessage, isNetworkError } from '../services/networkUtils'
+import { getNetworkMessage, isNetworkError, READ_WRITE_TIMEOUT_MS } from '../services/networkUtils'
 import {
   ROOM_PRESENCE_MAX_RETRY_ATTEMPTS,
   ROOM_PRESENCE_RETRY_BACKOFF_MS,
@@ -68,12 +72,16 @@ function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '
   )
 }
 
-function RoomMediaStage({ media, onUpload }) {
+function RoomMediaStage({ media, onUpload, playback, isMobile }) {
   return (
     <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
       {media ? (
         media.type.startsWith('video/') ? (
-          <video src={media.url} className="w-full h-full object-contain" controls playsInline />
+          <LocalVideoPlayer
+            media={{ url: media.url, name: media.name, duration: media.duration, file: media.file }}
+            playback={playback}
+            isMobile={isMobile}
+          />
         ) : (
           <img src={media.url} alt={media.name} className="w-full h-full object-contain" />
         )
@@ -793,6 +801,8 @@ export default function RoomView() {
   })
   const [mobileTab, setMobileTab] = useState('chat') // 'chat' | 'queue' | 'history'
   const [uploadedMedia, setUploadedMedia] = useState(null)
+  const [replaceCandidate, setReplaceCandidate] = useState(null)
+  const [videoPill, setVideoPill] = useState(null)
   const [leftPanelWidth, setLeftPanelWidth] = useState(72)
   const [rightPanelWidth, setRightPanelWidth] = useState(300)
   const [bottomPanelHeight, setBottomPanelHeight] = useState(124)
@@ -802,15 +812,113 @@ export default function RoomView() {
   const mediaUrlRef = useRef(null)
   const resizeRef = useRef(null)
 
+  const handleVideoStatus = useCallback((status) => {
+    setVideoPill(status === 'idle' ? null : status)
+  }, [])
+  const playback = useLocalPlaybackSync({
+    user,
+    roomCode: id,
+    enabled: presenceReady && readyRoomKey === roomKey,
+    onToast: setRoomToast,
+    onVideoStatus: handleVideoStatus,
+  })
+
   const openMediaPicker = () => uploadInputRef.current?.click()
-  const handleMediaPicked = (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (mediaUrlRef.current) URL.revokeObjectURL(mediaUrlRef.current)
-    const url = URL.createObjectURL(file)
+
+  // Reads only the metadata of the picked file — the file never leaves the computer.
+  // Resolves null when the duration stays unknown; only rejects for unplayable files.
+  const probeVideoDuration = (url) => new Promise((resolve, reject) => {
+    const probe = document.createElement('video')
+    probe.preload = 'metadata'
+    let settled = false
+    const settle = (settleError, settleValue) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutId)
+      probe.removeAttribute('src')
+      probe.load()
+      if (settleError) reject(settleError)
+      else resolve(settleValue)
+    }
+    const timeoutId = setTimeout(() => settle(null, null), READ_WRITE_TIMEOUT_MS)
+    probe.onloadedmetadata = () => {
+      const duration = Number(probe.duration)
+      settle(null, Number.isFinite(duration) && duration > 0 ? duration : null)
+    }
+    probe.onerror = () => {
+      settle(new Error('This video format is not supported or cannot be played by your browser.'), null)
+    }
+    probe.src = url
+  })
+
+  const confirmMediaSelection = async ({ file, url, duration = null, name, extension }) => {
+    const result = await playback.sendSelect({ name, extension, duration })
+    if (!result.ok) {
+      URL.revokeObjectURL(url)
+      throw new Error('selection-failed')
+    }
+    playback.setLocalFile({ name, extension, duration })
+    if (mediaUrlRef.current && mediaUrlRef.current !== url) URL.revokeObjectURL(mediaUrlRef.current)
     mediaUrlRef.current = url
-    setUploadedMedia({ url, type: file.type, name: file.name })
+    setUploadedMedia({ url, type: file.type, name, duration, file })
+  }
+
+  // Matching never waits for metadata: selection happens on pick; the duration is
+  // enriched (and playability checked) in the background once it is known.
+  const attachVideoMetadata = async ({ url, name, extension }) => {
+    try {
+      const duration = await probeVideoDuration(url)
+      if (mediaUrlRef.current !== url || duration == null) return
+      setUploadedMedia((current) => (current?.url === url ? { ...current, duration } : current))
+      playback.setLocalFile({ name, extension, duration })
+      await playback.sendSelect({ name, extension, duration }, { silent: true })
+    } catch (error) {
+      if (mediaUrlRef.current !== url) return
+      setRoomToast({ type: 'error', title: 'Video issue', message: error?.message || 'This video cannot be played.' })
+    }
+  }
+
+  const handleMediaPicked = async (event) => {
+    const file = event.target.files?.[0]
     event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('video/')) {
+      setRoomToast({
+        type: 'error',
+        title: 'Video required',
+        message: 'Please pick a video file. Other file types cannot be synced.',
+      })
+      return
+    }
+    const url = URL.createObjectURL(file)
+    const lastDot = file.name.lastIndexOf('.')
+    const extension = lastDot > 0 ? file.name.slice(lastDot + 1).toLowerCase() : ''
+    const roomFile = playback.roomFile
+    const replacesRoomVideo = Boolean(roomFile) && (
+      roomFile.name.toLocaleLowerCase() !== file.name.toLocaleLowerCase() ||
+      roomFile.extension !== extension
+    )
+    if (replacesRoomVideo) {
+      setReplaceCandidate({ file, url, name: file.name, extension })
+      return
+    }
+    try {
+      await confirmMediaSelection({ file, url, name: file.name, extension })
+    } catch { /* The failure toast was already routed by the sync engine. */ }
+    void attachVideoMetadata({ url, name: file.name, extension })
+  }
+
+  const closeReplaceDialog = () => {
+    if (replaceCandidate) URL.revokeObjectURL(replaceCandidate.url)
+    setReplaceCandidate(null)
+  }
+
+  const handleReplaceConfirm = async () => {
+    const candidate = replaceCandidate
+    if (!candidate) return
+    await confirmMediaSelection(candidate)
+    setReplaceCandidate(null)
+    void attachVideoMetadata({ url: candidate.url, name: candidate.name, extension: candidate.extension })
   }
 
   useEffect(() => () => {
@@ -944,10 +1052,10 @@ export default function RoomView() {
         <input
           ref={uploadInputRef}
           type="file"
-          accept="image/*,video/*"
+          accept="video/*"
           className="hidden"
           onChange={handleMediaPicked}
-          aria-label="Choose an image or video"
+          aria-label="Choose a video"
         />
 
       {isMobile ? (
@@ -996,7 +1104,7 @@ export default function RoomView() {
               className={`relative w-full min-h-0 overflow-hidden flex ${mobileStageHeight == null ? 'flex-[4]' : 'flex-none'}`}
               style={mobileStageHeight == null ? undefined : { height: mobileStageHeight }}
             >
-              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} />
+              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} />
             </div>
             <RoomResizeHandle direction="horizontal" label="Resize media and chat panels" onPointerDown={(event) => startResize('mobileStage', event)} />
             <RoomTabBar activeTab={mobileTab} onChange={setMobileTab} mobile />
@@ -1043,7 +1151,7 @@ export default function RoomView() {
 
           <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
             <div className="flex-1 min-h-0 w-full flex overflow-hidden bg-black">
-              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} />
+              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} />
             </div>
             <RoomResizeHandle direction="horizontal" label="Resize bottom controls panel" onPointerDown={(event) => startResize('bottomHeight', event)} />
             <RoomControls
@@ -1110,6 +1218,12 @@ export default function RoomView() {
         onClose={() => setIsShutdownDialogOpen(false)}
         onConfirm={handleConfirmShutdown}
       />
+      <ReplaceVideoDialog
+        isOpen={Boolean(replaceCandidate)}
+        videoName={replaceCandidate?.name || null}
+        onClose={closeReplaceDialog}
+        onConfirm={handleReplaceConfirm}
+      />
       <InviteRoomDialog
         isOpen={isInviteDialogOpen}
         roomCode={id}
@@ -1122,6 +1236,8 @@ export default function RoomView() {
           ownerUid={ownerUid}
           ownerUsername={ownerUsername}
           controllers={controllers}
+          roomFile={playback.roomFile}
+          matchStatusByUid={playback.memberMatchStatus}
           onClose={closeMembersSheet}
         />
       )}
@@ -1133,6 +1249,7 @@ export default function RoomView() {
         />
       )}
       <ToastNotice toast={roomToast} onClose={() => setRoomToast(null)} />
+      <PlaybackStatusPill status={videoPill} onDone={() => setVideoPill(null)} />
     </div>
     </RoomErrorBoundary>
   )

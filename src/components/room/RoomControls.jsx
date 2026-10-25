@@ -77,7 +77,6 @@ const SvgAddUser = ({ className = 'w-6 h-6' }) => (
 )
 
 export default function RoomControls({
-  onDisconnect,
   isLandscapeMobile = false,
   ownerAvatar = null,
   ownerName = null,
@@ -192,16 +191,6 @@ export default function RoomControls({
       <div className={`${panelStyle ? 'flex-1 min-h-0' : 'h-11'} px-4 flex items-center justify-between border-b border-white/[0.06] text-white`} style={panelStyle ? { flexGrow: 44 } : undefined}>
         {/* Left Cluster */}
         <div className="flex items-center gap-2.5">
-          {/* Power / Disconnect button (hidden on tablet) */}
-          <button
-            type="button"
-            onClick={onDisconnect}
-            className="p-1.5 text-[#e66868] hover:text-[#ea7e7e] rounded hover:bg-white/[0.08] transition-colors cursor-pointer max-[992px]:hidden"
-            title="Power off / Leave room"
-          >
-            <SvgPower className="w-4 h-4 text-[#e66868]" />
-          </button>
-
           {/* Red "Report Issue" button (hidden on tablet) */}
           <button
             type="button"

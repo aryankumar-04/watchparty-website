@@ -189,7 +189,8 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
       if (payload.updatedByUid === myUid) {
         if (previousFile) showPlaybackToast('success', 'Room video replaced', 'Everyone must pick the new file.')
       } else if (previousFile) {
-        showPlaybackToast('error', 'Your file doesn\u2019t match the one playing', 'The room video was replaced. Pick the new file.')
+        const replacedByName = payload.updatedByName || 'Someone'
+        showPlaybackToast('error', 'Room video replaced', `${replacedByName} replaced the room video. Pick the new file to keep watching.`)
       }
       if (payload.updatedByUid !== myUid && myStatus !== 'matched') localFileRef.current = null
       const video = videoRef.current

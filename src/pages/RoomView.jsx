@@ -72,7 +72,7 @@ function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '
   )
 }
 
-function RoomMediaStage({ media, onUpload, playback, isMobile }) {
+function RoomMediaStage({ media, onUpload, playback, isMobile, isDesktopWidth }) {
   return (
     <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
       {media ? (
@@ -81,6 +81,7 @@ function RoomMediaStage({ media, onUpload, playback, isMobile }) {
             media={{ url: media.url, name: media.name, duration: media.duration, file: media.file }}
             playback={playback}
             isMobile={isMobile}
+            isDesktopWidth={isDesktopWidth}
           />
         ) : (
           <img src={media.url} alt={media.name} className="w-full h-full object-contain" />
@@ -994,6 +995,7 @@ export default function RoomView() {
   }, [])
 
   const isMobile = windowSize.width <= 768
+  const isDesktopWidth = windowSize.width > 992
 
   useEffect(() => {
     if (!isMobile) {
@@ -1104,7 +1106,7 @@ export default function RoomView() {
               className={`relative w-full min-h-0 overflow-hidden flex ${mobileStageHeight == null ? 'flex-[4]' : 'flex-none'}`}
               style={mobileStageHeight == null ? undefined : { height: mobileStageHeight }}
             >
-              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} />
+              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} isDesktopWidth={isDesktopWidth} />
             </div>
             <RoomResizeHandle direction="horizontal" label="Resize media and chat panels" onPointerDown={(event) => startResize('mobileStage', event)} />
             <RoomTabBar activeTab={mobileTab} onChange={setMobileTab} mobile />
@@ -1151,11 +1153,10 @@ export default function RoomView() {
 
           <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
             <div className="flex-1 min-h-0 w-full flex overflow-hidden bg-black">
-              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} />
+              <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} isDesktopWidth={isDesktopWidth} />
             </div>
             <RoomResizeHandle direction="horizontal" label="Resize bottom controls panel" onPointerDown={(event) => startResize('bottomHeight', event)} />
             <RoomControls
-              onDisconnect={handleDisconnect}
               ownerAvatar={ownerAvatar}
               ownerName={ownerName}
               members={roomMembers}
@@ -1177,6 +1178,7 @@ export default function RoomView() {
                 onRemoveRoom={handleRemoveRoom}
                 onAddUser={() => navigate('/friends')}
                 onInvite={() => setIsInviteDialogOpen(true)}
+                onDisconnect={handleDisconnect}
                 messages={chatMessages}
                 currentUid={user?.uid}
                 chatStatus={chatStatus}

@@ -2,9 +2,9 @@
 // Holds official playback state in memory per room. Membership is confirmed
 // against the existing Realtime Database member list only — no Firestore use.
 
-const CONTROL_COOLDOWN_MS = 1000
-const CONTROL_WINDOW_MS = 60_000
-const CONTROL_WINDOW_LIMIT = 30
+const CONTROL_USER_BURST_LIMIT = 10
+const CONTROL_USER_RATE_PER_SECOND = 5
+const CONTROL_ROOM_RATE_PER_SECOND = 20
 const FILE_SELECT_MIN_INTERVAL_MS = 500
 const FILE_SELECT_WINDOW_MS = 60_000
 const FILE_SELECT_WINDOW_LIMIT = 8
@@ -20,7 +20,9 @@ const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
 
 export const PLAYBACK_SERVER_CONSTANTS = Object.freeze({
-  CONTROL_COOLDOWN_MS,
+  CONTROL_USER_BURST_LIMIT,
+  CONTROL_USER_RATE_PER_SECOND,
+  CONTROL_ROOM_RATE_PER_SECOND,
   SPEED_STEPS,
 })
 
@@ -160,7 +162,8 @@ function createPlaybackRoom(code, realtimeDatabase, io, log) {
     updatedByUid: null,
     updatedByName: null,
     matchStatusByUid: new Map(),
-    controlTimesByUid: new Map(),
+    controlBucketsByUid: new Map(),
+    controlBucket: null,
     fileSelectTimesByUid: new Map(),
     cleanupTimer: null,
   }
@@ -198,6 +201,7 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
           file: filePayloadOf(room),
           matches: matchesOf(room),
           updatedByUid: room.updatedByUid,
+          updatedByName: room.updatedByName,
           serverTimeMs: Date.now(),
         })
       }
@@ -243,7 +247,7 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     socket.leave(channelOf(room.code))
     if (room.socketsByUid.get(uid)?.id === socket.id) {
       room.socketsByUid.delete(uid)
-      room.controlTimesByUid.delete(uid)
+      room.controlBucketsByUid.delete(uid)
       room.fileSelectTimesByUid.delete(uid)
       room.matchStatusByUid.delete(uid)
       if (room.file && room.socketsByUid.size > 0) {
@@ -251,6 +255,7 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
           file: filePayloadOf(room),
           matches: matchesOf(room),
           updatedByUid: room.updatedByUid,
+          updatedByName: room.updatedByName,
           serverTimeMs: Date.now(),
         })
       }
@@ -270,20 +275,43 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     return { room, uid }
   }
 
+  // Token buckets for playback control events. Each user may spend up to
+  // CONTROL_USER_BURST_LIMIT actions at once and sustain
+  // CONTROL_USER_RATE_PER_SECOND actions per second; the whole room shares a
+  // CONTROL_ROOM_RATE_PER_SECOND-per-second bucket. Normal use never empties
+  // these — only flooding does.
   const consumeControlAttempt = (room, uid, now) => {
-    const times = room.controlTimesByUid.get(uid) || []
-    const last = times[times.length - 1]
-    if (times.length && now - last < CONTROL_COOLDOWN_MS) {
-      throw createError('rate-limit', 'One playback action per second. Slow down a little.', {
-        retryAfterMs: CONTROL_COOLDOWN_MS - (now - last),
-      })
+    const refill = (bucket, rate, capacity) => {
+      bucket.tokens = Math.min(capacity, bucket.tokens + ((now - bucket.updatedAt) / 1000) * rate)
+      bucket.updatedAt = now
     }
-    while (times.length && now - times[0] >= CONTROL_WINDOW_MS) times.shift()
-    if (times.length >= CONTROL_WINDOW_LIMIT) {
-      throw createError('rate-limit', 'Too many playback actions. Try again in a moment.', { retryAfterMs: CONTROL_WINDOW_MS })
+    const userBucket = room.controlBucketsByUid.get(uid) || {
+      tokens: CONTROL_USER_BURST_LIMIT,
+      updatedAt: now,
     }
-    times.push(now)
-    room.controlTimesByUid.set(uid, times)
+    refill(userBucket, CONTROL_USER_RATE_PER_SECOND, CONTROL_USER_BURST_LIMIT)
+    const roomBucket = room.controlBucket || {
+      tokens: CONTROL_ROOM_RATE_PER_SECOND,
+      updatedAt: now,
+    }
+    refill(roomBucket, CONTROL_ROOM_RATE_PER_SECOND, CONTROL_ROOM_RATE_PER_SECOND)
+    const isUserEmpty = userBucket.tokens < 1
+    const isRoomEmpty = roomBucket.tokens < 1
+    if (isUserEmpty || isRoomEmpty) {
+      const bucket = isUserEmpty ? userBucket : roomBucket
+      const rate = isUserEmpty ? CONTROL_USER_RATE_PER_SECOND : CONTROL_ROOM_RATE_PER_SECOND
+      throw createError(
+        isUserEmpty ? 'rate-limit-user' : 'rate-limit-room',
+        isUserEmpty
+          ? 'You are sending playback actions too fast. Please slow down a little.'
+          : 'The room is receiving too many playback actions at once. Please try again in a moment.',
+        { retryAfterMs: Math.max(1, Math.ceil(((1 - bucket.tokens) / rate) * 1000)) },
+      )
+    }
+    userBucket.tokens -= 1
+    roomBucket.tokens -= 1
+    room.controlBucketsByUid.set(uid, userBucket)
+    room.controlBucket = roomBucket
   }
 
   const publishPlaybackState = (room) => {
@@ -298,6 +326,7 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
       file: filePayloadOf(room),
       matches: matchesOf(room),
       updatedByUid: room.updatedByUid,
+      updatedByName: room.updatedByName,
       serverTimeMs: Date.now(),
     })
   }

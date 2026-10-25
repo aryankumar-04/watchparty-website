@@ -39,7 +39,7 @@ export class AudioSwitchEngine {
     this.drainResolvers = []
     this.eofQueued = false
     this.hasAppended = false
-    this.ignoreSeekAt = null
+    this.switchStartAt = null
   }
 
   // Starts MediaSource playback with the given audio track at `atTime`.
@@ -57,6 +57,10 @@ export class AudioSwitchEngine {
     this.gen += 1
     const generation = this.gen
     this.wasPlaying = wasPlaying
+    // Loading a new src resets playbackRate to the element default, so the
+    // room speed has to be captured now and reapplied once data flows.
+    const playbackRate = this.video.playbackRate
+    this.switchStartAt = atTime
 
     if (typeof window === 'undefined' || !window.MediaSource) {
       throw new Error('Audio switching is not supported by this browser.')
@@ -88,6 +92,7 @@ export class AudioSwitchEngine {
         this.sourceBuffer.addEventListener('updateend', this.handleUpdateEnd)
         this.sourceBuffer.addEventListener('error', () => this.fail(new Error('The video could not continue playing after the audio change.')))
         this.video.currentTime = atTime
+        this.video.playbackRate = playbackRate
         if (this.wasPlaying) {
           const played = this.video.play()
           if (played?.catch) played.catch(() => {})
@@ -104,7 +109,6 @@ export class AudioSwitchEngine {
 
     this.listenerAbort = new AbortController()
     this.video.addEventListener('seeking', this.handleSeeking, { signal: this.listenerAbort.signal })
-    this.ignoreSeekAt = atTime
   }
 
   handleUpdateEnd = () => {
@@ -119,10 +123,13 @@ export class AudioSwitchEngine {
 
   handleSeeking = () => {
     if (this.destroyed || !this.active) return
+    // Until the first append the only seeks are the source swap resetting the
+    // position and the restore of the switch position. Reacting to them would
+    // race `sourceopen` and leave the element empty at 0:00. A real user seek
+    // during that window becomes the default playback start position and is
+    // handled by the seek that fires once data exists.
+    if (!this.hasAppended) return
     const target = this.video.currentTime
-    if (this.ignoreSeekAt != null && Math.abs(target - this.ignoreSeekAt) < 0.05 && !this.hasAppended) {
-      return
-    }
     if (this.isBufferedCovering(target)) return
     void this.restartAt(target)
   }
@@ -137,6 +144,8 @@ export class AudioSwitchEngine {
   }
 
   async restartAt(time) {
+    const sourceBuffer = this.sourceBuffer
+    if (!sourceBuffer) return
     this.gen += 1
     const generation = this.gen
     try {
@@ -145,8 +154,6 @@ export class AudioSwitchEngine {
       /* the output may already be closed */
     }
     this.queue.length = 0
-    const sourceBuffer = this.sourceBuffer
-    if (!sourceBuffer) return
     try {
       if (sourceBuffer.buffered.length > 0 && time < sourceBuffer.buffered.start(0)) {
         sourceBuffer.abort?.()
@@ -290,7 +297,9 @@ export class AudioSwitchEngine {
 
   fail(error) {
     if (this.destroyed) return
-    const restoreTime = this.video.currentTime
+    // A failure right after a source swap leaves currentTime at 0; restore the
+    // position the switch started from instead.
+    const restoreTime = this.video.currentTime > 0 ? this.video.currentTime : this.switchStartAt || 0
     const wasPlaying = !this.video.paused || this.wasPlaying
     this.stopInternal({ restoreSource: true, restoreTime, wasPlaying })
     this.onError?.(error)

@@ -10,6 +10,13 @@ const JOIN_ACK_TIMEOUT_MS = 30_000
 const CLOCK_SYNC_SAMPLES = 5
 const CLOCK_SYNC_SAMPLE_GAP_MS = 120
 
+// The server decides which limit was hit; the client maps its reason codes to
+// the matching message instead of trusting the raw text.
+const RATE_LIMIT_ERROR_MESSAGES = {
+  'rate-limit-user': 'You are sending playback actions too fast. Please slow down a little.',
+  'rate-limit-room': 'The room is receiving too many playback actions at once. Please try again in a moment.',
+}
+
 let sharedSession = null
 let pendingDisconnectTimer = null
 
@@ -280,9 +287,12 @@ function requestPlaybackEvent(eventName, payload, { timeoutMs = READ_WRITE_TIMEO
       if (timeoutError) {
         reject(makePlaybackError('network/timeout', 'The playback action could not be confirmed.'))
       } else if (!response?.ok) {
-        reject(makePlaybackError(response?.code || 'playback-error', response?.message || 'The playback action was rejected.', {
-          retryAfterMs: response?.retryAfterMs,
-        }))
+        const code = response?.code || 'playback-error'
+        reject(makePlaybackError(code,
+          RATE_LIMIT_ERROR_MESSAGES[code] || response?.message || 'The playback action was rejected.',
+          {
+            retryAfterMs: response?.retryAfterMs,
+          }))
       } else resolve(response)
     })
   })

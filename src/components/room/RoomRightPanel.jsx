@@ -8,6 +8,7 @@ import {
   resolveRoomAvatarSource,
 } from '../../services/roomCache'
 import { SlowModeSlider } from './RoomMembersSheet'
+import { SvgPower } from './RoomControls'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgAddUser = ({ className = 'w-6 h-6' }) => (
@@ -143,6 +144,7 @@ export default function RoomRightPanel({
   onRemoveRoom = () => {},
   onAddUser = () => {},
   onInvite = () => {},
+  onDisconnect = () => {},
   panelStyle,
 }) {
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
@@ -625,6 +627,16 @@ export default function RoomRightPanel({
 
             {/* Header Right Actions */}
             <div className="flex items-center gap-1 text-white/70">
+              <button
+                type="button"
+                onClick={onDisconnect}
+                className="px-2.5 py-1.5 text-[#e66868] hover:text-[#ea7e7e] rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
+                title="Power off / Leave room"
+                aria-label="Power off / Leave room"
+              >
+                <SvgPower className="w-4 h-4 text-[#e66868]" />
+              </button>
+
               <button
                 type="button"
                 onClick={onAddUser}

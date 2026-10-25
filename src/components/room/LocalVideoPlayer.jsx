@@ -29,7 +29,11 @@ const VOLUME_MAX_PERCENT = 100
 const BRIGHTNESS_MAX_PERCENT = 100
 const SWIPE_START_THRESHOLD_PX = 10
 const TITLE_SCROLL_SPEED_PX_PER_S = 40
-const SYNC_TIP_VISIBLE_MS = 1500
+const TITLE_SCROLL_START_DELAY_MS = 500
+const TITLE_FADE_PX = 20
+const TITLE_MAX_WIDTH_RATIO = 0.4
+const SYNC_TIP_VISIBLE_MS = 3000
+const EXTRAS_BAR_MIN_WIDTH_PX = 576
 const MENU_VIEWPORT_MARGIN_PX = 8
 const MENU_ANCHOR_GAP_PX = 8
 const MENU_MIN_VISIBLE_PX = 140
@@ -213,7 +217,84 @@ function PlayerMenuPortal({ anchorRef, open, onClose, stageRef, className = '', 
   )
 }
 
-export default function LocalVideoPlayer({ media, playback, isMobile = false }) {
+// Small status tooltip rendered through the same portal scheme as the menus
+// (body, or the fullscreen stage) so no overflow setting can clip it. Opens
+// below the anchor, flips above when the bottom edge is too close, and is
+// shifted/clamped so it always keeps a margin from every screen edge.
+function FloatingTooltip({ anchorRef, visible, stageRef, children }) {
+  const tipRef = useRef(null)
+  const [placement, setPlacement] = useState(null)
+
+  const updatePlacement = useCallback(() => {
+    const anchor = anchorRef.current
+    const tip = tipRef.current
+    if (!anchor || !tip) return
+    const rect = anchor.getBoundingClientRect()
+    const viewportWidth = window.innerWidth
+    const viewportHeight = window.innerHeight
+    const width = tip.offsetWidth
+    const height = tip.offsetHeight
+
+    let top = rect.bottom + MENU_ANCHOR_GAP_PX
+    if (top + height > viewportHeight - MENU_VIEWPORT_MARGIN_PX) {
+      top = rect.top - MENU_ANCHOR_GAP_PX - height
+    }
+    top = Math.max(MENU_VIEWPORT_MARGIN_PX, Math.min(top, viewportHeight - height - MENU_VIEWPORT_MARGIN_PX))
+    let left = rect.left + rect.width / 2 - width / 2
+    left = Math.max(MENU_VIEWPORT_MARGIN_PX, Math.min(left, viewportWidth - width - MENU_VIEWPORT_MARGIN_PX))
+    setPlacement((current) => {
+      if (current && current.left === left && current.top === top) return current
+      return { left, top }
+    })
+  }, [anchorRef])
+
+  useLayoutEffect(() => {
+    if (!visible) {
+      setPlacement(null)
+      return undefined
+    }
+    updatePlacement()
+    const raf = requestAnimationFrame(updatePlacement)
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePlacement) : null
+    if (observer && tipRef.current) observer.observe(tipRef.current)
+    const handleReflow = () => updatePlacement()
+    window.addEventListener('resize', handleReflow)
+    window.addEventListener('orientationchange', handleReflow)
+    document.addEventListener('scroll', handleReflow, true)
+    document.addEventListener('fullscreenchange', handleReflow)
+    return () => {
+      cancelAnimationFrame(raf)
+      observer?.disconnect()
+      window.removeEventListener('resize', handleReflow)
+      window.removeEventListener('orientationchange', handleReflow)
+      document.removeEventListener('scroll', handleReflow, true)
+      document.removeEventListener('fullscreenchange', handleReflow)
+    }
+  }, [visible, updatePlacement])
+
+  if (!visible || typeof document === 'undefined' || !document.body) return null
+  const portalTarget = stageRef?.current && document.fullscreenElement === stageRef.current
+    ? stageRef.current
+    : document.body
+  return createPortal(
+    <div
+      ref={tipRef}
+      role="tooltip"
+      className="pointer-events-none fixed z-[1160] rounded-md border border-white/10 bg-hb-notification px-2 py-1 font-lato text-xs font-medium text-white shadow-lg animate-fadeIn"
+      style={{
+        left: placement?.left ?? -9999,
+        top: placement?.top ?? -9999,
+        maxWidth: `calc(100vw - ${MENU_VIEWPORT_MARGIN_PX * 2}px)`,
+        visibility: placement ? 'visible' : 'hidden',
+      }}
+    >
+      {children}
+    </div>,
+    portalTarget,
+  )
+}
+
+export default function LocalVideoPlayer({ media, playback, isMobile = false, isDesktopWidth = false }) {
   const {
     registerVideo,
     registerStage,
@@ -222,7 +303,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
     roomFile,
     roomSpeed,
     myMatchStatus,
-    inSync,
+    videoStatus,
     overlay,
     tapToJoin,
     joinPlayback,
@@ -244,11 +325,15 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   const speedButtonRef = useRef(null)
   const audioSubsButtonRef = useRef(null)
   const dotsMenuRef = useRef(null)
+  const dotsTriggerRef = useRef(null)
   const titleBoxRef = useRef(null)
   const titleInnerRef = useRef(null)
+  const dotWrapRef = useRef(null)
   const swipeRef = useRef(null)
   const brightnessRef = useRef(BRIGHTNESS_MAX_PERCENT)
   const syncTipTimerRef = useRef(null)
+  const titleScrollTimerRef = useRef(null)
+  const titleReturnTimerRef = useRef(null)
   const tracksSessionRef = useRef(null)
 
   const [isPlaying, setIsPlaying] = useState(false)
@@ -270,12 +355,25 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   const [swipeIndicator, setSwipeIndicator] = useState(null)
   const [tracksState, setTracksState] = useState(null)
   const [syncTipVisible, setSyncTipVisible] = useState(false)
+  const [stageWidth, setStageWidth] = useState(null)
+  const [titleOverflows, setTitleOverflows] = useState(false)
+  const [titleTipVisible, setTitleTipVisible] = useState(false)
+  const [reducedMotion, setReducedMotion] = useState(false)
+  const [isHoverDevice, setIsHoverDevice] = useState(false)
+  const [speedMenuFromDots, setSpeedMenuFromDots] = useState(false)
+  const [audioSubsMenuFromDots, setAudioSubsMenuFromDots] = useState(false)
 
   const isMatched = myMatchStatus === 'matched'
   const mismatchTitle = 'Your file doesn\u2019t match'
   const displayDuration = duration ?? media.duration ?? null
   const titleText = roomFile?.name || null
   const isMenuOpen = isSpeedMenuOpen || isAudioSubsMenuOpen || isDotsMenuOpen
+  // The Audio & Subtitles and Playback speed buttons live in the bar only when
+  // the measured player width leaves them room; otherwise the three-dots menu
+  // hosts them. The stage ResizeObserver re-runs this on resize, rotation and
+  // fullscreen changes.
+  const extrasInBar = stageWidth == null || stageWidth >= EXTRAS_BAR_MIN_WIDTH_PX
+  const controlsVisible = (showControls || !isPlaying) && !isLocked
 
   const setBrightness = useCallback((value) => {
     const next = Math.max(0, Math.min(BRIGHTNESS_MAX_PERCENT, value))
@@ -342,6 +440,84 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
       setSwipeIndicator(null)
     }
   }, [isLandscapeTouch, setBrightness])
+
+  // Menu anchors are per layout branch; a flag left over from another layout
+  // (rotation, resize across the mobile breakpoint) would point at a button
+  // that is not rendered there.
+  useEffect(() => {
+    setSpeedMenuFromDots(false)
+    setAudioSubsMenuFromDots(false)
+  }, [isLandscapeTouch, isMobile])
+
+  // Measured player width: drives the 40% title box cap and whether the
+  // Audio & Subtitles / Playback speed buttons fit in the controls bar.
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!stage || typeof ResizeObserver === 'undefined') return undefined
+    const update = () => setStageWidth(stage.clientWidth)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReducedMotion(query.matches)
+    update()
+    query.addEventListener?.('change', update)
+    return () => query.removeEventListener?.('change', update)
+  }, [])
+
+  useEffect(() => {
+    const query = window.matchMedia('(hover: hover) and (pointer: fine)')
+    const update = () => setIsHoverDevice(query.matches)
+    update()
+    query.addEventListener?.('change', update)
+    return () => query.removeEventListener?.('change', update)
+  }, [])
+
+  // "Fits or not" is decided by measuring the real text width against the box
+  // width; the observers re-check whenever the title or the box changes size.
+  // The overlay unmounts while the controls are hidden, so remeasure on show.
+  useLayoutEffect(() => {
+    const box = titleBoxRef.current
+    const inner = titleInnerRef.current
+    if (!box || !inner || !titleText) {
+      setTitleOverflows(false)
+      return undefined
+    }
+    const measure = () => {
+      setTitleOverflows(inner.scrollWidth - box.clientWidth > 1)
+    }
+    measure()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    observer?.observe(box)
+    observer?.observe(inner)
+    return () => observer?.disconnect()
+  }, [titleText, controlsVisible])
+
+  // The title box and the sync dot unmount with the controls; close their
+  // tooltips and stop any pending scroll so nothing floats without an anchor.
+  useEffect(() => {
+    if (controlsVisible) return
+    if (syncTipTimerRef.current) {
+      clearTimeout(syncTipTimerRef.current)
+      syncTipTimerRef.current = null
+    }
+    setSyncTipVisible(false)
+    setTitleTipVisible(false)
+    clearTitleScrollTimers()
+  }, [controlsVisible])
+
+  // A replaced room file unmounts the dot without a mouseleave; close the tip.
+  useEffect(() => {
+    if (syncTipTimerRef.current) {
+      clearTimeout(syncTipTimerRef.current)
+      syncTipTimerRef.current = null
+    }
+    setSyncTipVisible(false)
+  }, [roomFile])
 
   useEffect(() => {
     const element = videoElRef.current
@@ -431,6 +607,8 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   useEffect(() => () => {
     if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current)
     if (syncTipTimerRef.current) clearTimeout(syncTipTimerRef.current)
+    if (titleScrollTimerRef.current) clearTimeout(titleScrollTimerRef.current)
+    if (titleReturnTimerRef.current) clearTimeout(titleReturnTimerRef.current)
   }, [])
 
   const applyVolume = useCallback((percent) => {
@@ -445,11 +623,13 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   // Landscape gestures: vertical swipe on the left half dims/brightens the video,
   // on the right half it changes the personal volume. Taps and double-taps keep working.
   const handleLayerPointerDown = (event) => {
+    const startVisible = showControls
     bumpControls()
     swipeRef.current = {
       pointerId: event.pointerId,
       active: false,
       side: null,
+      startVisible,
       startX: event.clientX,
       startY: event.clientY,
       startPercent: 0,
@@ -487,7 +667,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
     else setBrightness(percent)
   }
 
-  const handleStageTap = (event) => {
+  const handleStageTap = (event, startVisible = true) => {
     if (isLocked) return
     const stage = stageRef.current
     if (!stage) return
@@ -507,8 +687,11 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
     if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current)
     singleTapTimerRef.current = setTimeout(() => {
       singleTapTimerRef.current = null
-      setShowControls((current) => !current)
-      setHideNonce((nonce) => nonce + 1)
+      // The pointerdown bump already revealed the controls; a tap on video
+      // that was visible before hides them again, otherwise the 3 s timer
+      // just restarts around the revealed controls.
+      if (startVisible) setShowControls(false)
+      else bumpControls()
     }, DOUBLE_TAP_WINDOW_MS)
   }
 
@@ -519,7 +702,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
       setSwipeIndicator(null)
       return
     }
-    handleStageTap(event)
+    handleStageTap(event, swipe ? swipe.startVisible : showControls)
   }
 
   const handleLayerPointerCancel = () => {
@@ -617,6 +800,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   // Personal audio/subtitle choices; the session applies them to the video.
   const handleAudioSubsButtonClick = () => {
     bumpControls()
+    setAudioSubsMenuFromDots(false)
     setIsAudioSubsMenuOpen((current) => !current)
     setIsSpeedMenuOpen(false)
     setIsDotsMenuOpen(false)
@@ -631,22 +815,111 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
     tracksSessionRef.current?.selectSubtitle(id)
   }
 
-  // Title scroll: on hover (desktop) or press (touch), scroll long names horizontally.
+  // Title overflow: when the name does not fit its box it gets a soft fade at
+  // the right edge and can be read through a right-to-left scroll — on hover
+  // for mouse users, one full pass per tap on touch devices. With "reduce
+  // motion" there is no scrolling; tap or focus reveals the full title in a
+  // tooltip instead.
+  const clearTitleScrollTimers = () => {
+    if (titleScrollTimerRef.current) {
+      clearTimeout(titleScrollTimerRef.current)
+      titleScrollTimerRef.current = null
+    }
+    if (titleReturnTimerRef.current) {
+      clearTimeout(titleReturnTimerRef.current)
+      titleReturnTimerRef.current = null
+    }
+  }
+
+  const scrollTitleTo = (offset, durationSeconds) => {
+    const inner = titleInnerRef.current
+    if (!inner) return
+    inner.style.transition = `transform ${durationSeconds}s linear`
+    inner.style.transform = `translateX(-${offset}px)`
+  }
+
   const startTitleScroll = () => {
     const box = titleBoxRef.current
     const inner = titleInnerRef.current
     if (!box || !inner) return
     const overflow = inner.scrollWidth - box.clientWidth
     if (overflow <= 0) return
-    inner.style.transition = `transform ${Math.max(2, Math.round(overflow / TITLE_SCROLL_SPEED_PX_PER_S))}s linear`
-    inner.style.transform = `translateX(-${overflow}px)`
+    if (reducedMotion) {
+      setTitleTipVisible(true)
+      return
+    }
+    clearTitleScrollTimers()
+    titleScrollTimerRef.current = setTimeout(() => {
+      titleScrollTimerRef.current = null
+      const nextBox = titleBoxRef.current
+      const nextInner = titleInnerRef.current
+      if (!nextBox || !nextInner) return
+      const nextOverflow = nextInner.scrollWidth - nextBox.clientWidth
+      if (nextOverflow <= 0) return
+      // Slide past the fade so the end of the title is readable too.
+      const distance = nextOverflow + TITLE_FADE_PX
+      scrollTitleTo(distance, distance / TITLE_SCROLL_SPEED_PX_PER_S)
+    }, TITLE_SCROLL_START_DELAY_MS)
   }
 
   const stopTitleScroll = () => {
+    clearTitleScrollTimers()
     const inner = titleInnerRef.current
     if (!inner) return
     inner.style.transition = 'transform 0.3s ease-out'
     inner.style.transform = 'translateX(0)'
+  }
+
+  // Touch: one full pass per tap — scroll to the end, return to the start, stop.
+  const runTitlePass = () => {
+    const box = titleBoxRef.current
+    const inner = titleInnerRef.current
+    if (!box || !inner) return
+    const overflow = inner.scrollWidth - box.clientWidth
+    if (overflow <= 0) return
+    if (reducedMotion) {
+      setTitleTipVisible((current) => !current)
+      return
+    }
+    clearTitleScrollTimers()
+    inner.style.transition = 'none'
+    inner.style.transform = 'translateX(0)'
+    titleScrollTimerRef.current = setTimeout(() => {
+      titleScrollTimerRef.current = null
+      const nextBox = titleBoxRef.current
+      const nextInner = titleInnerRef.current
+      if (!nextBox || !nextInner) return
+      const nextOverflow = nextInner.scrollWidth - nextBox.clientWidth
+      if (nextOverflow <= 0) return
+      const distance = nextOverflow + TITLE_FADE_PX
+      const duration = distance / TITLE_SCROLL_SPEED_PX_PER_S
+      scrollTitleTo(distance, duration)
+      titleReturnTimerRef.current = setTimeout(() => {
+        titleReturnTimerRef.current = null
+        stopTitleScroll()
+      }, duration * 1000)
+    }, TITLE_SCROLL_START_DELAY_MS)
+  }
+
+  const handleTitleEnter = () => {
+    if (reducedMotion) {
+      if (titleOverflows) setTitleTipVisible(true)
+      return
+    }
+    if (isHoverDevice) startTitleScroll()
+  }
+
+  const handleTitleLeave = () => {
+    if (reducedMotion) {
+      setTitleTipVisible(false)
+      return
+    }
+    if (isHoverDevice) stopTitleScroll()
+  }
+
+  const handleTitleClick = () => {
+    if (reducedMotion) return
+    if (!isHoverDevice) runTitlePass()
   }
 
   const showSyncTip = () => {
@@ -669,7 +942,6 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   const progressPercent = displayDuration > 0
     ? Math.max(0, Math.min(100, (currentTime / displayDuration) * 100))
     : 0
-  const controlsVisible = (showControls || !isPlaying) && !isLocked
 
   const seekBar = (
     <div
@@ -685,7 +957,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
       onPointerMove={handleSeekPointerMove}
       onPointerUp={handleSeekPointerUp}
       onPointerCancel={handleSeekPointerCancel}
-      className={`relative flex h-8 min-w-0 flex-1 touch-none items-center ${
+      className={`relative flex h-8 min-w-0 flex-1 touch-none items-center px-1.5 ${
         isMatched && displayDuration ? 'cursor-pointer' : 'cursor-default'
       }`}
     >
@@ -709,9 +981,14 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
   const trackHeadingClass = 'px-2 pb-1 pt-1.5 font-plein text-[10px] font-semibold uppercase tracking-wider text-white/45'
   const trackNoteClass = 'mt-0.5 block text-[11px] font-normal leading-tight text-white/45'
 
+  // The speed and Audio & Subtitles menus anchor to the bar button that opened
+  // them, or to the three-dots button when they were opened from its menu.
+  const speedAnchorRef = speedMenuFromDots ? dotsTriggerRef : speedButtonRef
+  const audioSubsAnchorRef = audioSubsMenuFromDots ? dotsTriggerRef : audioSubsButtonRef
+
   const speedMenuPortal = (
     <PlayerMenuPortal
-      anchorRef={speedButtonRef}
+      anchorRef={speedAnchorRef}
       open={isSpeedMenuOpen}
       onClose={() => setIsSpeedMenuOpen(false)}
       stageRef={stageRef}
@@ -737,7 +1014,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
 
   const audioSubsMenuPortal = (
     <PlayerMenuPortal
-      anchorRef={audioSubsButtonRef}
+      anchorRef={audioSubsAnchorRef}
       open={isAudioSubsMenuOpen}
       onClose={() => setIsAudioSubsMenuOpen(false)}
       stageRef={stageRef}
@@ -822,9 +1099,30 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
     </PlayerMenuPortal>
   )
 
+  const dotsItemClass = 'flex w-full cursor-pointer items-center gap-2.5 border-none bg-transparent px-3.5 py-2 text-left font-lato text-sm font-medium text-white/80 transition-colors hover:bg-white/[0.08]'
+
+  // Menus opened from the three-dots menu anchor to its button so the popup
+  // always appears next to where the user tapped.
+  const openAudioSubsFromDots = () => {
+    bumpControls()
+    setAudioSubsMenuFromDots(true)
+    setIsDotsMenuOpen(false)
+    setIsSpeedMenuOpen(false)
+    setIsAudioSubsMenuOpen(true)
+  }
+
+  const openSpeedFromDots = () => {
+    bumpControls()
+    setSpeedMenuFromDots(true)
+    setIsDotsMenuOpen(false)
+    setIsAudioSubsMenuOpen(false)
+    setIsSpeedMenuOpen(true)
+  }
+
   const dotsMenu = (
     <div className="relative" ref={dotsMenuRef}>
       <button
+        ref={dotsTriggerRef}
         type="button"
         onClick={() => {
           bumpControls()
@@ -844,60 +1142,119 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
           onClick={(event) => event.stopPropagation()}
           className={`${menuClass} right-0`}
         >
-          <button
-            type="button"
-            onClick={() => {
-              setIsDotsMenuOpen(false)
-              setIsShortcutsOpen(true)
-            }}
-            className="flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-3.5 py-2 text-left font-lato text-sm font-medium text-white/80 transition-colors hover:bg-white/[0.08]"
-          >
-            <span>Keyboard shortcuts</span>
-          </button>
+          {!extrasInBar && (
+            <button
+              type="button"
+              onClick={openAudioSubsFromDots}
+              className={dotsItemClass}
+            >
+              <Subtitles className="h-4 w-4 shrink-0" />
+              <span>Audio & Subtitles</span>
+            </button>
+          )}
+          {!extrasInBar && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMatched) openSpeedFromDots()
+              }}
+              aria-disabled={!isMatched}
+              className={`${dotsItemClass} ${isMatched ? '' : 'cursor-default text-white/35'}`}
+            >
+              <Gauge className="h-4 w-4 shrink-0" />
+              <span>Playback speed</span>
+            </button>
+          )}
+          {isDesktopWidth && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsDotsMenuOpen(false)
+                setIsShortcutsOpen(true)
+              }}
+              className={dotsItemClass}
+            >
+              <span>Keyboard shortcuts</span>
+            </button>
+          )}
         </div>
       )}
     </div>
   )
 
   // Top-left title area, visible together with the controls: a thin purple
-  // accent bar, the file name in an invisible box (max ~60% of the video
-  // width, rolling on hover/press when it overflows) and the personal sync
-  // dot with its tooltip.
+  // accent bar, the file name in an invisible box (max 40% of the player
+  // width, with a right-edge fade and a read-through scroll when it overflows)
+  // and the personal sync dot with its portal tooltip.
+  const titleOffsetLeft = isDesktopWidth ? 24 : isMobile ? 14 : 20
+  const titleOffsetTop = isDesktopWidth ? 20 : isMobile ? 12 : 16
+  // Safe-area insets are 0 on desktop, so the same calc covers notch/rounded
+  // corners on phones and tablets in portrait, landscape and fullscreen.
+  const titleContainerStyle = {
+    left: `calc(${titleOffsetLeft}px + env(safe-area-inset-left, 0px))`,
+    top: `calc(${titleOffsetTop}px + env(safe-area-inset-top, 0px))`,
+    maxWidth: `calc(100% - ${titleOffsetLeft}px - 8px)`,
+  }
+  const titleFontSize = isDesktopWidth
+    ? 'clamp(22px, 0.9vw + 12px, 24px)'
+    : isMobile
+      ? 'clamp(16px, 4.2vw, 18px)'
+      : 'clamp(19px, 1.2vw + 10px, 20px)'
+  const titleBoxStyle = {
+    // 40% of the player width, re-measured by the stage ResizeObserver on
+    // resize, rotation and fullscreen changes.
+    maxWidth: stageWidth != null ? `${Math.round(stageWidth * TITLE_MAX_WIDTH_RATIO)}px` : '40%',
+    ...(titleOverflows
+      ? {
+          maskImage: `linear-gradient(to right, black calc(100% - ${TITLE_FADE_PX}px), transparent)`,
+          WebkitMaskImage: `linear-gradient(to right, black calc(100% - ${TITLE_FADE_PX}px), transparent)`,
+        }
+      : {}),
+  }
+  const syncIsActive = Boolean(roomFile) && isMatched
+  const syncIsGreen = syncIsActive && videoStatus === 'insync'
+  const syncTipText = !syncIsActive
+    ? 'Your file doesn\u2019t match'
+    : syncIsGreen ? 'In sync' : 'Not in sync'
+  const syncAriaLabel = syncIsGreen ? 'Video in sync' : 'Video not in sync'
+
   const titleAndSyncDot = titleText && roomFile ? (
-    <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-2">
+    <div
+      className="pointer-events-none absolute z-10 flex items-center gap-2"
+      style={titleContainerStyle}
+    >
       <span aria-hidden="true" className="h-5 w-1 shrink-0 rounded-sm bg-[#a888ff]" />
       <div
         ref={titleBoxRef}
-        className="pointer-events-auto max-w-[60%] overflow-hidden"
-        onMouseEnter={startTitleScroll}
-        onMouseLeave={stopTitleScroll}
-        onTouchStart={startTitleScroll}
-        onTouchEnd={stopTitleScroll}
+        className="pointer-events-auto overflow-hidden"
+        style={titleBoxStyle}
+        tabIndex={reducedMotion && titleOverflows ? 0 : undefined}
+        onMouseEnter={handleTitleEnter}
+        onMouseLeave={handleTitleLeave}
+        onClick={handleTitleClick}
+        onFocus={reducedMotion && titleOverflows ? () => setTitleTipVisible(true) : undefined}
+        onBlur={reducedMotion && titleOverflows ? () => setTitleTipVisible(false) : undefined}
       >
         <span
           ref={titleInnerRef}
-          className="block whitespace-nowrap font-lato text-base font-semibold text-white sm:text-lg"
-          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}
+          className="block whitespace-nowrap font-lato font-semibold text-white"
+          style={{ fontSize: titleFontSize, textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}
         >
           {titleText}
         </span>
       </div>
       <span
+        ref={dotWrapRef}
         className="pointer-events-auto relative flex"
-        onMouseEnter={() => setSyncTipVisible(true)}
-        onMouseLeave={hideSyncTip}
+        onMouseEnter={isHoverDevice ? () => setSyncTipVisible(true) : undefined}
+        onMouseLeave={isHoverDevice ? hideSyncTip : undefined}
       >
         <button
           type="button"
           onClick={showSyncTip}
-          aria-label={inSync ? 'In Sync' : 'Not In Sync'}
-          className={`h-2.5 w-2.5 cursor-pointer rounded-full ${inSync ? 'bg-[#57c95c]' : 'bg-[#e66868]'}`}
+          aria-label={syncAriaLabel}
+          className={`h-2.5 w-2.5 cursor-pointer rounded-full ${syncIsGreen ? 'bg-[#57c95c]' : 'bg-[#e66868]'}`}
         />
-        {syncTipVisible && (
-          <span className="pointer-events-none absolute bottom-full left-0 mb-1.5 whitespace-nowrap rounded-md border border-white/10 bg-hb-notification px-2 py-1 font-lato text-xs font-medium text-white shadow-lg">
-            {inSync ? 'In Sync' : 'Not In Sync'}
-          </span>
-        )}
       </span>
     </div>
   ) : null
@@ -1038,6 +1395,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
                 type="button"
                 onClick={() => {
                   bumpControls()
+                  setSpeedMenuFromDots(false)
                   if (isMatched) {
                     setIsSpeedMenuOpen((current) => !current)
                     setIsAudioSubsMenuOpen(false)
@@ -1098,7 +1456,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
             controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
-          <div className="flex items-center gap-1.5 text-white/80 sm:gap-2.5">
+          <div className="flex items-center gap-2 text-white/80">
             <button
               type="button"
               onClick={handlePlayPauseClick}
@@ -1139,27 +1497,45 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
               className="hidden h-1 w-16 cursor-pointer appearance-none rounded-full bg-white/20 accent-[#a888ff] sm:block"
             />
 
-            <div className="relative">
-              <button
-                ref={speedButtonRef}
-                type="button"
-                onClick={() => {
-                  bumpControls()
-                  if (isMatched) {
-                    setIsSpeedMenuOpen((current) => !current)
-                    setIsDotsMenuOpen(false)
-                  }
-                }}
-                aria-disabled={!isMatched}
-                aria-expanded={isMatched ? isSpeedMenuOpen : undefined}
-                title={isMatched ? 'Playback speed' : mismatchTitle}
-                className={`flex h-9 min-w-9 items-center justify-center rounded font-lato text-xs font-semibold transition-colors ${
-                  isMatched ? 'cursor-pointer hover:bg-white/[0.08] hover:text-white' : 'cursor-default text-white/35'
-                }`}
-              >
-                {formatSpeedLabel(roomSpeed)}
-              </button>
-            </div>
+            {extrasInBar && (
+              <div className="relative">
+                <button
+                  ref={audioSubsButtonRef}
+                  type="button"
+                  onClick={handleAudioSubsButtonClick}
+                  title="Audio & Subtitles"
+                  aria-expanded={isAudioSubsMenuOpen}
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Subtitles className="h-5 w-5" />
+                </button>
+              </div>
+            )}
+
+            {extrasInBar && (
+              <div className="relative">
+                <button
+                  ref={speedButtonRef}
+                  type="button"
+                  onClick={() => {
+                    bumpControls()
+                    setSpeedMenuFromDots(false)
+                    if (isMatched) {
+                      setIsSpeedMenuOpen((current) => !current)
+                      setIsDotsMenuOpen(false)
+                    }
+                  }}
+                  aria-disabled={!isMatched}
+                  aria-expanded={isMatched ? isSpeedMenuOpen : undefined}
+                  title={isMatched ? 'Playback speed' : mismatchTitle}
+                  className={`flex h-9 min-w-9 items-center justify-center rounded font-lato text-xs font-semibold transition-colors ${
+                    isMatched ? 'cursor-pointer hover:bg-white/[0.08] hover:text-white' : 'cursor-default text-white/35'
+                  }`}
+                >
+                  {formatSpeedLabel(roomSpeed)}
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
@@ -1243,38 +1619,43 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
             <button type="button" aria-disabled="true" title="Queue is not available yet" className={inactiveButton}>
               <ListVideo className="h-6 w-6" />
             </button>
-            <div className="relative">
-              <button
-                ref={audioSubsButtonRef}
-                type="button"
-                onClick={handleAudioSubsButtonClick}
-                title="Audio & Subtitles"
-                aria-expanded={isAudioSubsMenuOpen}
-                className={`${barButton} text-white/85`}
-              >
-                <Subtitles className="h-6 w-6" />
-              </button>
-            </div>
-            <div className="relative">
-              <button
-                ref={speedButtonRef}
-                type="button"
-                onClick={() => {
-                  bumpControls()
-                  if (isMatched) {
-                    setIsSpeedMenuOpen((current) => !current)
-                    setIsAudioSubsMenuOpen(false)
-                    setIsDotsMenuOpen(false)
-                  }
-                }}
-                aria-disabled={!isMatched}
-                aria-expanded={isMatched ? isSpeedMenuOpen : undefined}
-                title={isMatched ? 'Playback speed' : mismatchTitle}
-                className={`${barButton} ${isMatched ? 'text-white/85' : 'cursor-default text-white/35 hover:bg-transparent'}`}
-              >
-                <Gauge className="h-6 w-6" />
-              </button>
-            </div>
+            {extrasInBar && (
+              <div className="relative">
+                <button
+                  ref={audioSubsButtonRef}
+                  type="button"
+                  onClick={handleAudioSubsButtonClick}
+                  title="Audio & Subtitles"
+                  aria-expanded={isAudioSubsMenuOpen}
+                  className={`${barButton} text-white/85`}
+                >
+                  <Subtitles className="h-6 w-6" />
+                </button>
+              </div>
+            )}
+            {extrasInBar && (
+              <div className="relative">
+                <button
+                  ref={speedButtonRef}
+                  type="button"
+                  onClick={() => {
+                    bumpControls()
+                    setSpeedMenuFromDots(false)
+                    if (isMatched) {
+                      setIsSpeedMenuOpen((current) => !current)
+                      setIsAudioSubsMenuOpen(false)
+                      setIsDotsMenuOpen(false)
+                    }
+                  }}
+                  aria-disabled={!isMatched}
+                  aria-expanded={isMatched ? isSpeedMenuOpen : undefined}
+                  title={isMatched ? 'Playback speed' : mismatchTitle}
+                  className={`${barButton} ${isMatched ? 'text-white/85' : 'cursor-default text-white/35 hover:bg-transparent'}`}
+                >
+                  <Gauge className="h-6 w-6" />
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={handleFullscreenClick}
@@ -1307,6 +1688,12 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false }) 
       {/* Portal menus: rendered in a top layer so they can never be clipped */}
       {speedMenuPortal}
       {audioSubsMenuPortal}
+      <FloatingTooltip anchorRef={dotWrapRef} visible={syncTipVisible} stageRef={stageRef}>
+        {syncTipText}
+      </FloatingTooltip>
+      <FloatingTooltip anchorRef={titleBoxRef} visible={titleTipVisible} stageRef={stageRef}>
+        {titleText}
+      </FloatingTooltip>
 
       {isShortcutsOpen && <ShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}
     </div>

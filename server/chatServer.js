@@ -29,6 +29,7 @@ const SLOW_MODE_INTERVALS_SECONDS = Object.freeze([2, 5, 10, 30, 60, 300, 900, 3
 const HISTORY_PAGE_SIZE = 50
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
 const DEFAULT_AVATAR = '/assets/design/dprofile.svg'
+const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 
 function createError(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra })
@@ -970,8 +971,23 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         if (io.chatRooms.get(code)?.isDeleting) {
           throw createError('room-deleting', 'This room is being deleted.')
         }
-        const memberSnapshot = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
-        if (!memberSnapshot.exists()) {
+        // Retry the presence check to handle the race where the browser is
+        // still writing its roomMembers entry (slower in production).
+        const PRESENCE_CHECK_RETRIES = 3
+        const PRESENCE_CHECK_DELAY_MS = 1000
+        let memberExists = false
+        for (let attempt = 0; attempt < PRESENCE_CHECK_RETRIES; attempt++) {
+          const memberSnapshot = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
+          if (memberSnapshot.exists()) {
+            memberExists = true
+            break
+          }
+          if (attempt < PRESENCE_CHECK_RETRIES - 1) {
+            await new Promise((resolve) => setTimeout(resolve, PRESENCE_CHECK_DELAY_MS))
+          }
+        }
+        if (!memberExists) {
+          if (CHAT_DEBUG) log(`Join rejected: roomMembers/${code}/${uid} not found after ${PRESENCE_CHECK_RETRIES} attempts`)
           throw createError('not-in-room', 'Your room presence is not active. Rejoin the room and try again.')
         }
         const membersSnapshot = await realtimeDatabase.ref(`roomMembers/${code}`).get()

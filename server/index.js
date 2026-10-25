@@ -4,14 +4,21 @@ import express from 'express'
 import { createServer } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { Server } from 'socket.io'
-import { initializeFirebaseAdmin } from './firebase.js'
+import { initializeFirebaseAdmin, isFirebaseAdminInitialized } from './firebase.js'
 import { createChatServer } from './chatServer.js'
 import { createPlaybackServer } from './playbackServer.js'
 
 const PORT = Number(process.env.PORT) || 3001
-const FRONTEND_ORIGIN = (process.env.FRONTEND_ORIGIN || 'http://localhost:3000').trim().replace(/\/+$/, '')
-const FRONTEND_ORIGINS = new Set([FRONTEND_ORIGIN])
+const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 const IS_DEVELOPMENT = process.env.NODE_ENV !== 'production'
+
+// Support comma-separated list of origins so both the Render URL and localhost work.
+const FRONTEND_ORIGINS = new Set(
+  (process.env.FRONTEND_ORIGIN || 'http://localhost:3000')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+)
 
 function isPrivateIpv4(hostname) {
   const octets = hostname.split('.').map(Number)
@@ -39,6 +46,7 @@ function isAllowedFrontendOrigin(origin) {
 
 function allowFrontendOrigin(origin, callback) {
   if (isAllowedFrontendOrigin(origin)) return callback(null, true)
+  if (CHAT_DEBUG) console.warn(`[cors] Rejected origin: ${origin}`)
   return callback(new Error('This origin is not allowed to access the chat server.'))
 }
 
@@ -49,7 +57,10 @@ const corsOptions = { origin: allowFrontendOrigin, credentials: true }
 app.use(cors(corsOptions))
 
 app.get('/health', (_request, response) => {
-  response.status(200).json({ status: 'ok' })
+  response.status(200).json({
+    status: 'ok',
+    firebaseAdmin: isFirebaseAdminInitialized(),
+  })
 })
 
 const httpServer = createServer(app)
@@ -63,18 +74,21 @@ const io = new Server(httpServer, {
 io.use((socket, next) => {
   const origin = socket.handshake.headers.origin
   if (isAllowedFrontendOrigin(origin)) return next()
+  if (CHAT_DEBUG) console.warn(`[socket.io] Rejected origin in handshake: ${origin}`)
   return next(new Error('This origin is not allowed to access the chat server.'))
 })
 
 io.use(async (socket, next) => {
   const token = socket.handshake.auth?.token
   if (!token || typeof token !== 'string') {
+    if (CHAT_DEBUG) console.warn('[socket.io] Connection without token from', socket.handshake.headers.origin)
     const error = new Error('A Firebase sign-in token is required.')
     error.data = { code: 'invalid-token', reason: 'A Firebase sign-in token is required.' }
     return next(error)
   }
   try {
     const decoded = await auth.verifyIdToken(token)
+    if (CHAT_DEBUG) console.info(`[socket.io] Token verified for uid=${decoded.uid}`)
     socket.data.uid = decoded.uid
     return next()
   } catch (cause) {
@@ -82,6 +96,7 @@ io.use(async (socket, next) => {
     const reason = code === 'token-expired'
       ? 'Your sign-in expired. Reconnect to refresh your session.'
       : 'Your sign-in token is invalid. Sign in again and retry.'
+    if (CHAT_DEBUG) console.warn(`[socket.io] Token verification failed: ${code} - ${cause?.message}`)
     const error = new Error(reason)
     error.data = { code, reason }
     return next(error)
@@ -106,6 +121,9 @@ createPlaybackServer({
     else console.info(`[playback] ${message}`)
   },
 })
+
+console.info(`[config] Allowed frontend origins: ${[...FRONTEND_ORIGINS].join(', ')}`)
+console.info(`[config] NODE_ENV=${process.env.NODE_ENV || '(not set)'}, CHAT_DEBUG=${CHAT_DEBUG}`)
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   const lanAddresses = Object.values(networkInterfaces())

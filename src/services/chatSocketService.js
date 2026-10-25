@@ -1,11 +1,19 @@
 import { io } from 'socket.io-client'
 import { READ_WRITE_TIMEOUT_MS } from './networkUtils'
 
-const CHAT_SERVER_URL = import.meta.env.VITE_CHAT_SERVER_URL || (
-  import.meta.env.DEV && typeof window !== 'undefined'
-    ? `http://${window.location.hostname}:3001`
-    : 'http://localhost:3001'
-)
+const CHAT_DEBUG = Boolean(import.meta.env.VITE_CHAT_DEBUG)
+
+function resolveChatServerUrl() {
+  const explicit = import.meta.env.VITE_CHAT_SERVER_URL
+  if (explicit) return explicit.replace(/\/+$/, '')
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    return `http://${window.location.hostname}:3001`
+  }
+  console.error('[chat] VITE_CHAT_SERVER_URL is not set. Socket connections will fail in production.')
+  return ''
+}
+
+const CHAT_SERVER_URL = resolveChatServerUrl()
 const JOIN_ACK_TIMEOUT_MS = 30_000
 const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 10_000
 const TEMPORARY_PRESENCE_RETRY_INTERVAL_MS = 1000
@@ -127,6 +135,7 @@ function addSocketListeners(session) {
   const { socket } = session
   session.handlers = {
     connect: () => {
+      if (CHAT_DEBUG) console.info('[chat] connected to', CHAT_SERVER_URL)
       if (!session.active || session.permanentLeave) {
         socket.disconnect()
         return
@@ -136,6 +145,7 @@ function addSocketListeners(session) {
       attemptJoin(session)
     },
     connectError: (cause) => {
+      if (CHAT_DEBUG) console.warn('[chat] connect_error', cause?.message, cause?.data)
       if (!session.active || session.permanentLeave) return
       if (session.authRefreshFailed) {
         session.authRefreshFailed = false
@@ -170,6 +180,7 @@ function addSocketListeners(session) {
       }
     },
     disconnect: (reason) => {
+      if (CHAT_DEBUG) console.info('[chat] disconnected, reason:', reason)
       session.joined = false
       if (!session.active || session.permanentLeave) return
       session.callbacks.onState?.('reconnecting')

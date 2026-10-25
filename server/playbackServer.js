@@ -18,6 +18,7 @@ const ALLOWED_EXTENSIONS = Object.freeze([
 ])
 const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
+const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 
 export const PLAYBACK_SERVER_CONSTANTS = Object.freeze({
   CONTROL_USER_BURST_LIMIT,
@@ -340,8 +341,21 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
         if (socket.data.playbackRoomCode && socket.data.playbackRoomCode !== code) {
           throw createError('already-in-room', 'This connection has already joined another room.')
         }
-        const memberSnapshot = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
-        if (!memberSnapshot.exists()) {
+        const PRESENCE_CHECK_RETRIES = 3
+        const PRESENCE_CHECK_DELAY_MS = 1000
+        let memberExists = false
+        for (let attempt = 0; attempt < PRESENCE_CHECK_RETRIES; attempt++) {
+          const memberSnapshot = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
+          if (memberSnapshot.exists()) {
+            memberExists = true
+            break
+          }
+          if (attempt < PRESENCE_CHECK_RETRIES - 1) {
+            await new Promise((resolve) => setTimeout(resolve, PRESENCE_CHECK_DELAY_MS))
+          }
+        }
+        if (!memberExists) {
+          if (CHAT_DEBUG) log(`Playback join rejected: roomMembers/${code}/${uid} not found after ${PRESENCE_CHECK_RETRIES} attempts`)
           throw createError('not-in-room', 'Your room presence is not active. Rejoin the room and try again.')
         }
         room = ensurePlaybackRoom(code)

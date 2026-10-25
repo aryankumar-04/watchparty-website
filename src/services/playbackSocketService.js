@@ -1,12 +1,22 @@
 import { io } from 'socket.io-client'
 import { READ_WRITE_TIMEOUT_MS } from './networkUtils'
 
-const PLAYBACK_SERVER_URL = import.meta.env.VITE_CHAT_SERVER_URL || (
-  import.meta.env.DEV && typeof window !== 'undefined'
-    ? `http://${window.location.hostname}:3001`
-    : 'http://localhost:3001'
-)
+const CHAT_DEBUG = Boolean(import.meta.env.VITE_CHAT_DEBUG)
+
+function resolvePlaybackServerUrl() {
+  const explicit = import.meta.env.VITE_CHAT_SERVER_URL
+  if (explicit) return explicit.replace(/\/+$/, '')
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    return `http://${window.location.hostname}:3001`
+  }
+  console.error('[playback] VITE_CHAT_SERVER_URL is not set. Socket connections will fail in production.')
+  return ''
+}
+
+const PLAYBACK_SERVER_URL = resolvePlaybackServerUrl()
 const JOIN_ACK_TIMEOUT_MS = 30_000
+const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 10_000
+const TEMPORARY_PRESENCE_RETRY_INTERVAL_MS = 1000
 const CLOCK_SYNC_SAMPLES = 5
 const CLOCK_SYNC_SAMPLE_GAP_MS = 120
 
@@ -26,8 +36,10 @@ function makePlaybackError(code, message, extra = {}) {
 
 function clearSessionTimers(session) {
   if (session.joinRetryTimer) clearTimeout(session.joinRetryTimer)
+  if (session.presenceRetryTimer) clearTimeout(session.presenceRetryTimer)
   if (session.clockSyncTimer) clearTimeout(session.clockSyncTimer)
   session.joinRetryTimer = null
+  session.presenceRetryTimer = null
   session.clockSyncTimer = null
 }
 
@@ -91,6 +103,19 @@ function attemptJoin(session) {
       return
     }
     if (!response?.ok) {
+      if (response?.code === 'not-in-room') {
+        if (session.presenceRetryStartedAt == null) session.presenceRetryStartedAt = Date.now()
+        if (Date.now() - session.presenceRetryStartedAt < TEMPORARY_PRESENCE_RETRY_WINDOW_MS) {
+          session.callbacks.onState?.('connecting')
+          if (!session.presenceRetryTimer) {
+            session.presenceRetryTimer = setTimeout(() => {
+              session.presenceRetryTimer = null
+              attemptJoin(session)
+            }, TEMPORARY_PRESENCE_RETRY_INTERVAL_MS)
+          }
+          return
+        }
+      }
       session.joined = false
       session.callbacks.onState?.('error')
       reportError(session, makePlaybackError(
@@ -100,6 +125,7 @@ function attemptJoin(session) {
       return
     }
     clearSessionTimers(session)
+    session.presenceRetryStartedAt = null
     session.joined = true
     session.lastReportedError = null
     session.callbacks.onJoined?.({
@@ -117,6 +143,7 @@ function addSocketListeners(session) {
   const { socket } = session
   session.handlers = {
     connect: () => {
+      if (CHAT_DEBUG) console.info('[playback] connected to', PLAYBACK_SERVER_URL)
       if (!session.active) {
         socket.disconnect()
         return
@@ -126,6 +153,7 @@ function addSocketListeners(session) {
       attemptJoin(session)
     },
     connectError: (cause) => {
+      if (CHAT_DEBUG) console.warn('[playback] connect_error', cause?.message, cause?.data)
       if (!session.active) return
       const code = cause?.data?.code || 'server-reconnecting'
       if (code === 'token-expired') {
@@ -140,7 +168,8 @@ function addSocketListeners(session) {
       }
       session.callbacks.onState?.('connecting')
     },
-    disconnect: () => {
+    disconnect: (reason) => {
+      if (CHAT_DEBUG) console.info('[playback] disconnected, reason:', reason)
       session.joined = false
       if (!session.active) return
       session.callbacks.onState?.('reconnecting')
@@ -220,6 +249,8 @@ export function connectRoomPlayback({
       lastReportedError: null,
       callbacks: {},
       joinRetryTimer: null,
+      presenceRetryTimer: null,
+      presenceRetryStartedAt: null,
       clockSyncTimer: null,
       socket: null,
       handlers: null,

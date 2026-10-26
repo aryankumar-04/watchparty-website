@@ -506,3 +506,35 @@ export function removeJoinedRoomFromCache(uid, roomCode) {
   }
 }
 
+/**
+ * Updates an owned room in the user's browser cache.
+ */
+export function updateRoomInUserCache(uid, updatedRoom) {
+  if (!uid || !updatedRoom || typeof window === 'undefined') return;
+  try {
+    const current = getCachedUserRooms(uid) || [];
+    const targetId = updatedRoom.roomId || updatedRoom.id;
+    const targetCode = updatedRoom.roomCode;
+    const updated = current.map((r) => {
+      const match = (targetId && (r.id === targetId || r.roomId === targetId)) ||
+                    (targetCode && r.roomCode === targetCode);
+      if (match) {
+        return {
+          ...r,
+          ...updatedRoom,
+          roomAvatarResolved: true,
+        };
+      }
+      return r;
+    });
+    setCachedUserRooms(uid, updated);
+    if (targetCode) {
+      const cached = getCachedRoom(targetCode);
+      if (cached) {
+        setCachedRoom(targetCode, { ...cached, ...updatedRoom, roomAvatarResolved: true });
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to update room in user cache:', err);
+  }
+}

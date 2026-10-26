@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getUserRooms, getJoinedRooms, refreshJoinedRooms, removeJoinedRoom, cleanupDeletedJoinedRoom, subscribeToUserRooms, subscribeToRoomRecords } from '../services/roomService'
 import {
@@ -18,6 +18,7 @@ import RoomCard from '../components/dashboard/RoomCard'
 import RoomCardSkeleton from '../components/dashboard/RoomCardSkeleton'
 import CreateRoomDialog from '../components/dashboard/CreateRoomDialog'
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
+import EditRoomDialog from '../components/dashboard/EditRoomDialog'
 import { bannerOptions } from '../data/mockData'
 import { useSettings } from '../context/SettingsContext'
 import { Plus, Check, Link2 } from 'lucide-react'
@@ -59,6 +60,7 @@ export default function RoomsDashboard() {
   const [copyFeedback, setCopyFeedback] = useState(false)
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false)
   const [dialogInitialMode, setDialogInitialMode] = useState('create')
+  const [roomToEdit, setRoomToEdit] = useState(null)
   const [roomToDelete, setRoomToDelete] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
   const [navigationToast, setNavigationToast] = useState(null)
@@ -74,6 +76,9 @@ export default function RoomsDashboard() {
   const roomsRef = useRef(rooms)
   roomsRef.current = rooms
   const reconcileRoomListenersRef = useRef(null)
+  const roomCodesKey = useMemo(() => {
+    return rooms.map((room) => room.roomCode || room.roomId || room.id).filter(Boolean).sort().join(',')
+  }, [rooms])
   currentRoomCodesRef.current = rooms.map((room) => room.roomCode || room.roomId || room.id).filter(Boolean)
 
   useEffect(() => {
@@ -142,7 +147,7 @@ export default function RoomsDashboard() {
 
   useEffect(() => {
     reconcileRoomListenersRef.current?.()
-  }, [rooms, user?.uid])
+  }, [roomCodesKey, user?.uid])
 
   useEffect(() => {
     if (!user?.uid) {
@@ -158,26 +163,54 @@ export default function RoomsDashboard() {
       const missingCodes = new Set(Object.entries(statuses)
         .filter(([, status]) => status.resolved && status.exists === false)
         .map(([code]) => code))
-      if (missingCodes.size === 0) return
 
-      setRooms((current) => current.filter((room) => {
-        const code = room.roomCode || room.roomId || room.id
-        return !missingCodes.has(code)
-      }))
-
-      roomsRef.current.forEach((room) => {
-        const code = room.roomCode || room.roomId || room.id
-        if (!missingCodes.has(code)) return
-        if (room.isJoined) {
-          const cleanupKey = `${user.uid}:${code}`
-          if (joinedRoomCleanupInFlightRef.current.has(cleanupKey)) return
-          joinedRoomCleanupInFlightRef.current.add(cleanupKey)
-          void cleanupDeletedJoinedRoom(user.uid, code).catch(() => {}).finally(() => {
-            joinedRoomCleanupInFlightRef.current.delete(cleanupKey)
+      if (missingCodes.size > 0) {
+        setRooms((current) => {
+          const next = current.filter((room) => {
+            const code = room.roomCode || room.roomId || room.id
+            return !missingCodes.has(code)
           })
-          return
-        }
-        removeRoomFromCache(user.uid, room.roomId || room.id, code)
+          return next.length === current.length ? current : next
+        })
+
+        roomsRef.current.forEach((room) => {
+          const code = room.roomCode || room.roomId || room.id
+          if (!missingCodes.has(code)) return
+          if (room.isJoined) {
+            const cleanupKey = `${user.uid}:${code}`
+            if (joinedRoomCleanupInFlightRef.current.has(cleanupKey)) return
+            joinedRoomCleanupInFlightRef.current.add(cleanupKey)
+            void cleanupDeletedJoinedRoom(user.uid, code).catch(() => {}).finally(() => {
+              joinedRoomCleanupInFlightRef.current.delete(cleanupKey)
+            })
+            return
+          }
+          removeRoomFromCache(user.uid, room.roomId || room.id, code)
+        })
+      }
+
+      setRooms((current) => {
+        let hasAnyChange = false
+        const next = current.map((room) => {
+          const code = room.roomCode || room.roomId || room.id
+          const record = statuses[code]
+          if (!record?.data) return room
+          const data = record.data
+          const currentTitle = room.roomTitle || room.name
+          const hasTitleChange = data.roomTitle !== undefined && data.roomTitle !== currentTitle
+          const hasAvatarUrlChange = data.roomAvatarUrl !== undefined && data.roomAvatarUrl !== room.roomAvatarUrl
+          const hasAvatarFlagChange = data.roomAvatar !== undefined && data.roomAvatar !== room.roomAvatar
+          if (!hasTitleChange && !hasAvatarUrlChange && !hasAvatarFlagChange) return room
+          hasAnyChange = true
+          return {
+            ...room,
+            ...(data.roomTitle !== undefined ? { roomTitle: data.roomTitle } : {}),
+            ...(data.roomAvatar !== undefined ? { roomAvatar: data.roomAvatar } : {}),
+            ...(data.roomAvatarUrl !== undefined ? { roomAvatarUrl: data.roomAvatarUrl } : {}),
+            roomAvatarResolved: true,
+          }
+        })
+        return hasAnyChange ? next : current
       })
     }, (error) => {
       if (import.meta.env.DEV) console.warn('Room record subscription failed:', error)
@@ -193,7 +226,7 @@ export default function RoomsDashboard() {
 
   useEffect(() => {
     roomRecordsSubscriptionRef.current?.update(currentRoomCodesRef.current)
-  }, [rooms, user?.uid])
+  }, [roomCodesKey, user?.uid])
 
   useEffect(() => {
     const toast = location.state?.toast
@@ -408,6 +441,7 @@ export default function RoomsDashboard() {
       key={room.roomCode || room.roomId || room.id}
       room={room}
       onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
+      onEdit={(r) => setRoomToEdit(r)}
       onDelete={(r) => setRoomToDelete(r)}
       onRemove={handleRemoveRoom}
     />
@@ -729,6 +763,26 @@ export default function RoomsDashboard() {
         }}
         initialRoomName={`${displayName || 'User'}'s Room`}
         initialMode={dialogInitialMode}
+      />
+
+      {/* Edit Room Dialog */}
+      <EditRoomDialog
+        isOpen={Boolean(roomToEdit)}
+        onClose={() => setRoomToEdit(null)}
+        room={roomToEdit}
+        onToast={setNavigationToast}
+        onUpdated={(updated) => {
+          const upId = updated?.roomId || updated?.id
+          const upCode = updated?.roomCode
+          setRooms((prev) =>
+            prev.map((r) => {
+              const match = (upId && (r.id === upId || r.roomId === upId)) ||
+                            (upCode && r.roomCode === upCode)
+              return match ? { ...r, ...updated, roomAvatarResolved: true } : r
+            })
+          )
+          setRoomToEdit(null)
+        }}
       />
 
       {/* Delete Room Dialog */}

@@ -9,7 +9,7 @@ import {
 } from '../../services/roomCache'
 import Avatar from '../common/Avatar'
 
-export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove = () => {} }) {
+export default function RoomCard({ room, onClick, onEdit = () => {}, onDelete = () => {}, onRemove = () => {} }) {
   const { displayName, avatarSrc, user } = useSettings()
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -136,6 +136,22 @@ export default function RoomCard({ room, onClick, onDelete = () => {}, onRemove 
               onClick={(e) => e.stopPropagation()}
               className="absolute right-0 bottom-full mb-2 min-w-[150px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn"
             >
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setIsMenuOpen(false)
+                    onEdit(room)
+                  }}
+                  className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
+                >
+                  <span>Edit Room</span>
+                  <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                    <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+                  </svg>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {

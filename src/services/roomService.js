@@ -36,6 +36,7 @@ import {
   addJoinedRoomToCache,
   removeRoomFromCache,
   removeJoinedRoomFromCache,
+  updateRoomInUserCache,
 } from './roomCache';
 import { deleteRoomAvatarBlob } from './avatarStorage';
 import { uploadAvatarToCloudinary } from './cloudinaryAvatar';
@@ -93,7 +94,7 @@ export function parseRoomCodeFromUrl(input) {
  * Performed against server (getDocsFromServer) before initiating guarded write.
  * Matches names case-insensitively.
  */
-export async function checkRoomNameUnique(uid, roomTitle) {
+export async function checkRoomNameUnique(uid, roomTitle, excludeRoomId = null) {
   if (!roomTitle || !roomTitle.trim()) {
     throw new Error('Room name is required.');
   }
@@ -106,6 +107,7 @@ export async function checkRoomNameUnique(uid, roomTitle) {
   });
 
   const duplicate = snapshot.docs.some((docSnap) => {
+    if (excludeRoomId && docSnap.id === excludeRoomId) return false;
     const data = docSnap.data();
     const existingTitle = (data.roomTitle || data.name || '').trim().toLowerCase();
     return existingTitle === normalized;
@@ -638,7 +640,11 @@ export function subscribeToRoomRecords(roomCodes, onUpdate, onError) {
 
   const updateCodes = (codes = []) => {
     if (!active) return;
-    desiredCodes = Array.from(new Set(codes.filter((code) => /^[A-Za-z0-9]{10}$/.test(code || '')))).sort();
+    const newCodes = Array.from(new Set(codes.filter((code) => /^[A-Za-z0-9]{10}$/.test(code || '')))).sort();
+    const isSameCodes = desiredCodes.length === newCodes.length &&
+      desiredCodes.every((code, idx) => code === newCodes[idx]);
+    if (isSameCodes && (subscriptions.size > 0 || desiredCodes.length === 0)) return;
+    desiredCodes = newCodes;
     const chunks = [];
     for (let index = 0; index < desiredCodes.length; index += CHUNK_SIZE) {
       chunks.push(desiredCodes.slice(index, index + CHUNK_SIZE));
@@ -669,16 +675,22 @@ export function subscribeToRoomRecords(roomCodes, onUpdate, onError) {
         (snapshot) => {
           if (!active || subscriptions.get(key) !== entry) return;
           const existingCodes = new Set(snapshot.docs.map((document) => document.id));
+          const docsByCode = new Map(snapshot.docs.map((document) => [document.id, document.data()]));
           const authoritative = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
           chunk.forEach((code) => {
             const exists = existingCodes.has(code);
+            const docData = docsByCode.get(code);
             const previous = statuses.get(code);
             if (exists) {
-              statuses.set(code, { exists: true, resolved: authoritative || Boolean(previous?.resolved) });
+              statuses.set(code, {
+                exists: true,
+                resolved: authoritative || Boolean(previous?.resolved),
+                data: docData,
+              });
             } else if (authoritative) {
-              statuses.set(code, { exists: false, resolved: true });
+              statuses.set(code, { exists: false, resolved: true, data: null });
             } else if (!previous) {
-              statuses.set(code, { exists: null, resolved: false });
+              statuses.set(code, { exists: null, resolved: false, data: null });
             }
           });
           publish();
@@ -1056,6 +1068,118 @@ export async function updateRoomVisibility(uid, roomId, roomCode, newVisibility)
       setCachedRoom(roomCode, { ...cached, visibility: normalized });
     }
   }
+}
+
+/**
+ * Updates an owned room's details (roomTitle and/or roomAvatar).
+ * Atomically updates users/{uid}/rooms/{roomId} and mirror roomCodes/{roomCode}.
+ */
+export async function updateRoom({
+  uid,
+  roomId,
+  roomCode,
+  roomTitle,
+  roomAvatarBlob = null,
+  roomAvatarUrl = null,
+}) {
+  if (!uid) throw new Error('User UID is required.');
+  if (!roomId) throw new Error('Room ID is required.');
+  if (!roomTitle || !roomTitle.trim()) throw new Error('Room name is required.');
+
+  if (!auth.currentUser || auth.currentUser.uid !== uid) {
+    throw new Error('You do not have permission to edit this room.');
+  }
+
+  const trimmedTitle = roomTitle.trim();
+
+  // Connectivity probe
+  await probeConnection();
+
+  // Validate room name uniqueness among this user's rooms (excluding this room)
+  await checkRoomNameUnique(uid, trimmedTitle, roomId);
+
+  let customRoomAvatarUrl = roomAvatarUrl
+    ? getCustomRoomAvatarUrl({ roomAvatar: true, roomAvatarUrl })
+    : null;
+
+  if (!customRoomAvatarUrl && roomAvatarBlob) {
+    const uidPrefix = String(uid).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const randomId = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+    const roomAvatarPublicId = `room-avatar-${uidPrefix}-${randomId}`;
+
+    const uploadedUrl = await uploadAvatarToCloudinary(roomAvatarBlob, {
+      publicId: roomAvatarPublicId,
+    });
+    customRoomAvatarUrl = getCustomRoomAvatarUrl({ roomAvatar: true, roomAvatarUrl: uploadedUrl });
+    if (!customRoomAvatarUrl) {
+      throw new Error('The room avatar upload did not return a valid image URL. Please try again.');
+    }
+  }
+
+  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+  const lookupRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
+
+  const result = await withNetworkWrite(async (guard) => {
+    guard.assertActive();
+
+    return await runGuardedTransaction(db, guard, async (tx) => {
+      guard.assertActive();
+      const roomSnap = await tx.get(roomRef);
+      if (!roomSnap.exists()) {
+        throw new Error('Room not found or has been deleted.');
+      }
+
+      const existingRoom = roomSnap.data();
+      const ownerUid = existingRoom.uid || uid;
+      if (ownerUid !== auth.currentUser?.uid) {
+        throw new Error('You do not have permission to edit this room.');
+      }
+
+      let lookupSnap = null;
+      if (lookupRef) {
+        lookupSnap = await tx.get(lookupRef);
+        if (!lookupSnap.exists()) {
+          throw new Error('Room not found or has been deleted.');
+        }
+      }
+
+      guard.assertActive();
+
+      const updates = {
+        roomTitle: trimmedTitle,
+      };
+      if (customRoomAvatarUrl) {
+        updates.roomAvatar = true;
+        updates.roomAvatarUrl = customRoomAvatarUrl;
+      }
+
+      tx.update(roomRef, updates);
+
+      if (lookupRef && lookupSnap && lookupSnap.exists()) {
+        tx.update(lookupRef, updates);
+      }
+
+      guard.assertActive();
+
+      return {
+        ...existingRoom,
+        id: roomId,
+        roomId,
+        roomCode,
+        ...updates,
+      };
+    });
+  });
+
+  // Update browser caches directly
+  updateRoomInUserCache(uid, result);
+  if (roomCode) {
+    setCachedRoom(roomCode, result);
+  }
+
+  return result;
 }
 
 /**

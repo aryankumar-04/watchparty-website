@@ -235,10 +235,17 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
       onState: (state) => {
         if (state === 'reconnecting' && hadSyncRef.current) setVideoStatus('reconnecting')
       },
-      onJoined: ({ file, playback }) => {
+      onJoined: ({ file, playback, matches }) => {
         if (playback) {
           serverStateRef.current = playback
           setRoomSpeed(Number(playback.speed) || 1)
+        }
+        if (file) {
+          handleFileState({ file, matches: matches || {} })
+        } else {
+          setRoomFile(null)
+          roomFileRef.current = null
+          setMemberMatchStatus(matches || {})
         }
         if (!file) {
           if (hadSyncRef.current) {

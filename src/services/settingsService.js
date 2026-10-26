@@ -131,8 +131,20 @@ export async function generateUniqueUsername(uid, baseName) {
   if (!cleaned) cleaned = 'User';
   if (cleaned.length > 25) cleaned = cleaned.substring(0, 25);
 
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const digits = Math.floor(1000 + Math.random() * 9000);
+  // Up to 20 attempts, widening digit range if collisions occur
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let digits;
+    if (attempt < 10) {
+      // Standard 4 digits: 1000-9999
+      digits = Math.floor(1000 + Math.random() * 9000);
+    } else if (attempt < 15) {
+      // Widen to 5 digits: 10000-99999
+      digits = Math.floor(10000 + Math.random() * 90000);
+    } else {
+      // Widen to 6 digits: 100000-999999
+      digits = Math.floor(100000 + Math.random() * 900000);
+    }
+
     const candidate = `${cleaned}#${digits}`;
     const candidateLower = candidate.toLowerCase();
 
@@ -150,8 +162,8 @@ export async function generateUniqueUsername(uid, baseName) {
     }
   }
 
-  // Fallback if collisions happen repeatedly
-  const fallbackDigits = Date.now().toString().slice(-4);
+  // Fallback if collisions happen repeatedly: timestamp-based unique digits
+  const fallbackDigits = Date.now().toString().slice(-6);
   const fallback = `${cleaned}#${fallbackDigits}`;
   return { username: fallback, usernameLower: fallback.toLowerCase() };
 }

@@ -74,8 +74,38 @@ function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '
 }
 
 function RoomMediaStage({ media, onUpload, playback, isMobile, isDesktopWidth }) {
+  const titleOffsetLeft = isDesktopWidth ? 24 : isMobile ? 14 : 20
+  const titleOffsetTop = isDesktopWidth ? 20 : isMobile ? 12 : 16
+  const titleContainerStyle = {
+    left: `calc(${titleOffsetLeft}px + env(safe-area-inset-left, 0px))`,
+    top: `calc(${titleOffsetTop}px + env(safe-area-inset-top, 0px))`,
+    maxWidth: `calc(100% - ${titleOffsetLeft}px - 8px)`,
+  }
+  const titleFontSize = isDesktopWidth
+    ? 'clamp(22px, 0.9vw + 12px, 24px)'
+    : isMobile
+      ? 'clamp(16px, 4.2vw, 18px)'
+      : 'clamp(19px, 1.2vw + 10px, 20px)'
+
   return (
     <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+      {!media && playback?.roomFile?.name && (
+        <div
+          className="pointer-events-none absolute z-10 flex items-center gap-2 select-none"
+          style={titleContainerStyle}
+        >
+          <span aria-hidden="true" className="h-5 w-1 shrink-0 rounded-sm bg-[#a888ff]" />
+          <div className="pointer-events-auto min-w-0 max-w-[70vw] sm:max-w-[50vw] md:max-w-[40vw] overflow-hidden">
+            <span
+              className="block truncate whitespace-nowrap font-lato font-semibold text-white"
+              style={{ fontSize: titleFontSize, textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}
+              title={playback.roomFile.name}
+            >
+              {playback.roomFile.name}
+            </span>
+          </div>
+        </div>
+      )}
       {media ? (
         media.type.startsWith('video/') ? (
           <LocalVideoPlayer

@@ -4,6 +4,7 @@ import {
   signInWithPopup,
   signOut,
   getAdditionalUserInfo,
+  updateProfile,
 } from 'firebase/auth';
 import {
   doc,
@@ -11,6 +12,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase';
+import { generateUniqueUsername } from './settingsService';
 import {
   withNetwork,
   withNetworkWrite,
@@ -161,11 +163,185 @@ export async function touchLastLogin(uid) {
 }
 
 /**
+ * Extracts and sanitizes default display name from an email address (portion before @).
+ * Follows website display name rules: trimmed, prohibited characters stripped, max 32 chars.
+ */
+export function extractDefaultDisplayName(email) {
+  const prefix = (typeof email === 'string' ? email.split('@')[0] : '').trim();
+  let cleaned = prefix.replace(/[#/]/g, '').trim();
+  if (!cleaned) cleaned = 'User';
+  if (cleaned.length > 32) cleaned = cleaned.slice(0, 32);
+  return cleaned;
+}
+
+/**
+ * Creates full profile, settings, and atomic username reservation during email/password signup.
+ * Guarantees profile is never left with null name or username.
+ */
+export async function createEmailUserFullProfile(user, { dateOfBirth, email, defaultDisplayName }) {
+  const uid = user.uid;
+  const userDocRef = doc(db, 'users', uid);
+  const profileDocRef = doc(db, 'users', uid, 'loginDetails', 'profile');
+  const accountDocRef = doc(db, 'users', uid, 'settings', 'account');
+  const notifDocRef = doc(db, 'users', uid, 'settings', 'notifications');
+  const subDocRef = doc(db, 'users', uid, 'settings', 'subscription');
+
+  let usernameObj = null;
+  try {
+    usernameObj = await generateUniqueUsername(uid, defaultDisplayName);
+  } catch (err) {
+    console.warn('Failed to generate username during signup:', err?.message || err);
+  }
+
+  if (usernameObj) {
+    let success = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const usernameRef = doc(db, 'usernames', usernameObj.usernameLower);
+        await withNetworkWrite(
+          async (guard) => {
+            await runGuardedTransaction(db, guard, async (tx) => {
+              guard.assertActive();
+
+              const usernameSnap = await tx.get(usernameRef);
+              guard.assertActive();
+
+              if (usernameSnap.exists()) {
+                const existingOwner = usernameSnap.data()?.uid;
+                if (existingOwner && existingOwner !== uid) {
+                  const error = new Error('Username collision');
+                  error.code = 'username-collision';
+                  throw error;
+                }
+              }
+
+              // 1. Root user doc
+              tx.set(
+                userDocRef,
+                {
+                  uid,
+                  createdAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
+
+              // 2. Profile doc with default displayName
+              tx.set(profileDocRef, {
+                dateOfBirth: dateOfBirth || null,
+                email: email || null,
+                displayName: defaultDisplayName,
+                photoURL: null,
+                provider: 'password',
+                createdAt: serverTimestamp(),
+                lastLoginAt: serverTimestamp(),
+              });
+
+              // 3. Settings account doc
+              tx.set(accountDocRef, {
+                username: usernameObj.username,
+                usernameLower: usernameObj.usernameLower,
+                avatarMode: 'google',
+                profileColor: 'Purple',
+                theme: 'Default',
+                forceAutoplayMedia: false,
+                autoplayAnimatedAvatars: true,
+                updatedAt: serverTimestamp(),
+              });
+
+              // 4. Notifications doc
+              tx.set(notifDocRef, {
+                pushSessionStart: false,
+                emailSessionStart: true,
+                updatedAt: serverTimestamp(),
+              });
+
+              // 5. Subscription doc
+              tx.set(subDocRef, {
+                plan: 'free',
+                updatedAt: serverTimestamp(),
+              });
+
+              // 6. Username reservation doc in global usernames collection
+              tx.set(usernameRef, {
+                uid,
+                createdAt: serverTimestamp(),
+                username: usernameObj.username,
+                usernameLower: usernameObj.usernameLower,
+                publicName: defaultDisplayName,
+                displayName: defaultDisplayName,
+                photoURL: null,
+              });
+            });
+          },
+          { timeoutMs: READ_WRITE_TIMEOUT_MS }
+        );
+
+        const today = new Date().toISOString().slice(0, 10);
+        setUserCache(uid, {
+          profile: {
+            dateOfBirth: dateOfBirth || null,
+            email: email || null,
+            displayName: defaultDisplayName,
+            photoURL: null,
+            provider: 'password',
+            providers: ['password'],
+            hasPassword: true,
+            createdAt: new Date().toISOString(),
+            lastLoginAt: new Date().toISOString(),
+          },
+          account: {
+            username: usernameObj.username,
+            usernameLower: usernameObj.usernameLower,
+            avatarMode: 'google',
+            profileColor: 'Purple',
+            theme: 'Default',
+            forceAutoplayMedia: false,
+            autoplayAnimatedAvatars: true,
+          },
+          notifications: {
+            pushSessionStart: false,
+            emailSessionStart: true,
+          },
+          subscription: {
+            plan: 'free',
+          },
+          lastLoginDate: today,
+          docsEnsured: true,
+        });
+
+        success = true;
+        break;
+      } catch (err) {
+        if (err?.code === 'username-collision' && attempt < 2) {
+          usernameObj = await generateUniqueUsername(uid, defaultDisplayName);
+          continue;
+        }
+        console.warn('Atomic profile with username write failed:', err?.message || err);
+        break;
+      }
+    }
+
+    if (success) return;
+  }
+
+  // Fallback: If username reservation failed, save profile with defaultDisplayName
+  // so the account is created reliably and ensureSettingsDocs retries the username on login.
+  await createUserProfile(uid, {
+    dateOfBirth,
+    email,
+    displayName: defaultDisplayName,
+    photoURL: null,
+    provider: 'password',
+  });
+}
+
+/**
  * Sign up with Email and Password + DOB.
  * Atomically deletes just-created Auth user if Firestore profile write fails or times out.
  */
 export async function signUpWithEmail(email, password, dateOfBirth) {
   const trimmedEmail = email.trim();
+  const defaultDisplayName = extractDefaultDisplayName(trimmedEmail);
 
   // Retry cleanup for any previously pending orphan user
   try {
@@ -198,13 +374,18 @@ export async function signUpWithEmail(email, password, dateOfBirth) {
   );
   const user = userCredential.user;
 
+  // Set displayName on Firebase Auth profile immediately
   try {
-    await createUserProfile(user.uid, {
+    await updateProfile(user, { displayName: defaultDisplayName });
+  } catch (authProfileErr) {
+    console.warn('Failed to set displayName on Firebase Auth profile:', authProfileErr?.message || authProfileErr);
+  }
+
+  try {
+    await createEmailUserFullProfile(user, {
       dateOfBirth,
       email: user.email,
-      displayName: null,
-      photoURL: null,
-      provider: 'password',
+      defaultDisplayName,
     });
   } catch (profileErr) {
     // Roll back by deleting the just-created Auth user

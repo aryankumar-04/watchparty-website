@@ -1,8 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { MoreVertical } from 'lucide-react'
 import Avatar from '../common/Avatar'
-import { SidebarTooltip } from '../common/AppSidebar'
-import { subscribeStatus } from '../../services/presenceService'
+import { useAvatarGradient, NEUTRAL_TILE_GRADIENT } from '../../utils/avatarGradient'
 
 function normalizeUsername(value) {
   return String(value || '').trim().replace(/^@/, '').toLocaleLowerCase()
@@ -73,12 +72,47 @@ export function useRoomMemberTransitions(members) {
 
 export const RoomMemberTransition = memo(function RoomMemberTransition({
   children,
+  memberUid = null,
+  registerRef,
   isExiting = false,
   exitId = null,
   onExitEnd,
   className = '',
 }) {
   const transitionRef = useRef(null)
+  const isFirstMountRef = useRef(true)
+
+  const handleRef = useCallback(
+    (node) => {
+      transitionRef.current = node
+      if (registerRef && memberUid) {
+        registerRef(memberUid, node)
+      }
+    },
+    [registerRef, memberUid]
+  )
+
+  useEffect(() => {
+    if (!transitionRef.current || isExiting) return
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false
+      const node = transitionRef.current
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+      if (!reducedMotion && typeof node.animate === 'function') {
+        node.animate(
+          [
+            { opacity: 0, transform: 'scale(0.7)' },
+            { opacity: 1, transform: 'scale(1.04)', offset: 0.7 },
+            { opacity: 1, transform: 'scale(1)', offset: 1.0 },
+          ],
+          {
+            duration: 320,
+            easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+          }
+        )
+      }
+    }
+  }, [isExiting])
 
   useEffect(() => {
     if (!isExiting || !transitionRef.current) return undefined
@@ -92,9 +126,9 @@ export const RoomMemberTransition = memo(function RoomMemberTransition({
     const animation = node.animate(
       [
         { opacity: 1, transform: 'scale(1)' },
-        { opacity: 0, transform: 'scale(0.88)' },
+        { opacity: 0, transform: 'scale(0.7)' },
       ],
-      { duration: 150, easing: 'ease-out', fill: 'forwards' }
+      { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }
     )
     animation.onfinish = () => onExitEnd?.(exitId)
     return () => {
@@ -105,8 +139,8 @@ export const RoomMemberTransition = memo(function RoomMemberTransition({
 
   return (
     <div
-      ref={transitionRef}
-      className={`${className} ${isExiting ? 'pointer-events-none' : 'animate-fadeIn'}`.trim()}
+      ref={handleRef}
+      className={`${className} ${isExiting ? 'pointer-events-none' : ''}`.trim()}
       aria-hidden={isExiting ? 'true' : undefined}
     >
       {children}
@@ -114,7 +148,30 @@ export const RoomMemberTransition = memo(function RoomMemberTransition({
   )
 })
 
-export const MemberRoleMarker = memo(function MemberRoleMarker({ role, compact = false }) {
+export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = false, compact = false }) {
+  if (inTile) {
+    if (role === 'owner') {
+      return (
+        <span className="inline-flex items-center rounded-full border border-black/20 bg-[#a888ff] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-black shadow-sm select-none">
+          admin
+        </span>
+      )
+    }
+
+    if (role === 'controller') {
+      return (
+        <span
+          className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-black/20 bg-[#57c95c] font-plein text-[9px] font-bold text-black shadow-sm select-none"
+          aria-label="Controller"
+        >
+          C
+        </span>
+      )
+    }
+
+    return null
+  }
+
   const markerFont = compact ? 'font-lato' : 'font-plein'
   if (role === 'owner') {
     return (
@@ -151,152 +208,114 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
   controllers = [],
   isExiting = false,
 }) {
-  const triggerRef = useRef(null)
-  const tooltipRef = useRef(null)
+  const tileRef = useRef(null)
   const lastPointerTypeRef = useRef(null)
-  const [isTooltipOpen, setIsTooltipOpen] = useState(false)
-  const [tooltipPosition, setTooltipPosition] = useState(null)
+  const [isHovered, setIsHovered] = useState(false)
+  const [isTouchActive, setIsTouchActive] = useState(false)
+
   const role = getRoomMemberRole(member, { ownerUid, ownerUsername, controllers })
   const name = member?.name || member?.username || 'User'
-  const roleLabel = role === 'owner' ? 'Owner / Admin' : role === 'controller' ? 'Controller' : 'Member'
-  const tooltipId = `room-member-tooltip-${member?.uid || 'unknown'}`
-  // Same presence source as the Friends page; the service shares one RTDB
-  // session and deduplicates listeners per uid.
-  const [presence, setPresence] = useState({ available: false, status: 'unavailable', lastSeen: null })
-  useEffect(() => subscribeStatus(member?.uid, setPresence), [member?.uid])
-  const isOnline = presence.available && presence.status === 'online'
+  const avatarGradient = useAvatarGradient(member?.avatar)
 
   useEffect(() => {
-    if (isExiting) setIsTooltipOpen(false)
+    if (isExiting) {
+      setIsHovered(false)
+      setIsTouchActive(false)
+    }
   }, [isExiting])
 
-  useLayoutEffect(() => {
-    if (!isTooltipOpen || !triggerRef.current) return
-    const rect = triggerRef.current.getBoundingClientRect()
-    setTooltipPosition({
-      left: rect.left + rect.width / 2,
-      top: rect.top > 48 ? rect.top - 8 : rect.bottom + 8,
-      transform: rect.top > 48 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-    })
-  }, [isTooltipOpen, name, roleLabel])
-
-  useLayoutEffect(() => {
-    if (!isTooltipOpen || !triggerRef.current || !tooltipRef.current) return
-    const triggerRect = triggerRef.current.getBoundingClientRect()
-    const tooltipRect = tooltipRef.current.getBoundingClientRect()
-    const horizontalMargin = 8
-    const minCenter = tooltipRect.width / 2 + horizontalMargin
-    const maxCenter = window.innerWidth - tooltipRect.width / 2 - horizontalMargin
-    const left = Math.min(Math.max(triggerRect.left + triggerRect.width / 2, minCenter), maxCenter)
-    const showAbove = triggerRect.top >= tooltipRect.height + 16 ||
-      triggerRect.bottom + tooltipRect.height + 16 > window.innerHeight
-    const top = showAbove
-      ? Math.max(8, triggerRect.top - tooltipRect.height - 8)
-      : triggerRect.bottom + 8
-    const transform = 'translateX(-50%)'
-
-    setTooltipPosition((current) => {
-      if (
-        current &&
-        Math.abs(current.left - left) < 0.5 &&
-        Math.abs(current.top - top) < 0.5 &&
-        current.transform === transform
-      ) return current
-      return { left, top, transform }
-    })
-  }, [isTooltipOpen, tooltipPosition])
-
+  // Tap outside listener for touch devices (e.g. tablet)
   useEffect(() => {
-    if (!isTooltipOpen) return undefined
-    const closeIfOutside = (event) => {
-      if (triggerRef.current?.contains(event.target)) return
-      setIsTooltipOpen(false)
+    if (!isTouchActive) return undefined
+    const handleOutsideClick = (event) => {
+      if (tileRef.current && !tileRef.current.contains(event.target)) {
+        setIsTouchActive(false)
+      }
     }
-    const closeOnScroll = () => setIsTooltipOpen(false)
-    document.addEventListener('pointerdown', closeIfOutside)
-    document.addEventListener('scroll', closeOnScroll, true)
-    window.addEventListener('resize', closeOnScroll)
-    return () => {
-      document.removeEventListener('pointerdown', closeIfOutside)
-      document.removeEventListener('scroll', closeOnScroll, true)
-      window.removeEventListener('resize', closeOnScroll)
-    }
-  }, [isTooltipOpen])
+    document.addEventListener('pointerdown', handleOutsideClick)
+    return () => document.removeEventListener('pointerdown', handleOutsideClick)
+  }, [isTouchActive])
 
-  const toggleTouchTooltip = () => setIsTooltipOpen((current) => !current)
-  const canHover = () => typeof window !== 'undefined' && window.matchMedia?.('(hover: hover)').matches
+  const handleTileClick = () => {
+    // On touch devices without hover, toggle three-dot icon
+    if (window.matchMedia?.('(hover: none)').matches || lastPointerTypeRef.current === 'touch') {
+      setIsTouchActive((prev) => !prev)
+    }
+  }
+
+  const showThreeDot = isHovered || isTouchActive
 
   return (
-    <>
+    <div
+      ref={tileRef}
+      className="group relative flex h-full w-full flex-col items-center justify-center rounded-2xl overflow-hidden border border-white/[0.08] hover:border-white/20 shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-500 cursor-default select-none"
+      onPointerDown={(event) => {
+        lastPointerTypeRef.current = event.pointerType
+      }}
+      onMouseEnter={() => {
+        if (window.matchMedia?.('(hover: hover)').matches) {
+          setIsHovered(true)
+        }
+      }}
+      onMouseLeave={() => {
+        setIsHovered(false)
+      }}
+      onClick={handleTileClick}
+    >
+      {/* Base Neutral Theme Layer (prevents layout shift / flash during extraction) */}
+      <div
+        className="absolute inset-0 rounded-2xl pointer-events-none"
+        style={{
+          background: NEUTRAL_TILE_GRADIENT,
+        }}
+      />
+
+      {/* Avatar-extracted Soft Gradient Layer (animated smooth cross-fade) */}
+      <div
+        className="absolute inset-0 rounded-2xl pointer-events-none transition-opacity duration-700 ease-in-out"
+        style={{
+          opacity: avatarGradient ? 1 : 0,
+          background: avatarGradient || 'transparent',
+        }}
+      />
+
+      {/* Top Left: Admin / Controller Badge */}
+      <div className="absolute top-2 left-2.5 z-20 pointer-events-none flex items-center">
+        <MemberRoleMarker role={role} inTile />
+      </div>
+
+      {/* Top Right: Three-dot Action Icon (Visual Only) */}
       <button
-        ref={triggerRef}
         type="button"
-        className="relative flex h-full w-full shrink-0 cursor-pointer appearance-none items-center justify-center overflow-visible border-0 bg-transparent p-0"
-        aria-label={`${name}, ${roleLabel}`}
-        aria-describedby={isTooltipOpen ? tooltipId : undefined}
-        onPointerDown={(event) => {
-          lastPointerTypeRef.current = event.pointerType
-        }}
-        onPointerEnter={() => {
-          if (canHover()) setIsTooltipOpen(true)
-        }}
-        onPointerLeave={() => {
-          if (canHover()) setIsTooltipOpen(false)
-        }}
-        onPointerUp={(event) => {
-          if (event.pointerType === 'touch') toggleTouchTooltip()
-        }}
         onClick={(event) => {
-          if (event.detail === 0) setIsTooltipOpen(true)
+          event.stopPropagation()
+          // Visual click feedback only
         }}
-        onFocus={() => {
-          if (lastPointerTypeRef.current !== 'touch') setIsTooltipOpen(true)
-        }}
-        onBlur={() => {
-          lastPointerTypeRef.current = null
-          setIsTooltipOpen(false)
-        }}
-        onKeyDown={() => {
-          lastPointerTypeRef.current = 'keyboard'
-        }}
+        aria-label="Participant options"
+        className={`absolute top-2 right-2 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-black/40 text-white/80 shadow-sm backdrop-blur-sm transition-all duration-200 hover:bg-black/60 hover:text-white active:scale-85 cursor-pointer ${
+          showThreeDot
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-90 pointer-events-none'
+        }`}
       >
-        <span className="relative h-full w-full shrink-0 overflow-visible">
-          <span className={`block h-full w-full overflow-hidden rounded-full border-2 shadow-xl transition-transform hover:scale-105 ${isOnline ? 'border-emerald-400' : 'border-[#e66868]'}`}>
-            <Avatar
-              src={member?.avatar}
-              alt={name}
-              className="h-full w-full rounded-full object-cover"
-            />
-          </span>
-          <MemberRoleMarker role={role} />
-        </span>
+        <MoreVertical className="h-3.5 w-3.5" />
       </button>
-      {isTooltipOpen && tooltipPosition && typeof document !== 'undefined' && createPortal(
-        <SidebarTooltip
-          id={tooltipId}
-          className="room-member-tooltip"
-          tooltipRef={tooltipRef}
-          style={{
-            position: 'fixed',
-            left: tooltipPosition.left,
-            top: tooltipPosition.top,
-            margin: 0,
-            opacity: 1,
-            visibility: 'visible',
-            transform: tooltipPosition.transform,
-            zIndex: 1200,
-            pointerEvents: 'none',
-            maxWidth: 'calc(100vw - 1rem)',
-            whiteSpace: 'normal',
-          }}
-          arrowStyle={{ display: 'none' }}
-        >
-          <span>{name}</span>
-          <span className="mx-1 text-white/40">|</span>
-          <span>{roleLabel}</span>
-        </SidebarTooltip>,
-        document.body
-      )}
-    </>
+
+      {/* Centered Circular Avatar (no outer green/red ring) */}
+      <div className="relative z-10 flex h-[50%] aspect-square items-center justify-center rounded-full shadow-md overflow-hidden bg-[#17181c]">
+        <Avatar
+          src={member?.avatar}
+          alt={name}
+          className="h-full w-full rounded-full object-cover"
+        />
+      </div>
+
+      {/* Bottom Left: Name Label */}
+      <div className="absolute bottom-2 left-2.5 right-2 z-20 flex items-center min-w-0 pointer-events-none">
+        <span className="truncate text-[11px] sm:text-xs font-medium text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] font-sans select-none tracking-tight">
+          <span className="font-semibold text-white">{name}</span>
+        </span>
+      </div>
+    </div>
   )
 })

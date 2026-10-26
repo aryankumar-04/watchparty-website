@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useCallback, useLayoutEffect, useRef } from 'react'
 import { RoomMemberAvatar, RoomMemberTransition, useRoomMemberTransitions } from './RoomMemberAvatar'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
@@ -8,13 +8,7 @@ export const SvgPower = ({ className = 'w-4 h-4' }) => (
   </svg>
 )
 
-const SvgAddUser = ({ className = 'w-6 h-6' }) => (
-  <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
-    <path d="M15 14c-2.67 0-8 1.33-8 4v2h16v-2c0-2.67-5.33-4-8-4zm-9-4V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 2a4 4 0 100-8 4 4 0 000 8z" fill="currentColor"/>
-  </svg>
-)
-
-// Bottom participants dock: member avatars and the invite action filling the panel.
+// Bottom participants dock: member avatar tiles filling the panel.
 export default function RoomControls({
   members = [],
   ownerUid = null,
@@ -23,19 +17,72 @@ export default function RoomControls({
   panelStyle,
 }) {
   const { slots: memberSlots, finishExit } = useRoomMemberTransitions(members)
+  const elementsRef = useRef(new Map())
+  const prevPositionsRef = useRef(new Map())
+
+  const registerTile = useCallback((uid, element) => {
+    if (element) {
+      elementsRef.current.set(uid, element)
+    } else {
+      elementsRef.current.delete(uid)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    const prevPositions = prevPositionsRef.current
+    const newPositions = new Map()
+
+    elementsRef.current.forEach((node, uid) => {
+      if (node) {
+        newPositions.set(uid, node.getBoundingClientRect().left)
+      }
+    })
+
+    if (!reducedMotion) {
+      elementsRef.current.forEach((node, uid) => {
+        const prevLeft = prevPositions.get(uid)
+        const newLeft = newPositions.get(uid)
+        if (prevLeft !== undefined && newLeft !== undefined) {
+          const dx = prevLeft - newLeft
+          if (Math.abs(dx) > 0.5) {
+            node.animate(
+              [
+                { transform: `translate3d(${dx}px, 0, 0)` },
+                { transform: 'translate3d(0, 0, 0)' },
+              ],
+              {
+                duration: 300,
+                easing: 'cubic-bezier(0.2, 0, 0, 1)',
+              }
+            )
+          }
+        }
+      })
+    }
+
+    prevPositionsRef.current = newPositions
+  }, [memberSlots])
 
   return (
-    <div className={`flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans ${panelStyle ? 'h-full min-h-0' : 'h-20'}`} style={panelStyle}>
-      <div className="flex-1 min-h-0 py-3 bg-[#1e1f25] flex items-center relative">
-        <div className="h-full w-full min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div className="flex h-full w-max min-w-full items-center justify-center gap-4 px-4">
+    <div
+      className={`flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans ${
+        panelStyle ? 'h-full min-h-0' : 'h-24'
+      }`}
+      style={panelStyle}
+    >
+      <div className="flex-1 min-h-0 py-2.5 px-4 bg-[#1e1f25] flex items-center relative">
+        <div className="h-full w-full min-w-0 overflow-x-auto overflow-y-hidden room-scrollbar">
+          <div className="flex h-full w-max min-w-full items-center justify-center gap-3.5 px-2">
             {memberSlots.map(({ member, isExiting, exitId }) => (
               <RoomMemberTransition
                 key={member.uid}
+                memberUid={member.uid}
+                registerRef={registerTile}
                 isExiting={isExiting}
                 exitId={exitId}
                 onExitEnd={finishExit}
-                className="flex h-full max-h-28 aspect-square shrink-0"
+                className="flex h-full max-h-28 aspect-video shrink-0"
               >
                 <RoomMemberAvatar
                   member={member}
@@ -46,16 +93,6 @@ export default function RoomControls({
                 />
               </RoomMemberTransition>
             ))}
-
-            {/* Keep the invite action in the participants dock. */}
-            <button
-              type="button"
-              onClick={() => alert('Invite link copied!')}
-              className="h-full max-h-28 aspect-square rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer shadow-xl shrink-0"
-              title="Invite member"
-            >
-              <SvgAddUser className="w-8 h-8" />
-            </button>
           </div>
         </div>
       </div>

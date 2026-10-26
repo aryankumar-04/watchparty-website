@@ -198,13 +198,16 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
         stale = true
       }
       if (stale && room.file && room.socketsByUid.size > 0) {
-        room.io.to(channelOf(room.code)).emit('file:state', {
-          file: filePayloadOf(room),
-          matches: matchesOf(room),
-          updatedByUid: room.updatedByUid,
-          updatedByName: room.updatedByName,
-          serverTimeMs: Date.now(),
-        })
+        const hasMatchedMember = Array.from(room.matchStatusByUid.values()).some((s) => s === 'matched')
+        if (!hasMatchedMember) {
+          room.file = null
+          room.playing = false
+          room.position = 0
+          room.updatedAt = Date.now()
+          room.updatedByUid = null
+          room.updatedByName = null
+        }
+        publishFileState(room)
       }
     }
     const onError = (error) => room.log(`RTDB member watcher failed for playback room ${room.code}.`, error)
@@ -252,13 +255,16 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
       room.fileSelectTimesByUid.delete(uid)
       room.matchStatusByUid.delete(uid)
       if (room.file && room.socketsByUid.size > 0) {
-        room.io.to(channelOf(room.code)).emit('file:state', {
-          file: filePayloadOf(room),
-          matches: matchesOf(room),
-          updatedByUid: room.updatedByUid,
-          updatedByName: room.updatedByName,
-          serverTimeMs: Date.now(),
-        })
+        const hasMatchedMember = Array.from(room.matchStatusByUid.values()).some((s) => s === 'matched')
+        if (!hasMatchedMember) {
+          room.file = null
+          room.playing = false
+          room.position = 0
+          room.updatedAt = Date.now()
+          room.updatedByUid = null
+          room.updatedByName = null
+        }
+        publishFileState(room)
       }
     }
     if (room.socketsByUid.size === 0) schedulePlaybackRoomCleanup(room)

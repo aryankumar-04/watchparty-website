@@ -6,6 +6,7 @@ Watch Party is an independent React and Vite learning clone for room-based viewi
 
 - Create and join rooms using a room code or link, then view room members and online counts.
 - Send real-time room chat messages, browse persisted chat history, and edit or delete eligible messages.
+- Express real-time live emoji reactions with a YouTube-style vertical reaction strip, spring pop animations, and organic floating paths.
 - Send, accept, reject, and manage friend requests, including pending requests.
 - Sign up and sign in with Firebase email/password or Google authentication.
 - View online/offline status and last-seen information backed by Realtime Database.

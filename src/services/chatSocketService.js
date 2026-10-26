@@ -233,6 +233,14 @@ function addSocketListeners(session) {
       if (!session.active || !payload?.message) return
       reportError(session, makeChatError(payload.code || 'chat-error', payload.message))
     },
+    reactionBatch: (payload) => {
+      if (!session.active || !payload?.items) return
+      try { session.callbacks.onReactionBatch?.(payload) } catch { /* Ignore listener errors */ }
+    },
+    reactionError: (payload) => {
+      if (!session.active || !payload?.message) return
+      try { session.callbacks.onReactionError?.(payload) } catch { /* Ignore listener errors */ }
+    },
   }
   socket.on('connect', session.handlers.connect)
   socket.on('connect_error', session.handlers.connectError)
@@ -244,6 +252,8 @@ function addSocketListeners(session) {
   socket.on('chat:delivered', session.handlers.delivered)
   socket.on('chat:slow-mode', session.handlers.slowMode)
   socket.on('chat:error', session.handlers.error)
+  socket.on('reaction:batch', session.handlers.reactionBatch)
+  socket.on('reaction:error', session.handlers.reactionError)
 }
 
 function destroySession(session) {
@@ -263,13 +273,15 @@ function destroySession(session) {
     socket.off('chat:delivered', handlers.delivered)
     socket.off('chat:slow-mode', handlers.slowMode)
     socket.off('chat:error', handlers.error)
+    socket.off('reaction:batch', handlers.reactionBatch)
+    socket.off('reaction:error', handlers.reactionError)
   }
   if (session.deliveryAckTimer) clearTimeout(session.deliveryAckTimer)
   socket.disconnect()
   if (sharedSession === session) sharedSession = null
 }
 
-export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave }) {
+export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave, onReactionBatch, onReactionError }) {
   if (!user?.uid || !roomCode) return () => {}
   if (pendingDisconnectTimer) {
     clearTimeout(pendingDisconnectTimer)
@@ -339,7 +351,7 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
   }
 
   session.user = user
-  session.callbacks = { onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave }
+  session.callbacks = { onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave, onReactionBatch, onReactionError }
   session.active = true
   session.permanentLeave = false
   session.leaseId += 1
@@ -431,6 +443,34 @@ export function loadOlderRoomChat(cursor) {
 
 export function setRoomChatSlowMode(intervalSeconds) {
   return requestJoinedRoomEvent('chat:slow-mode', { intervalSeconds })
+}
+
+export function getChatSocketConnectionStatus() {
+  const session = sharedSession
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false
+  const isConnected = Boolean(session?.active && session?.socket?.connected)
+  const isJoined = Boolean(session?.joined)
+  return { isOnline, isConnected, isJoined }
+}
+
+export function sendRoomReaction(type) {
+  const session = sharedSession
+  const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false
+  if (!isOnline) {
+    const error = makeChatError('network/offline', 'No internet connection. Reactions could not be sent.')
+    return { ok: false, error }
+  }
+  if (!session?.active || !session.socket?.connected || !session.joined) {
+    const error = makeChatError('server-disconnected', 'Connection to the room was lost. Reactions will work again once reconnected.')
+    return { ok: false, error }
+  }
+  try {
+    session.socket.emit('reaction:send', { type })
+    return { ok: true }
+  } catch (err) {
+    const error = makeChatError('reaction-send-failed', 'The reaction could not be sent. Please try again.')
+    return { ok: false, error }
+  }
 }
 
 export function requestRoomChatDeletion(roomCode, user, operationId = createClientTempId('delete')) {

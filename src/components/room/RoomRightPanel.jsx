@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleAlert, Clock3, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../services/roomCache'
 import { SlowModeSlider } from './RoomMembersSheet'
 import { SvgPower } from './RoomControls'
+import { REACTION_CLIENT_CONFIG, getDeviceReactionCap } from './reactionConfig'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgAddUser = ({ className = 'w-6 h-6' }) => (
@@ -98,8 +99,6 @@ const SvgSend = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-const QUICK_EMOJIS = ['\u{1F60A}', '\u{1F602}', '\u{1F525}', '\u{1F389}', '\u{2764}\u{FE0F}', '\u{1F440}', '\u{1F44D}', '\u{1F680}', '\u{1F37F}', '\u{1F49C}']
-
 const SAMPLE_GIFS = [
   { id: 'cat-dance', label: 'Cat Dance', url: '\u{1F431}\u{1F3AD}', text: '[GIF: Cat Dancing]' },
   { id: 'popcorn', label: 'Eating Popcorn', url: '\u{1F37F}\u{1F964}', text: '[GIF: Eating Popcorn]' },
@@ -134,6 +133,131 @@ function autosizeChatTextarea(el) {
   el.scrollTop = previousScrollTop
 }
 
+const FloatingReactionItem = React.memo(function FloatingReactionItem({ reaction, onComplete }) {
+  const elementRef = useRef(null)
+
+  useEffect(() => {
+    const el = elementRef.current
+    if (!el) return undefined
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+    if (prefersReducedMotion) {
+      const anim = el.animate(
+        [
+          { transform: 'translate3d(0, 0, 0) scale(0.9)', opacity: 0 },
+          { transform: 'translate3d(0, -60px, 0) scale(1)', opacity: 1, offset: 0.2 },
+          { transform: 'translate3d(0, -160px, 0) scale(0.95)', opacity: 0 },
+        ],
+        {
+          duration: 1600,
+          easing: 'ease-out',
+          fill: 'forwards',
+        }
+      )
+      anim.onfinish = () => onComplete(reaction.id)
+      return () => anim.cancel()
+    }
+
+    const {
+      durationMs,
+      travelY,
+      amplitude,
+      frequency,
+      phase,
+      drift,
+      maxRot,
+      baseScale,
+      popScale,
+      endShrinkScale,
+    } = reaction.motion
+
+    // Generate smooth 24-step keyframes along the wavy curved spline
+    const keyframes = []
+    const steps = 24
+    const initialSine = Math.sin(phase)
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+
+      // Ease-out curve for vertical climb (fast launch, gradually slowing down)
+      const easeY = 1 - Math.pow(1 - t, 1.7)
+      const y = -travelY * easeY
+
+      // Sideways sway: sine wave + overall lateral drift (starts exactly at x = 0)
+      const sway = amplitude * (Math.sin(t * frequency * 2 * Math.PI + phase) - initialSine)
+      const x = drift * t + sway
+
+      // Gentle back-and-forth rotational rocking
+      const rot = maxRot * Math.sin(t * frequency * 2 * Math.PI + phase)
+
+      // Scale & Opacity timeline
+      let scale = baseScale
+      let opacity = 1
+
+      if (t === 0) {
+        scale = 0.2
+        opacity = 0
+      } else if (t <= 0.07) {
+        // Pop-in overshoot
+        const progress = t / 0.07
+        scale = 0.2 + (popScale - 0.2) * progress
+        opacity = Math.min(1, progress * 1.5)
+      } else if (t <= 0.15) {
+        // Settle from pop-in overshoot to base scale
+        const progress = (t - 0.07) / 0.08
+        scale = popScale - (popScale - baseScale) * progress
+        opacity = 1
+      } else if (t <= 0.78) {
+        // Subtle organic expansion while floating
+        const progress = (t - 0.15) / 0.63
+        scale = baseScale * (1 + 0.04 * progress)
+        opacity = 1
+      } else {
+        // Smooth fade out and shrink near the end of journey
+        const progress = (t - 0.78) / 0.22
+        const peakScale = baseScale * 1.04
+        scale = peakScale - (peakScale - endShrinkScale) * progress
+        opacity = Math.max(0, 1 - progress)
+      }
+
+      keyframes.push({
+        transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`,
+        opacity: Number(opacity.toFixed(2)),
+      })
+    }
+
+    const anim = el.animate(keyframes, {
+      duration: durationMs,
+      easing: 'linear',
+      fill: 'forwards',
+    })
+
+    anim.onfinish = () => onComplete(reaction.id)
+
+    return () => {
+      anim.cancel()
+    }
+  }, [reaction, onComplete])
+
+  return (
+    <span
+      ref={elementRef}
+      className="floating-reaction-item absolute text-2xl select-none pointer-events-none will-change-transform will-change-opacity"
+      style={{
+        right: `${reaction.startRight}px`,
+        bottom: `${reaction.startBottom}px`,
+        opacity: 0,
+      }}
+      aria-hidden="true"
+    >
+      {reaction.emoji}
+    </span>
+  )
+})
+
 export default function RoomRightPanel({
   room = null,
   onClose,
@@ -164,6 +288,9 @@ export default function RoomRightPanel({
   onInvite = () => {},
   onDisconnect = () => {},
   panelStyle,
+  onSendReaction = () => ({ ok: true }),
+  reactionBatch = null,
+  onReactionError = () => {},
 }) {
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const roomAvatarKey = getRoomAvatarKey(room)
@@ -179,7 +306,12 @@ export default function RoomRightPanel({
   const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'queue' | 'history'
   const [inputText, setInputText] = useState('')
   const [cooldownRemainingMs, setCooldownRemainingMs] = useState(0)
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+  const [isReactionStripOpen, setIsReactionStripOpen] = useState(false)
+  const [floatingReactions, setFloatingReactions] = useState([])
+  const activeFloatingCountRef = useRef(0)
+  const reactionStripRef = useRef(null)
+  const emojiButtonRef = useRef(null)
+  const panelRef = useRef(null)
   const [showGifPicker, setShowGifPicker] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isRoomSettingsOpen, setIsRoomSettingsOpen] = useState(false)
@@ -428,7 +560,7 @@ export default function RoomRightPanel({
     shouldRestoreInputFocusRef.current = true
     onSendMessage(inputText)
     setInputText('')
-    setShowEmojiPicker(false)
+    setIsReactionStripOpen(false)
     setShowGifPicker(false)
     inputRef.current?.focus({ preventScroll: true })
   }
@@ -457,10 +589,201 @@ export default function RoomRightPanel({
     autosizeChatTextarea(el)
   }, [editDraft, editingMessageId])
 
-  const handleAddEmoji = (emoji) => {
-    setInputText((prev) => prev + emoji)
-    setShowEmojiPicker(false)
+  const getReactionSpawnPosition = useCallback(() => {
+    const panel = panelRef.current
+    const strip = reactionStripRef.current
+    const button = emojiButtonRef.current
+
+    const panelRect = panel?.getBoundingClientRect()
+
+    // Default fallback if DOM is not ready
+    let startBottom = 72
+    let startRight = 44
+
+    if (!panelRect) {
+      return { startBottom, startRight }
+    }
+
+    if (isReactionStripOpen && strip && button) {
+      const buttonRect = button.getBoundingClientRect()
+      // Strip's bottom edge aligns with buttonRect.bottom in the button spot
+      const stripHeight = strip.offsetHeight || 240
+      const stripTop = buttonRect.bottom - stripHeight
+      // Distance from bottom of panel to the top curved edge of strip
+      startBottom = Math.max(72, Math.round(panelRect.bottom - stripTop))
+      // Horizontal center aligned with the strip / button
+      startRight = Math.round(panelRect.right - (buttonRect.left + buttonRect.width / 2) - 14)
+    } else if (button) {
+      const buttonRect = button.getBoundingClientRect()
+      // Just above the text field / reaction button area
+      startBottom = Math.max(50, Math.round(panelRect.bottom - buttonRect.top + 6))
+      startRight = Math.round(panelRect.right - (buttonRect.left + buttonRect.width / 2) - 14)
+    }
+
+    return { startBottom, startRight }
+  }, [isReactionStripOpen])
+
+  const spawnFloatingReaction = useCallback((emoji, isLocal = false) => {
+    try {
+      if (!isLocal) {
+        if (typeof document !== 'undefined' && document.hidden) return
+        const cap = getDeviceReactionCap({ isMobile })
+        if (activeFloatingCountRef.current >= cap) return
+      }
+
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+      const { startBottom, startRight } = getReactionSpawnPosition()
+      const panel = panelRef.current
+      const panelHeight = panel ? panel.offsetHeight : 600
+
+      const { MOTION } = REACTION_CLIENT_CONFIG
+
+      const durationMs = Math.round(
+        MOTION.DURATION_MIN_MS + Math.random() * (MOTION.DURATION_MAX_MS - MOTION.DURATION_MIN_MS)
+      )
+
+      // Clamped travel height: ensures the emoji stays inside the chat panel area below header
+      const maxAvailableTravel = Math.max(140, panelHeight - startBottom - 80)
+      const rawTravelY =
+        MOTION.TRAVEL_HEIGHT_MIN_PX +
+        Math.random() * (MOTION.TRAVEL_HEIGHT_MAX_PX - MOTION.TRAVEL_HEIGHT_MIN_PX)
+      const travelY = Math.round(Math.min(rawTravelY, maxAvailableTravel))
+
+      const amplitude =
+        MOTION.SWAY_AMPLITUDE_MIN_PX +
+        Math.random() * (MOTION.SWAY_AMPLITUDE_MAX_PX - MOTION.SWAY_AMPLITUDE_MIN_PX)
+
+      const frequency =
+        MOTION.FREQUENCY_MIN + Math.random() * (MOTION.FREQUENCY_MAX - MOTION.FREQUENCY_MIN)
+
+      const phase = Math.random() * Math.PI * 2
+
+      const drift =
+        MOTION.DRIFT_MIN_PX + Math.random() * (MOTION.DRIFT_MAX_PX - MOTION.DRIFT_MIN_PX)
+
+      const maxRot =
+        (MOTION.ROTATION_MIN_DEG +
+          Math.random() * (MOTION.ROTATION_MAX_DEG - MOTION.ROTATION_MIN_DEG)) *
+        (Math.random() > 0.5 ? 1 : -1)
+
+      const baseScale = Number(
+        (MOTION.SCALE_MIN + Math.random() * (MOTION.SCALE_MAX - MOTION.SCALE_MIN)).toFixed(3)
+      )
+      const popScale = Number((baseScale * MOTION.POP_OVERSHOOT_FACTOR).toFixed(3))
+      const endShrinkScale = Number((baseScale * MOTION.END_SHRINK_FACTOR).toFixed(3))
+
+      activeFloatingCountRef.current += 1
+
+      setFloatingReactions((prev) => [
+        ...prev,
+        {
+          id,
+          emoji,
+          startBottom,
+          startRight,
+          motion: {
+            durationMs,
+            travelY,
+            amplitude,
+            frequency,
+            phase,
+            drift,
+            maxRot,
+            baseScale,
+            popScale,
+            endShrinkScale,
+          },
+        },
+      ])
+    } catch (err) {
+      console.error('[reactions] Error spawning reaction:', err)
+    }
+  }, [isMobile, getReactionSpawnPosition])
+
+  const removeFloatingReaction = useCallback((id) => {
+    activeFloatingCountRef.current = Math.max(0, activeFloatingCountRef.current - 1)
+    setFloatingReactions((prev) => prev.filter((r) => r.id !== id))
+  }, [])
+
+  const handleReactionClick = (id, emoji, event) => {
+    // Visual press/pop feedback on the clicked button inside the strip
+    if (event?.currentTarget) {
+      event.currentTarget.animate(
+        [
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.35)' },
+          { transform: 'scale(0.92)' },
+          { transform: 'scale(1)' },
+        ],
+        {
+          duration: 200,
+          easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+        }
+      )
+    }
+
+    const result = onSendReaction?.(id)
+    if (result && !result.ok) {
+      onReactionError?.(result.error)
+      return
+    }
+    spawnFloatingReaction(emoji, true)
   }
+
+  // Dismiss reaction strip when clicking outside
+  useEffect(() => {
+    if (!isReactionStripOpen) return undefined
+    const handlePointerDownOutside = (event) => {
+      if (
+        reactionStripRef.current &&
+        !reactionStripRef.current.contains(event.target) &&
+        emojiButtonRef.current &&
+        !emojiButtonRef.current.contains(event.target)
+      ) {
+        setIsReactionStripOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', handlePointerDownOutside)
+    return () => window.removeEventListener('pointerdown', handlePointerDownOutside)
+  }, [isReactionStripOpen])
+
+  // Close strip if switching tabs away from chat
+  useEffect(() => {
+    if (effectiveTab !== 'chat') {
+      setIsReactionStripOpen(false)
+    }
+  }, [effectiveTab])
+
+  // Process incoming server reaction batches
+  useEffect(() => {
+    if (!reactionBatch?.items?.length) return
+    if (typeof document !== 'undefined' && document.hidden) return
+
+    const cap = getDeviceReactionCap({ isMobile })
+    const timers = []
+
+    for (const item of reactionBatch.items) {
+      // Dedupe sender: sender already saw their local reaction!
+      if (item.senderUid && item.senderUid === currentUid) continue
+
+      const reactionObj = REACTION_CLIENT_CONFIG.REACTIONS.find((r) => r.id === item.type)
+      if (!reactionObj) continue
+
+      const count = Math.min(item.count || 1, 10)
+      for (let i = 0; i < count; i++) {
+        if (activeFloatingCountRef.current >= cap) break
+        const delay = Math.floor(Math.random() * REACTION_CLIENT_CONFIG.MAX_BATCH_STAGGER_MS)
+        const timer = setTimeout(() => {
+          spawnFloatingReaction(reactionObj.emoji, false)
+        }, delay)
+        timers.push(timer)
+      }
+    }
+
+    return () => {
+      timers.forEach(clearTimeout)
+    }
+  }, [reactionBatch, currentUid, isMobile, spawnFloatingReaction])
 
   const handleSendGif = (gif) => {
     setInputText((previous) => `${previous}${previous ? ' ' : ''}${gif.url} ${gif.text}`)
@@ -628,13 +951,27 @@ export default function RoomRightPanel({
 
   return (
     <aside
-      className={`bg-[#25272f] flex flex-col justify-between select-none z-10 ${
+      ref={panelRef}
+      className={`bg-[#25272f] flex flex-col justify-between select-none z-10 relative ${
         isMobile
           ? 'w-full h-full'
           : 'w-[300px] h-full border-l border-white/[0.08] flex-shrink-0'
       } ${className}`}
       style={panelStyle}
     >
+      {/* Floating Live Reactions Layer */}
+      <div
+        className="absolute inset-0 pointer-events-none overflow-hidden z-30"
+        aria-hidden="true"
+      >
+        {floatingReactions.map((reaction) => (
+          <FloatingReactionItem
+            key={reaction.id}
+            reaction={reaction}
+            onComplete={removeFloatingReaction}
+          />
+        ))}
+      </div>
       {/* 1. Panel Header (Desktop & Tablet mode) */}
       {!hideHeader && (
         <div className="flex flex-col border-b border-white/[0.06] flex-shrink-0 bg-[#25272f]">
@@ -1037,22 +1374,6 @@ export default function RoomRightPanel({
         className={`relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'chat' ? '' : 'hidden'}`}
         aria-hidden={effectiveTab !== 'chat'}
       >
-          {/* Quick Emoji Picker Popover */}
-          {showEmojiPicker && (
-            <div className="absolute bottom-full left-2 right-2 mb-2 p-2 bg-[#1e1f25] border border-white/10 rounded-xl shadow-2xl flex flex-wrap gap-2 z-30">
-              {QUICK_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => handleAddEmoji(emoji)}
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-lg transition-transform hover:scale-125 cursor-pointer"
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          )}
-
           {/* Quick GIF Picker Popover */}
           {showGifPicker && (
             <div className="absolute bottom-full left-2 right-2 mb-2 p-3 bg-[#1e1f25] border border-white/10 rounded-xl shadow-2xl flex flex-col gap-2 z-30">
@@ -1098,7 +1419,7 @@ export default function RoomRightPanel({
                 type="button"
                 onClick={() => {
                   setShowGifPicker(!showGifPicker)
-                  setShowEmojiPicker(false)
+                  setIsReactionStripOpen(false)
                 }}
                 className={`px-2 py-1.5 rounded transition-colors cursor-pointer flex items-center justify-center ${
                   showGifPicker
@@ -1110,20 +1431,55 @@ export default function RoomRightPanel({
                 <SvgGif className="w-5 h-3.5 fill-current" />
               </button>
 
-              {/* Emoji Button with exact SVG */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowEmojiPicker(!showEmojiPicker)
-                  setShowGifPicker(false)
-                }}
-                className={`p-1.5 rounded hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer ${
-                  showEmojiPicker ? 'text-[#a888ff]' : ''
-                }`}
-                title="Insert Emoji"
-              >
-                <SvgEmoji className="w-5 h-5 fill-current" />
-              </button>
+              {/* Reaction Button & Strip Container */}
+              <div className="relative flex items-center justify-center">
+                {/* YouTube-Style Vertical Reaction Strip */}
+                <div
+                  ref={reactionStripRef}
+                  className={`reaction-strip absolute bottom-0 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center py-2 px-1 rounded-full bg-[#0f0f12]/95 border border-white/10 shadow-[0_10px_35px_rgba(0,0,0,0.8)] backdrop-blur-md transition-all ${
+                    isReactionStripOpen
+                      ? 'opacity-100 scale-100 pointer-events-auto duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]'
+                      : 'opacity-0 scale-[0.1] pointer-events-none duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]'
+                  }`}
+                  style={{
+                    transformOrigin: '50% calc(100% - 16px)',
+                  }}
+                  role="toolbar"
+                  aria-label="Reaction emojis"
+                >
+                  {REACTION_CLIENT_CONFIG.REACTIONS.map(({ id, emoji, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={(e) => handleReactionClick(id, emoji, e)}
+                      className="w-10 h-10 rounded-full flex items-center justify-center text-xl hover:bg-white/10 active:scale-125 transition-transform duration-100 cursor-pointer select-none"
+                      title={label}
+                      aria-label={label}
+                    >
+                      <span>{emoji}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Emoji Button with exact SVG */}
+                <button
+                  ref={emojiButtonRef}
+                  type="button"
+                  onClick={() => {
+                    setIsReactionStripOpen((prev) => !prev)
+                    setShowGifPicker(false)
+                  }}
+                  className={`p-1.5 rounded transition-all cursor-pointer ${
+                    isReactionStripOpen
+                      ? 'opacity-0 pointer-events-none scale-75 duration-200'
+                      : 'opacity-100 hover:text-white hover:bg-white/[0.08] scale-100 duration-200'
+                  }`}
+                  title="React"
+                  aria-label="React with emoji"
+                >
+                  <SvgEmoji className="w-5 h-5 fill-current" />
+                </button>
+              </div>
 
               {/* Cooldown countdown, or the Send Arrow Button with exact SVG (all views) */}
               {cooldownRemainingMs > 0 ? (

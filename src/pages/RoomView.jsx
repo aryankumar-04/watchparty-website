@@ -37,6 +37,7 @@ import {
   editRoomChatMessage,
   loadOlderRoomChat,
   sendRoomChatMessage,
+  sendRoomReaction,
   setRoomChatSlowMode,
 } from '../services/chatSocketService'
 
@@ -172,6 +173,8 @@ export default function RoomView() {
   const [readyRoomKey, setReadyRoomKey] = useState(null)
   const [roomMembers, setRoomMembers] = useState([])
   const [roomToast, setRoomToast] = useState(null)
+  const [reactionBatch, setReactionBatch] = useState(null)
+  const activeReactionErrorRef = useRef(null)
   const [chatMessages, setChatMessages] = useState([])
   const [chatStatus, setChatStatus] = useState('connecting')
   const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState(0)
@@ -211,6 +214,21 @@ export default function RoomView() {
       setChatCooldownUntilMs(Date.now() + Math.max(0, error.retryAfterMs))
     }
     setRoomToast({ type: 'error', title: 'Chat issue', message })
+  }, [])
+
+  const showReactionError = useCallback((error) => {
+    const message = isNetworkError(error)
+      ? getNetworkMessage(error)
+      : (error?.message || 'The reaction could not be sent. Please try again.')
+    if (activeReactionErrorRef.current === message && roomToast?.type === 'error' && roomToast?.message === message) {
+      return
+    }
+    activeReactionErrorRef.current = message
+    setRoomToast({ type: 'error', title: 'Reaction issue', message })
+  }, [roomToast])
+
+  const handleSendReaction = useCallback((type) => {
+    return sendRoomReaction(type)
   }, [])
 
   const mergeChatMessage = useCallback((message, deliveryStatus) => {
@@ -458,6 +476,8 @@ export default function RoomView() {
         setChatCooldownUntilMs(remainingMs > 0 ? Date.now() + remainingMs : 0)
       },
       onError: showChatError,
+      onReactionBatch: (batch) => setReactionBatch(batch),
+      onReactionError: (err) => showReactionError(err),
       onForcedLeave: (payload) => {
         void roomPresenceControllerRef.current?.stop()
         const reason = payload?.reason
@@ -473,7 +493,7 @@ export default function RoomView() {
       },
     })
     return disconnect
-  }, [id, user?.uid, presenceReady, readyRoomKey, roomKey, replaceChatHistory, mergeChatMessage, showChatError, navigate, user])
+  }, [id, user?.uid, presenceReady, readyRoomKey, roomKey, replaceChatHistory, mergeChatMessage, showChatError, showReactionError, navigate, user])
 
   useEffect(() => {
     if (!id) return
@@ -1136,6 +1156,9 @@ export default function RoomView() {
                 onDeleteMessage={deleteChatMessage}
                 onLoadOlderHistory={loadOlderChatHistory}
                 hasOlderHistory={hasOlderChatHistory}
+                onSendReaction={handleSendReaction}
+                reactionBatch={reactionBatch}
+                onReactionError={showReactionError}
                 panelStyle={{ width: '100%', height: '100%' }}
               />
             </div>
@@ -1193,6 +1216,9 @@ export default function RoomView() {
                 onDeleteMessage={deleteChatMessage}
                 onLoadOlderHistory={loadOlderChatHistory}
                 hasOlderHistory={hasOlderChatHistory}
+                onSendReaction={handleSendReaction}
+                reactionBatch={reactionBatch}
+                onReactionError={showReactionError}
                 panelStyle={{ width: '100%', height: '100%' }}
               />
             </div>
@@ -1250,7 +1276,13 @@ export default function RoomView() {
           onClose={closeRoomSettingsSheet}
         />
       )}
-      <ToastNotice toast={roomToast} onClose={() => setRoomToast(null)} />
+      <ToastNotice
+        toast={roomToast}
+        onClose={() => {
+          setRoomToast(null)
+          activeReactionErrorRef.current = null
+        }}
+      />
       <PlaybackStatusPill status={videoPill} onDone={() => setVideoPill(null)} />
     </div>
     </RoomErrorBoundary>

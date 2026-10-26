@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { FieldPath } from 'firebase-admin/firestore'
+import { createReactionServer } from './reactionServer.js'
 
 const MESSAGE_LIMIT = 400
 const BATCH_MESSAGE_LIMIT = 50
@@ -666,6 +667,7 @@ function scheduleRoomCleanup(room, rooms, log) {
     room.presenceDisconnectTimers.clear()
     room.presenceUnsubscribe?.()
     room.presenceUnsubscribe = null
+    room.io?.reactionServer?.cleanupRoom(room.code)
     rooms.delete(room.code)
     log(`Cleared inactive chat room ${room.code}.`)
   }, ROOM_MEMORY_CLEANUP_DELAY_MS)
@@ -681,6 +683,7 @@ function handleLastMemberLeft(room) {
 }
 
 function removeSocketFromRoom(socket, { suppressLastLeave = false } = {}) {
+  socket.server?.reactionServer?.cleanupSocket(socket)
   const code = socket.data.chatRoomCode
   if (!code) return
   const room = socket.data.chatRoomState
@@ -709,6 +712,8 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
   let savedBatchMutationWriteDay = new Date().toISOString().slice(0, 10)
   let savedBatchMutationWritesToday = 0
   io.chatRooms = rooms
+  const reactionServer = createReactionServer({ io, log })
+  io.reactionServer = reactionServer
 
   const ensureRoom = (code) => {
     let room = rooms.get(code)
@@ -1481,6 +1486,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           room.clientMessageCache.clear()
           room.deliveryReceipts.clear()
           rooms.delete(code)
+          reactionServer.cleanupRoom(code)
           completedDeleteOperations.set(`${code}:${uid}:${operationId}`, { expiresAt: Date.now() + DELETE_OPERATION_CACHE_MS })
           const success = { ok: true }
           acknowledge(success)
@@ -1498,6 +1504,10 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
       } catch (error) {
         acknowledge(errorPayload(error))
       }
+    })
+
+    socket.on('reaction:send', (payload) => {
+      reactionServer.handleReactionSend(socket, payload)
     })
 
     socket.on('chat:leave', () => removeSocketFromRoom(socket))
@@ -1535,6 +1545,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
       if (room.cleanupTimer) clearTimeout(room.cleanupTimer)
       room.cleanupTimer = null
     }
+    reactionServer.destroy()
   }
 
   return { rooms, flushAllRooms, stopPresenceListeners }

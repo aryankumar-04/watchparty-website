@@ -87,6 +87,8 @@ Thumbs.db
 scratch/
 *.report.json
 *recon*.json
+asset_map.json
+public/asset_map.json
 
 # Stale local duplicate snapshot of the project (kept on disk only)
 /watchparty-website-main/

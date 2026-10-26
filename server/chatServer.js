@@ -27,7 +27,7 @@ const SLOW_MODE_SECONDS_FIELD = 'chatSlowModeIntervalSeconds'
 const LEGACY_SLOW_MODE_MS_FIELD = 'chatSlowModeIntervalMs'
 const SLOW_MODE_INTERVALS_SECONDS = Object.freeze([2, 5, 10, 30, 60, 300, 900, 3600])
 const HISTORY_PAGE_SIZE = 50
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
+const CONTROL_CHARACTERS = /[\u0000-\u0009\u000b-\u000c\u000e-\u001f\u007f-\u009f]/g
 const DEFAULT_AVATAR = '/assets/design/dprofile.svg'
 const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 
@@ -51,7 +51,7 @@ function cleanText(value) {
   if (typeof value !== 'string') {
     throw createError('invalid-message', 'Enter a text message to send.')
   }
-  const text = value.replace(CONTROL_CHARACTERS, '').trim()
+  const text = value.replace(/\r\n?/g, '\n').replace(CONTROL_CHARACTERS, '').trim()
   if (!text) throw createError('empty-message', 'A message cannot be empty.')
   if (Array.from(text).length > MESSAGE_LIMIT) {
     throw createError('message-too-long', `Messages can contain up to ${MESSAGE_LIMIT} characters.`)

@@ -231,7 +231,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
       <button
         ref={triggerRef}
         type="button"
-        className="relative flex h-16 w-16 shrink-0 cursor-pointer appearance-none items-center justify-center overflow-visible border-0 bg-transparent p-0"
+        className="relative flex h-full w-full shrink-0 cursor-pointer appearance-none items-center justify-center overflow-visible border-0 bg-transparent p-0"
         aria-label={`${name}, ${roleLabel}`}
         aria-describedby={isTooltipOpen ? tooltipId : undefined}
         onPointerDown={(event) => {
@@ -260,8 +260,8 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
           lastPointerTypeRef.current = 'keyboard'
         }}
       >
-        <span className="relative h-16 w-16 shrink-0 overflow-visible">
-          <span className={`block h-16 w-16 overflow-hidden rounded-full border-2 shadow-xl transition-transform hover:scale-105 ${isOnline ? 'border-emerald-400' : 'border-[#e66868]'}`}>
+        <span className="relative h-full w-full shrink-0 overflow-visible">
+          <span className={`block h-full w-full overflow-hidden rounded-full border-2 shadow-xl transition-transform hover:scale-105 ${isOnline ? 'border-emerald-400' : 'border-[#e66868]'}`}>
             <Avatar
               src={member?.avatar}
               alt={name}

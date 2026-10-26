@@ -116,6 +116,24 @@ function formatSlowModeCountdown(milliseconds) {
   return `${Math.floor(totalSeconds / 60)}:${String(seconds).padStart(2, '0')}`
 }
 
+// Grow a chat textarea to at most three lines of its own line-height; beyond
+// that it keeps a fixed height and scrolls inside (themed scrollbar) while the
+// caret stays in view. Used by the composer and the message edit box.
+function autosizeChatTextarea(el) {
+  const previousScrollTop = el.scrollTop
+  el.style.height = 'auto'
+  const style = window.getComputedStyle(el)
+  const lineHeight = Number.parseFloat(style.lineHeight)
+  const paddingY = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+  const maxHeight = Number.isFinite(lineHeight) && lineHeight > 0
+    ? lineHeight * 3 + paddingY
+    : el.scrollHeight
+  el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`
+  // Typing scrolls to the caret before this runs; restoring it keeps the view
+  // stable because the height:auto reset clamps scrollTop to 0.
+  el.scrollTop = previousScrollTop
+}
+
 export default function RoomRightPanel({
   room = null,
   onClose,
@@ -177,6 +195,7 @@ export default function RoomRightPanel({
   const [newMessageCount, setNewMessageCount] = useState(0)
   const feedRef = useRef(null)
   const inputRef = useRef(null)
+  const editInputRef = useRef(null)
   const shouldRestoreInputFocusRef = useRef(false)
   const cooldownWasActiveRef = useRef(false)
   const feedAtBottomRef = useRef(true)
@@ -414,6 +433,30 @@ export default function RoomRightPanel({
     inputRef.current?.focus({ preventScroll: true })
   }
 
+  const handleInputKeyDown = (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    // On-screen keyboards use Enter for a new line; only physical keyboards send.
+    const usesTouchKeyboard = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
+    if (usesTouchKeyboard) return
+    event.preventDefault()
+    handleSendMessage()
+  }
+
+  // Grow the composer with its content, capped at three lines (then it scrolls
+  // inside a fixed-height box); it collapses back to one line after sending.
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el || el.offsetWidth === 0) return
+    autosizeChatTextarea(el)
+  }, [inputText, effectiveTab])
+
+  // Size the message edit box the same way so multi-line edits stay readable.
+  useLayoutEffect(() => {
+    const el = editInputRef.current
+    if (!el || el.offsetWidth === 0) return
+    autosizeChatTextarea(el)
+  }, [editDraft, editingMessageId])
+
   const handleAddEmoji = (emoji) => {
     setInputText((prev) => prev + emoji)
     setShowEmojiPicker(false)
@@ -553,7 +596,7 @@ export default function RoomRightPanel({
   }
 
   const handleSaveEdit = async (message) => {
-    const text = editDraft.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()
+    const text = editDraft.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u000c\u000e-\u001f\u007f-\u009f]/g, '').trim()
     if (!text || Array.from(text).length > 400) return
     try {
       await onEditMessage(message.id, text)
@@ -890,7 +933,7 @@ export default function RoomRightPanel({
                     {messageActions}
                     {editingMessageId === msg.id ? (
                       <div className="flex w-full min-w-0 flex-col gap-1.5">
-                        <input autoFocus value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="w-full select-text rounded-md border border-white/10 bg-[#17181c] px-2 py-1 text-left text-sm text-white outline-none focus:border-[#a888ff]/60" aria-label="Edit message" />
+                        <textarea autoFocus ref={editInputRef} rows={1} value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="room-scrollbar block max-h-[4.25rem] w-full select-text resize-none overflow-y-auto rounded-md border border-white/10 bg-[#17181c] px-2 py-1 text-left text-sm text-white outline-none focus:border-[#a888ff]/60" aria-label="Edit message" />
                         <div className="flex items-center gap-2">
                           <button type="button" onClick={() => setEditingMessageId(null)} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
                           <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
@@ -1034,18 +1077,19 @@ export default function RoomRightPanel({
 
           <form
             onSubmit={handleSendMessage}
-            className="h-16 px-4 flex items-center justify-between"
+            className="min-h-16 px-4 flex items-center justify-between"
           >
-            <input
+            <textarea
               ref={inputRef}
-              type="text"
+              rows={1}
               placeholder={inputPlaceholder}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={handleInputKeyDown}
               disabled={isInputDisabled}
               title="Type a message"
               aria-label="Type a chat message"
-              className="min-w-0 w-full bg-transparent font-sans text-lg text-white outline-none placeholder:text-white/40 disabled:cursor-not-allowed"
+              className="room-scrollbar block max-h-[5.25rem] w-full resize-none overflow-y-auto break-words bg-transparent font-sans text-lg text-white outline-none placeholder:text-white/40 disabled:cursor-not-allowed"
             />
 
             <div className="flex items-center gap-2 text-white/50 flex-shrink-0 ml-3">
@@ -1081,32 +1125,24 @@ export default function RoomRightPanel({
                 <SvgEmoji className="w-5 h-5 fill-current" />
               </button>
 
-              {!isMobile && cooldownRemainingMs > 0 && (
-                <span className="min-w-[3.5rem] text-center text-sm font-semibold text-white/75" aria-live="off">
+              {/* Cooldown countdown, or the Send Arrow Button with exact SVG (all views) */}
+              {cooldownRemainingMs > 0 ? (
+                <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">
                   {cooldownCountdown}
                 </span>
-              )}
-
-              {/* Send Arrow Button with exact SVG (Mobile View only) */}
-              {isMobile && (
-                cooldownRemainingMs > 0 ? (
-                  <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">
-                    {cooldownCountdown}
-                  </span>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!inputText.trim() || !canSendMessage}
-                    className={`p-1.5 rounded transition-all cursor-pointer ${
-                      inputText.trim() && canSendMessage
-                        ? 'text-[#a888ff] hover:text-white'
-                        : 'text-white/20 cursor-not-allowed'
-                    }`}
-                    title="Send message"
-                  >
-                    <SvgSend className="w-5 h-5 fill-current" />
-                  </button>
-                )
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!inputText.trim() || !canSendMessage}
+                  className={`p-1.5 rounded transition-all cursor-pointer ${
+                    inputText.trim() && canSendMessage
+                      ? 'text-[#a888ff] hover:text-white'
+                      : 'text-white/20 cursor-not-allowed'
+                  }`}
+                  title="Send message"
+                >
+                  <SvgSend className="w-5 h-5 fill-current" />
+                </button>
               )}
             </div>
           </form>

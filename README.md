@@ -59,6 +59,7 @@ The front end reads these environment variable names:
 - `VITE_CHAT_SERVER_URL`
 - `VITE_CLOUDINARY_CLOUD_NAME`
 - `VITE_CLOUDINARY_UPLOAD_PRESET`
+- `VITE_CHAT_DEBUG` (optional, set to `true` for verbose chat and playback logging)
 
 `VITE_CHAT_SERVER_URL` can be left empty for local development; the client then connects to the chat service on port 3001.
 
@@ -88,6 +89,7 @@ Set the server variables in `server/.env`:
 - `FIREBASE_DATABASE_URL`
 - `FIREBASE_SERVICE_ACCOUNT_JSON`
 - `NODE_ENV`
+- `CHAT_DEBUG` (optional, set to `true` for verbose socket logging)
 
 `FIREBASE_SERVICE_ACCOUNT_JSON` must contain the Firebase Admin service-account JSON. Keep this credential in the ignored local `server/.env`; never commit it. Start the service from the `server/` directory:
 

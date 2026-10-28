@@ -1,7 +1,11 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { MoreVertical } from 'lucide-react'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MicOff, MoreVertical } from 'lucide-react'
+import { ConnectionQuality } from 'livekit-client'
 import Avatar from '../common/Avatar'
 import { useAvatarGradient, NEUTRAL_TILE_GRADIENT } from '../../utils/avatarGradient'
+import { useLiveKitCall } from '../../context/LiveKitCallContext'
+import SignalBars from './SignalBars'
+import VoiceVisualizer from './VoiceVisualizer'
 
 function normalizeUsername(value) {
   return String(value || '').trim().replace(/^@/, '').toLocaleLowerCase()
@@ -23,37 +27,35 @@ export function getRoomMemberRole(member, { ownerUid, ownerUsername, controllers
   return isController ? 'controller' : 'member'
 }
 
-export function useRoomMemberTransitions(members) {
-  const previousMembersRef = useRef(new Map(members.map((member) => [member.uid, member])))
+export function useRoomMemberTransitions(members = []) {
   const exitSequenceRef = useRef(0)
-  const [exitingMembers, setExitingMembers] = useState([])
+  const [transitionState, setTransitionState] = useState(() => ({
+    members: [...members],
+    exitingMembers: [],
+  }))
+  const hasSameMembers = transitionState.members.length === members.length
+    && transitionState.members.every((member, index) => member === members[index])
 
-  useLayoutEffect(() => {
-    const currentMembers = new Map(members.map((member) => [member.uid, member]))
-    const currentUids = new Set(currentMembers.keys())
-    const removedMembers = Array.from(previousMembersRef.current.entries())
-      .filter(([uid]) => !currentUids.has(uid))
-      .map(([, member]) => member)
-    previousMembersRef.current = currentMembers
-    const removedEntries = removedMembers.map((member) => ({
-      member,
-      exitId: ++exitSequenceRef.current,
-    }))
+  if (!hasSameMembers) {
+    const currentUids = new Set(members.map((member) => member.uid))
+    const removedMembers = transitionState.members.filter((member) => !currentUids.has(member.uid))
+    const retained = transitionState.exitingMembers.filter(({ member }) => !currentUids.has(member.uid))
+    const retainedUids = new Set(retained.map(({ member }) => member.uid))
+    const additions = removedMembers
+      .filter((member) => !retainedUids.has(member.uid))
+      .map((member) => ({ member, exitId: ++exitSequenceRef.current }))
 
-    setExitingMembers((current) => {
-      const retained = current.filter((entry) => !currentUids.has(entry.member.uid))
-      if (!removedEntries.length && retained.length === current.length) return current
-      const retainedUids = new Set(retained.map((entry) => entry.member.uid))
-      const additions = removedEntries.filter(({ member }) => !retainedUids.has(member.uid))
-      return [...retained, ...additions]
+    setTransitionState({
+      members: [...members],
+      exitingMembers: [...retained, ...additions],
     })
-  }, [members])
+  }
 
   const slots = useMemo(() => {
     const activeUids = new Set(members.map((member) => member.uid))
     return [
       ...members.map((member) => ({ member, isExiting: false, exitId: null })),
-      ...exitingMembers
+      ...transitionState.exitingMembers
         .filter(({ member }) => !activeUids.has(member.uid))
         .map(({ member, exitId }) => ({ member, isExiting: true, exitId })),
     ].sort((left, right) => {
@@ -61,13 +63,33 @@ export function useRoomMemberTransitions(members) {
       if (joinedDifference !== 0) return joinedDifference
       return 0
     })
-  }, [members, exitingMembers])
+  }, [members, transitionState.exitingMembers])
 
   const finishExit = useCallback((exitId) => {
-    setExitingMembers((current) => current.filter((entry) => entry.exitId !== exitId))
+    setTransitionState((current) => ({
+      ...current,
+      exitingMembers: current.exitingMembers.filter((entry) => entry.exitId !== exitId),
+    }))
   }, [])
 
   return { slots, finishExit }
+}
+
+function cancelAnimationAtCurrentFrame(node, animation) {
+  const computedStyle = window.getComputedStyle(node)
+  const currentFrame = {
+    opacity: computedStyle.opacity,
+    transform: computedStyle.transform,
+  }
+  try {
+    animation.commitStyles()
+  } catch {
+    node.style.opacity = currentFrame.opacity
+    node.style.transform = currentFrame.transform
+  }
+  animation.onfinish = null
+  animation.cancel()
+  return currentFrame
 }
 
 export const RoomMemberTransition = memo(function RoomMemberTransition({
@@ -80,37 +102,66 @@ export const RoomMemberTransition = memo(function RoomMemberTransition({
   className = '',
 }) {
   const transitionRef = useRef(null)
+  const transitionAnimationRef = useRef(null)
   const isFirstMountRef = useRef(true)
 
   const handleRef = useCallback(
     (node) => {
-      transitionRef.current = node
       if (registerRef && memberUid) {
         registerRef(memberUid, node)
       }
     },
     [registerRef, memberUid]
   )
+  const handleInnerRef = useCallback((node) => {
+    transitionRef.current = node
+  }, [])
 
   useEffect(() => {
-    if (!transitionRef.current || isExiting) return
-    if (isFirstMountRef.current) {
+    const node = transitionRef.current
+    if (!node) return undefined
+    if (isExiting) {
       isFirstMountRef.current = false
-      const node = transitionRef.current
-      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-      if (!reducedMotion && typeof node.animate === 'function') {
-        node.animate(
-          [
-            { opacity: 0, transform: 'scale(0.7)' },
-            { opacity: 1, transform: 'scale(1.04)', offset: 0.7 },
-            { opacity: 1, transform: 'scale(1)', offset: 1.0 },
-          ],
-          {
-            duration: 320,
-            easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
-          }
-        )
+      return undefined
+    }
+
+    const isInitialEntry = isFirstMountRef.current
+    isFirstMountRef.current = false
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    if (reducedMotion || typeof node.animate !== 'function') return undefined
+
+    let startFrame = { opacity: 0, transform: 'scale(0)' }
+    if (!isInitialEntry) {
+      const previousAnimation = transitionAnimationRef.current
+      if (previousAnimation) {
+        startFrame = cancelAnimationAtCurrentFrame(node, previousAnimation)
+        transitionAnimationRef.current = null
+      } else {
+        const computedStyle = window.getComputedStyle(node)
+        startFrame = {
+          opacity: computedStyle.opacity,
+          transform: computedStyle.transform === 'none' ? 'scale(1)' : computedStyle.transform,
+        }
       }
+    }
+
+    const animation = node.animate(
+      [
+        startFrame,
+        { opacity: 1, transform: 'scale(1)' },
+      ],
+      {
+        duration: 320,
+        easing: 'cubic-bezier(0.2, 0, 0, 1)',
+        fill: 'both',
+      }
+    )
+    transitionAnimationRef.current = animation
+
+    return () => {
+      if (transitionAnimationRef.current !== animation) return
+      cancelAnimationAtCurrentFrame(node, animation)
+      transitionAnimationRef.current = null
     }
   }, [isExiting])
 
@@ -123,17 +174,28 @@ export const RoomMemberTransition = memo(function RoomMemberTransition({
       return undefined
     }
 
+    const computedStyle = window.getComputedStyle(node)
     const animation = node.animate(
       [
-        { opacity: 1, transform: 'scale(1)' },
-        { opacity: 0, transform: 'scale(0.7)' },
+        {
+          opacity: computedStyle.opacity,
+          transform: computedStyle.transform === 'none' ? 'scale(1)' : computedStyle.transform,
+        },
+        { opacity: 0, transform: 'scale(0)' },
       ],
-      { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }
+      { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'both' }
     )
-    animation.onfinish = () => onExitEnd?.(exitId)
+    transitionAnimationRef.current = animation
+    animation.onfinish = () => {
+      if (transitionAnimationRef.current === animation) {
+        transitionAnimationRef.current = null
+      }
+      onExitEnd?.(exitId)
+    }
     return () => {
-      animation.onfinish = null
-      animation.cancel()
+      if (transitionAnimationRef.current !== animation) return
+      cancelAnimationAtCurrentFrame(node, animation)
+      transitionAnimationRef.current = null
     }
   }, [isExiting, exitId, onExitEnd])
 
@@ -143,7 +205,9 @@ export const RoomMemberTransition = memo(function RoomMemberTransition({
       className={`${className} ${isExiting ? 'pointer-events-none' : ''}`.trim()}
       aria-hidden={isExiting ? 'true' : undefined}
     >
-      {children}
+      <div ref={handleInnerRef} className="h-full w-full">
+        {children}
+      </div>
     </div>
   )
 })
@@ -209,6 +273,8 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
   isExiting = false,
 }) {
   const tileRef = useRef(null)
+  const videoRef = useRef(null)
+  const speakingRippleRefs = useRef([null, null])
   const lastPointerTypeRef = useRef(null)
   const [isHovered, setIsHovered] = useState(false)
   const [isTouchActive, setIsTouchActive] = useState(false)
@@ -216,6 +282,66 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
   const role = getRoomMemberRole(member, { ownerUid, ownerUsername, controllers })
   const name = member?.name || member?.username || 'User'
   const avatarGradient = useAvatarGradient(member?.avatar)
+
+  const call = useLiveKitCall()
+  const callState = call?.getParticipantCallState?.(member?.uid) || {
+    hasParticipant: false,
+    participant: null,
+    isLocal: false,
+    isCameraOn: false,
+    isMicOn: false,
+    isSpeaking: false,
+    videoTrack: null,
+    audioTrack: null,
+    connectionQuality: ConnectionQuality.Unknown,
+  }
+
+  const {
+    isCameraOn,
+    isMicOn,
+    isSpeaking,
+    videoTrack,
+    audioTrack,
+    participant,
+    isLocal,
+    connectionQuality,
+    hasParticipant,
+  } = callState
+
+  const canShowSpeakingRipplesRef = useRef(false)
+  canShowSpeakingRipplesRef.current = !isCameraOn && isMicOn
+
+  const setFirstSpeakingRippleRef = useCallback((element) => {
+    speakingRippleRefs.current[0] = element
+  }, [])
+  const setSecondSpeakingRippleRef = useCallback((element) => {
+    speakingRippleRefs.current[1] = element
+  }, [])
+  const handleVoiceLevel = useCallback((voiceLevel, pulsePhases) => {
+    const intensity = canShowSpeakingRipplesRef.current ? voiceLevel : 0
+    speakingRippleRefs.current.forEach((ripple, index) => {
+      if (!ripple) return
+      const phase = pulsePhases?.[index] ?? 0
+      const expansion = 0.2 + intensity * 0.35
+      ripple.style.transform = `scale(${0.9 + phase * expansion})`
+      ripple.style.opacity = `${intensity * (0.45 + intensity * 0.4) * (1 - phase)}`
+    })
+  }, [])
+
+  useEffect(() => {
+    const videoEl = videoRef.current
+    if (isCameraOn && videoTrack && videoEl) {
+      videoEl.muted = true
+      videoTrack.attach(videoEl)
+      videoEl.play().catch(() => {})
+      return () => {
+        try {
+          videoTrack.detach(videoEl)
+        } catch {}
+      }
+    }
+    return undefined
+  }, [isCameraOn, videoTrack])
 
   useEffect(() => {
     if (isExiting) {
@@ -245,10 +371,18 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
 
   const showThreeDot = isHovered || isTouchActive
 
+  const qualityLevel = connectionQuality === ConnectionQuality.Excellent
+    ? 3
+    : connectionQuality === ConnectionQuality.Good
+      ? 2
+      : connectionQuality === ConnectionQuality.Poor
+        ? 1
+        : 0
+
   return (
     <div
       ref={tileRef}
-      className="group relative flex h-full w-full flex-col items-center justify-center rounded-2xl overflow-hidden border border-white/[0.08] hover:border-white/20 shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-500 cursor-default select-none"
+      className="group relative flex h-full w-full flex-col items-center justify-center rounded-2xl overflow-hidden border border-white/[0.08] hover:border-white/20 shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-500 cursor-default select-none bg-[#1e1f25]"
       onPointerDown={(event) => {
         lastPointerTypeRef.current = event.pointerType
       }}
@@ -279,43 +413,108 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
         }}
       />
 
+      {/* Live Video Feed (Camera ON) */}
+      {isCameraOn && videoTrack && (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="absolute inset-0 h-full w-full object-cover rounded-2xl z-10"
+          style={isLocal ? { transform: 'scaleX(-1)' } : undefined}
+        />
+      )}
+
       {/* Top Left: Admin / Controller Badge */}
       <div className="absolute top-2 left-2.5 z-20 pointer-events-none flex items-center">
         <MemberRoleMarker role={role} inTile />
       </div>
 
-      {/* Top Right: Three-dot Action Icon (Visual Only) */}
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation()
-          // Visual click feedback only
-        }}
-        aria-label="Participant options"
-        className={`absolute top-2 right-2 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-black/40 text-white/80 shadow-sm backdrop-blur-sm transition-all duration-200 hover:bg-black/60 hover:text-white active:scale-85 cursor-pointer ${
-          showThreeDot
-            ? 'opacity-100 scale-100 pointer-events-auto'
-            : 'opacity-0 scale-90 pointer-events-none'
-        }`}
-      >
-        <MoreVertical className="h-3.5 w-3.5" />
-      </button>
-
-      {/* Centered Circular Avatar (no outer green/red ring) */}
-      <div className="relative z-10 flex h-[50%] aspect-square items-center justify-center rounded-full shadow-md overflow-hidden bg-[#17181c]">
-        <Avatar
-          src={member?.avatar}
-          alt={name}
-          className="h-full w-full rounded-full object-cover"
-        />
+      {/* Top Right: Connection Quality Signal Bars */}
+      <div className="absolute top-2 right-2 z-20 flex items-center pointer-events-none">
+        {hasParticipant && qualityLevel > 0 && (
+          <SignalBars
+            qualityLevel={qualityLevel}
+            connectionQuality={connectionQuality}
+          />
+        )}
       </div>
 
+      {/* Center: Three-dot Action Button on Hover / Touch (Over Avatar Circle) */}
+      <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            // Visual click feedback only
+          }}
+          aria-label="Participant options"
+          className={`flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white/90 shadow-md backdrop-blur-xs transition-all duration-200 hover:bg-black/80 hover:text-white hover:scale-105 active:scale-90 cursor-pointer ${
+            showThreeDot
+              ? 'opacity-100 scale-100 pointer-events-auto'
+              : 'opacity-0 scale-90 pointer-events-none'
+          }`}
+        >
+          <MoreVertical className="h-4 w-4 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+        </button>
+      </div>
+
+      {/* Centered Circular Avatar (Camera OFF) */}
+      {(!isCameraOn || !videoTrack) && (
+        <div className="relative z-10 flex h-[50%] aspect-square items-center justify-center">
+          {/* Concentric Expanding Ripple Waves when Mic is ON & Speaking */}
+          {!isCameraOn && (
+            <>
+              <span ref={setFirstSpeakingRippleRef} className="speaking-ripple border-hb-purple" />
+              <span ref={setSecondSpeakingRippleRef} className="speaking-ripple border-hb-purple" />
+            </>
+          )}
+
+          <div
+            className={`relative flex h-full w-full items-center justify-center rounded-full shadow-md overflow-hidden bg-[#17181c] transition-all duration-300 ${
+              isMicOn && isSpeaking ? 'ring-2 ring-hb-purple ring-offset-2 ring-offset-[#17181c]' : ''
+            }`}
+          >
+            <Avatar
+              src={member?.avatar}
+              alt={name}
+              className="h-full w-full rounded-full object-cover"
+              measureLayoutWidth
+            />
+          </div>
+        </div>
+      )}
+
       {/* Bottom Left: Name Label */}
-      <div className="absolute bottom-2 left-2.5 right-2 z-20 flex items-center min-w-0 pointer-events-none">
+      <div className="absolute bottom-2 left-2.5 right-10 z-20 flex items-center min-w-0 pointer-events-none">
         <span className="truncate text-[11px] sm:text-xs font-medium text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] font-sans select-none tracking-tight">
           <span className="font-semibold text-white">{name}</span>
         </span>
       </div>
+
+      {/* Bottom Right: Mic Status or Voice Visualizer */}
+      <div className="absolute bottom-2 right-2.5 z-20 flex items-center pointer-events-none">
+        {isMicOn ? (
+          // Mic ON: Google Meet-style 3 vertical rounded bars (resting dots when silent, expanding up/down when speaking)
+          <VoiceVisualizer
+            audioTrack={audioTrack}
+            participant={participant}
+            isSpeaking={isSpeaking}
+            isMicOn={isMicOn}
+            onVoiceLevel={handleVoiceLevel}
+          />
+        ) : (
+          // Mic OFF: Muted mic icon sitting directly on card background (no circle or filled backdrop)
+          <div
+            className="flex items-center justify-center text-[#e66868] drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] filter"
+            title="Microphone muted"
+            aria-label="Microphone muted"
+          >
+            <MicOff className="h-3.5 w-3.5" />
+          </div>
+        )}
+      </div>
     </div>
   )
 })
+

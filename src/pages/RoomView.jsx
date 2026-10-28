@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Upload } from 'lucide-react'
+import { ChevronDown, ChevronRight, Upload } from 'lucide-react'
 import AppSidebar from '../components/common/AppSidebar'
 import RoomControls, { SvgPower } from '../components/room/RoomControls'
+import { LiveKitCallProvider } from '../context/LiveKitCallContext'
 import { MobileRoomMembersMenu, RoomMembersSheet, RoomSettingsSheet } from '../components/room/RoomMembersSheet'
 import InviteRoomDialog from '../components/room/InviteRoomDialog'
 import ShutdownRoomDialog from '../components/room/ShutdownRoomDialog'
@@ -60,7 +61,21 @@ const SvgAddUser = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '', label }) {
+const SUPPORTED_VIDEO_EXTENSIONS = Object.freeze([
+  'mp4', 'mkv', 'webm', 'mov', 'avi', 'm4v', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'ogv', 'ogg',
+])
+const SUPPORTED_VIDEO_EXTENSION_SET = new Set(SUPPORTED_VIDEO_EXTENSIONS)
+
+function isSupportedVideoFile(file) {
+  if (!file) return false
+  const lastDot = typeof file.name === 'string' ? file.name.lastIndexOf('.') : -1
+  const extension = lastDot > 0 ? file.name.slice(lastDot + 1).toLowerCase() : ''
+  if (extension && SUPPORTED_VIDEO_EXTENSION_SET.has(extension)) return true
+  if (typeof file.type === 'string' && file.type.startsWith('video/')) return true
+  return false
+}
+
+function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '', label, style }) {
   const isHorizontal = direction === 'horizontal'
   return (
     <div
@@ -69,6 +84,7 @@ function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '
       aria-label={label}
       onPointerDown={onPointerDown}
       className={`${isHorizontal ? 'w-full h-1.5 cursor-row-resize' : 'w-1.5 h-full cursor-col-resize'} relative z-20 flex-shrink-0 touch-none bg-white/[0.08] hover:bg-[#a888ff]/70 active:bg-[#a888ff] transition-colors ${className}`}
+      style={style}
     />
   )
 }
@@ -107,16 +123,12 @@ function RoomMediaStage({ media, onUpload, playback, isMobile, isDesktopWidth })
         </div>
       )}
       {media ? (
-        media.type.startsWith('video/') ? (
-          <LocalVideoPlayer
-            media={{ url: media.url, name: media.name, duration: media.duration, file: media.file }}
-            playback={playback}
-            isMobile={isMobile}
-            isDesktopWidth={isDesktopWidth}
-          />
-        ) : (
-          <img src={media.url} alt={media.name} className="w-full h-full object-contain" />
-        )
+        <LocalVideoPlayer
+          media={{ url: media.url, name: media.name, duration: media.duration, file: media.file }}
+          playback={playback}
+          isMobile={isMobile}
+          isDesktopWidth={isDesktopWidth}
+        />
       ) : (
         <div className="w-full h-full p-2 sm:p-4 flex flex-col items-center justify-center gap-1.5 text-center text-white">
           <img
@@ -257,6 +269,17 @@ export default function RoomView() {
     setRoomToast({ type: 'error', title: 'Reaction issue', message })
   }, [roomToast])
 
+  const showGifError = useCallback((error, retry) => {
+    const offline = error?.code === 'network/offline' || (typeof navigator !== 'undefined' && navigator.onLine === false)
+    const message = offline ? "You're offline" : (error?.message || 'GIFs could not be loaded. Please try again.')
+    setRoomToast({
+      type: 'error',
+      title: offline ? 'Chat issue' : 'GIF issue',
+      message,
+      ...(typeof retry === 'function' ? { actionLabel: 'Retry', onAction: retry } : {}),
+    })
+  }, [])
+
   const handleSendReaction = useCallback((type) => {
     return sendRoomReaction(type)
   }, [])
@@ -336,10 +359,11 @@ export default function RoomView() {
     })
   }, [user?.uid])
 
-  const submitChatMessage = useCallback((text, existingTempId = null) => {
+  const submitChatMessage = useCallback((text, existingTempId = null, messageOptions = {}) => {
     if (!user?.uid) return null
     const sendRoomKey = roomKey
     const clientTempId = existingTempId || createClientTempId(chatTempIdPrefixRef.current)
+    const messageType = messageOptions.type === 'gif' ? 'gif' : 'text'
     pendingChatSendsRef.current.set(clientTempId, 'sending')
     const pendingMessage = {
       id: `pending:${clientTempId}`,
@@ -347,13 +371,14 @@ export default function RoomView() {
       name: displayName || user.displayName || username || 'You',
       username: username || displayName || 'User',
       avatar: resolveAvatarSource(avatarSrc),
-      text: String(text),
+      text: messageType === 'gif' ? '' : String(text),
+      ...(messageType === 'gif' ? { type: 'gif', gifUrl: messageOptions.gifUrl } : {}),
       serverTimeMs: Date.now(),
       clientTempId,
       deliveryStatus: 'sending',
     }
     mergeChatMessage(pendingMessage, 'sending')
-    void sendRoomChatMessage(text, clientTempId)
+    void sendRoomChatMessage(text, clientTempId, messageOptions)
       .then((response) => {
         if (chatRoomKeyRef.current !== sendRoomKey) return
         pendingChatSendsRef.current.delete(clientTempId)
@@ -370,15 +395,27 @@ export default function RoomView() {
           if (message.deliveryStatus === 'sent' && !String(message.id).startsWith('pending:')) return message
           return { ...message, deliveryStatus: 'failed' }
         }))
-        showChatError(error)
+        if (messageType === 'gif' && (error?.code === 'network/offline' || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+          setRoomToast({ type: 'error', title: 'Chat issue', message: "You're offline" })
+        } else {
+          showChatError(error)
+        }
       })
     return clientTempId
   }, [user?.uid, user?.displayName, displayName, username, avatarSrc, roomKey, mergeChatMessage, showChatError])
 
   const retryChatMessage = useCallback((message) => {
     if (!message?.clientTempId) return
-    submitChatMessage(message.text, message.clientTempId)
+    submitChatMessage(message.text, message.clientTempId, {
+      type: message.type,
+      gifUrl: message.gifUrl,
+    })
   }, [submitChatMessage])
+
+  const submitChatGif = useCallback((gifUrl) => {
+    if (!gifUrl || !user?.uid) return null
+    return submitChatMessage('', null, { type: 'gif', gifUrl })
+  }, [submitChatMessage, user?.uid])
 
   const getChatActionOperationId = useCallback((type, messageId, signature) => {
     const key = `${type}:${messageId}`
@@ -850,13 +887,18 @@ export default function RoomView() {
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
   })
+  const roomContainerRef = useRef(null)
+  const [isRoomFullscreen, setIsRoomFullscreen] = useState(false)
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(true)
+  const [isBottomPanelOpen, setIsBottomPanelOpen] = useState(true)
   const [mobileTab, setMobileTab] = useState('chat') // 'chat' | 'queue' | 'history'
   const [uploadedMedia, setUploadedMedia] = useState(null)
   const [replaceCandidate, setReplaceCandidate] = useState(null)
   const [videoPill, setVideoPill] = useState(null)
-  const [leftPanelWidth, setLeftPanelWidth] = useState(72)
-  const [rightPanelWidth, setRightPanelWidth] = useState(300)
-  const [bottomPanelHeight, setBottomPanelHeight] = useState(124)
+  const [leftPanelWidthRatio, setLeftPanelWidthRatio] = useState(null)
+  const [rightPanelDefaultWidthRatio, setRightPanelDefaultWidthRatio] = useState(null)
+  const [rightPanelWidthRatio, setRightPanelWidthRatio] = useState(null)
+  const [bottomPanelHeightRatio, setBottomPanelHeightRatio] = useState(null)
   const [rightPanelHeight, setRightPanelHeight] = useState(null)
   const [mobileStageHeight, setMobileStageHeight] = useState(null)
   const uploadInputRef = useRef(null)
@@ -897,7 +939,7 @@ export default function RoomView() {
       settle(null, Number.isFinite(duration) && duration > 0 ? duration : null)
     }
     probe.onerror = () => {
-      settle(new Error('This video format is not supported or cannot be played by your browser.'), null)
+      settle(null, null)
     }
     probe.src = url
   })
@@ -911,7 +953,13 @@ export default function RoomView() {
     playback.setLocalFile({ name, extension, duration })
     if (mediaUrlRef.current && mediaUrlRef.current !== url) URL.revokeObjectURL(mediaUrlRef.current)
     mediaUrlRef.current = url
-    setUploadedMedia({ url, type: file.type, name, duration, file })
+    setUploadedMedia({
+      url,
+      type: file.type || (extension ? `video/${extension}` : 'video/mp4'),
+      name,
+      duration,
+      file,
+    })
   }
 
   // Matching never waits for metadata: selection happens on pick; the duration is
@@ -933,7 +981,7 @@ export default function RoomView() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    if (!file.type.startsWith('video/')) {
+    if (!isSupportedVideoFile(file)) {
       setRoomToast({
         type: 'error',
         title: 'Video required',
@@ -979,9 +1027,7 @@ export default function RoomView() {
   const startResize = (type, event) => {
     event.preventDefault()
     const startValue = {
-      sidebar: leftPanelWidth,
       rightWidth: rightPanelWidth,
-      bottomHeight: bottomPanelHeight,
       rightHeight: rightPanelHeight || windowSize.height,
       mobileStage: mobileStageHeight || Math.min(windowSize.width * 9 / 16, windowSize.height * 0.55),
     }[type]
@@ -1001,15 +1047,15 @@ export default function RoomView() {
       const dx = event.clientX - drag.startX
       const dy = event.clientY - drag.startY
       switch (drag.type) {
-        case 'sidebar':
-          setLeftPanelWidth(clamp(drag.startValue + dx, 68, windowSize.width * 0.16))
+        case 'rightWidth': {
+          const minWidth = rightPanelDefaultWidthRatio == null
+            ? 300
+            : rightPanelDefaultWidthRatio * windowSize.width
+          const maxWidth = Math.max(minWidth, windowSize.width * 0.42)
+          const nextWidth = clamp(drag.startValue - dx, minWidth, maxWidth)
+          setRightPanelWidthRatio(nextWidth / Math.max(windowSize.width, 1))
           break
-        case 'rightWidth':
-          setRightPanelWidth(clamp(drag.startValue - dx, windowSize.width * 0.16, windowSize.width * 0.42))
-          break
-        case 'bottomHeight':
-          setBottomPanelHeight(clamp(drag.startValue - dy, 104, windowSize.height * 0.45))
-          break
+        }
         case 'rightHeight':
           setRightPanelHeight(clamp(drag.startValue - dy, windowSize.height * 0.35, windowSize.height))
           break
@@ -1031,21 +1077,55 @@ export default function RoomView() {
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
     }
-  }, [windowSize.width, windowSize.height])
+  }, [rightPanelDefaultWidthRatio, windowSize.width, windowSize.height])
 
   useEffect(() => {
     const handleResize = () => {
+      setIsRoomFullscreen(document.fullscreenElement === roomContainerRef.current)
       setWindowSize({
         width: window.innerWidth,
         height: window.innerHeight,
       })
     }
     window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
+    window.addEventListener('orientationchange', handleResize)
+    document.addEventListener('fullscreenchange', handleResize)
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      window.removeEventListener('orientationchange', handleResize)
+      document.removeEventListener('fullscreenchange', handleResize)
+    }
   }, [])
 
-  const isMobile = windowSize.width <= 768
+  const isMobile = windowSize.width <= 768 && windowSize.height > windowSize.width
   const isDesktopWidth = windowSize.width > 992
+  const panelLayoutCategory = isMobile
+    ? 'mobile-portrait'
+    : isDesktopWidth
+      ? 'desktop'
+      : windowSize.width <= 768
+        ? 'mobile-landscape'
+        : 'tablet'
+  const leftPanelWidth = leftPanelWidthRatio == null
+    ? 72
+    : leftPanelWidthRatio * windowSize.width
+  const rightPanelWidth = rightPanelWidthRatio == null
+    ? 300
+    : rightPanelWidthRatio * windowSize.width
+  const bottomPanelHeight = bottomPanelHeightRatio == null
+    ? 124
+    : bottomPanelHeightRatio * windowSize.height
+
+  useEffect(() => {
+    if (panelLayoutCategory === 'mobile-portrait') return
+
+    const width = Math.max(window.innerWidth, 1)
+    const height = Math.max(window.innerHeight, 1)
+    setLeftPanelWidthRatio(72 / width)
+    setRightPanelDefaultWidthRatio(300 / width)
+    setRightPanelWidthRatio(300 / width)
+    setBottomPanelHeightRatio(124 / height)
+  }, [panelLayoutCategory])
 
   useEffect(() => {
     if (!isMobile) {
@@ -1070,7 +1150,15 @@ export default function RoomView() {
   }
 
   const handleDisconnect = () => {
-    if (canCloseRoom) setIsShutdownDialogOpen(true)
+    if (canCloseRoom) {
+      setIsShutdownDialogOpen(true)
+    } else {
+      setRoomToast({
+        type: 'error',
+        title: 'Unauthorized',
+        message: 'You are not authorized to do this action.',
+      })
+    }
   }
 
   const handleConfirmShutdown = async () => {
@@ -1100,11 +1188,16 @@ export default function RoomView() {
 
   return (
     <RoomErrorBoundary>
-      <div className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans">
+      <LiveKitCallProvider
+        roomCode={id}
+        user={user}
+        enabled={presenceReady && readyRoomKey === roomKey}
+        onToast={setRoomToast}
+      >
+        <div ref={roomContainerRef} className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans">
         <input
           ref={uploadInputRef}
           type="file"
-          accept="video/*"
           className="hidden"
           onChange={handleMediaPicked}
           aria-label="Choose a video"
@@ -1177,6 +1270,8 @@ export default function RoomView() {
                 chatStatus={chatStatus}
                 cooldownUntilMs={chatCooldownUntilMs}
                 onSendMessage={submitChatMessage}
+                onSendGifMessage={submitChatGif}
+                onGifError={showGifError}
                 onRetryMessage={retryChatMessage}
                 canManageSlowMode={canManageSlowMode}
                 slowModeIntervalSeconds={chatSlowModeIntervalSeconds}
@@ -1202,56 +1297,115 @@ export default function RoomView() {
             onUploadMedia={openMediaPicker}
             railWidth={leftPanelWidth}
           />
-          <RoomResizeHandle direction="vertical" label="Resize left navigation panel" onPointerDown={(event) => startResize('sidebar', event)} />
 
-          <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
-            <div className="flex-1 min-h-0 w-full flex overflow-hidden bg-black">
+          <main className="room-main-layout flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-black">
+            <div className="room-video-track flex-1 min-h-0 w-full flex overflow-hidden bg-black">
               <RoomMediaStage media={uploadedMedia} onUpload={openMediaPicker} playback={playback} isMobile={isMobile} isDesktopWidth={isDesktopWidth} />
             </div>
-            <RoomResizeHandle direction="horizontal" label="Resize bottom controls panel" onPointerDown={(event) => startResize('bottomHeight', event)} />
-            <RoomControls
-              ownerAvatar={ownerAvatar}
-              ownerName={ownerName}
-              members={roomMembers}
-              ownerUid={ownerUid}
-              ownerUsername={ownerUsername}
-              controllers={controllers}
-              panelStyle={{ height: bottomPanelHeight }}
-            />
+            <div
+              className="room-bottom-panel relative w-full flex-shrink-0"
+              style={{
+                height: isBottomPanelOpen ? (isRoomFullscreen ? 'clamp(6rem, 15vh, 10rem)' : bottomPanelHeight) : 0,
+                minHeight: 0,
+                overflow: 'visible',
+                transition: 'height 320ms cubic-bezier(0.2, 0, 0, 1)',
+              }}
+            >
+              <div className="h-full w-full overflow-hidden">
+                <RoomControls
+                  ownerAvatar={ownerAvatar}
+                  ownerName={ownerName}
+                  members={roomMembers}
+                  ownerUid={ownerUid}
+                  ownerUsername={ownerUsername}
+                  controllers={controllers}
+                  panelStyle={{ height: '100%', minHeight: 0 }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBottomPanelOpen((open) => !open)}
+                aria-label={isBottomPanelOpen ? 'Hide participants panel' : 'Show participants panel'}
+                aria-expanded={isBottomPanelOpen}
+                title={isBottomPanelOpen ? 'Hide participants panel' : 'Show participants panel'}
+                className={`room-panel-toggle room-panel-toggle--bottom absolute left-1/2 top-0 z-30 -translate-x-1/2 ${isBottomPanelOpen ? '-translate-y-1/2' : '-translate-y-full'}`}
+              >
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`h-5 w-5 md:h-6 md:w-6 transition-transform duration-300 ${isBottomPanelOpen ? '' : 'rotate-180'}`}
+                />
+              </button>
+            </div>
           </main>
 
-          <RoomResizeHandle direction="vertical" label="Resize chat panel width" onPointerDown={(event) => startResize('rightWidth', event)} />
-          <div className="flex flex-col flex-shrink-0 h-full z-10 shadow-lg" style={{ width: rightPanelWidth, height: rightPanelHeight || '100%', alignSelf: 'flex-end' }}>
-            <RoomResizeHandle direction="horizontal" label="Resize chat panel height" onPointerDown={(event) => startResize('rightHeight', event)} />
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <RoomRightPanel
-                room={room}
-                isOwner={isOwner}
-                onDeleteRoom={() => setIsDeleteDialogOpen(true)}
-                onRemoveRoom={handleRemoveRoom}
-                onAddUser={() => navigate('/friends')}
-                onInvite={() => setIsInviteDialogOpen(true)}
-                onDisconnect={handleDisconnect}
-                messages={chatMessages}
-                currentUid={user?.uid}
-                chatStatus={chatStatus}
-                cooldownUntilMs={chatCooldownUntilMs}
-                onSendMessage={submitChatMessage}
-                onRetryMessage={retryChatMessage}
-                canManageSlowMode={canManageSlowMode}
-                slowModeIntervalSeconds={chatSlowModeIntervalSeconds}
-                onSlowModeChange={changeChatSlowMode}
-                canModerateChat={canManageSlowMode}
-                onEditMessage={editChatMessage}
-                onDeleteMessage={deleteChatMessage}
-                onLoadOlderHistory={loadOlderChatHistory}
-                hasOlderHistory={hasOlderChatHistory}
-                onSendReaction={handleSendReaction}
-                reactionBatch={reactionBatch}
-                onReactionError={showReactionError}
-                panelStyle={{ width: '100%', height: '100%' }}
+          <div
+            className="room-right-panel-slot relative flex h-full flex-shrink-0 z-10 shadow-lg"
+            style={{
+              width: isRightPanelOpen
+                ? (isRoomFullscreen ? 'clamp(14rem, 21vw, 24rem)' : rightPanelWidth + 6)
+                : 0,
+              minWidth: 0,
+              height: isRoomFullscreen ? '100%' : (rightPanelHeight || '100%'),
+              alignSelf: 'flex-end',
+              overflow: 'visible',
+              transition: 'width 320ms cubic-bezier(0.2, 0, 0, 1)',
+            }}
+          >
+            <div className="room-right-panel-contents absolute inset-0 flex h-full overflow-hidden">
+              <RoomResizeHandle
+                direction="vertical"
+                label="Resize chat panel width"
+                onPointerDown={(event) => startResize('rightWidth', event)}
+                className="room-right-resize-handle"
               />
+              <div className="room-right-panel-clip flex flex-1 flex-col min-w-0 h-full overflow-hidden">
+                <RoomResizeHandle direction="horizontal" label="Resize chat panel height" onPointerDown={(event) => startResize('rightHeight', event)} />
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  <RoomRightPanel
+                    room={room}
+                    isOwner={isOwner}
+                    onDeleteRoom={() => setIsDeleteDialogOpen(true)}
+                    onRemoveRoom={handleRemoveRoom}
+                    onAddUser={() => navigate('/friends')}
+                    onInvite={() => setIsInviteDialogOpen(true)}
+                    onDisconnect={handleDisconnect}
+                    messages={chatMessages}
+                    currentUid={user?.uid}
+                    chatStatus={chatStatus}
+                    cooldownUntilMs={chatCooldownUntilMs}
+                    onSendMessage={submitChatMessage}
+                    onSendGifMessage={submitChatGif}
+                    onGifError={showGifError}
+                    onRetryMessage={retryChatMessage}
+                    canManageSlowMode={canManageSlowMode}
+                    slowModeIntervalSeconds={chatSlowModeIntervalSeconds}
+                    onSlowModeChange={changeChatSlowMode}
+                    canModerateChat={canManageSlowMode}
+                    onEditMessage={editChatMessage}
+                    onDeleteMessage={deleteChatMessage}
+                    onLoadOlderHistory={loadOlderChatHistory}
+                    hasOlderHistory={hasOlderChatHistory}
+                    onSendReaction={handleSendReaction}
+                    reactionBatch={reactionBatch}
+                    onReactionError={showReactionError}
+                    panelStyle={{ width: '100%', height: '100%' }}
+                  />
+                </div>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsRightPanelOpen((open) => !open)}
+              aria-label={isRightPanelOpen ? 'Hide chat panel' : 'Show chat panel'}
+              aria-expanded={isRightPanelOpen}
+              title={isRightPanelOpen ? 'Hide chat panel' : 'Show chat panel'}
+              className={`room-panel-toggle room-panel-toggle--right absolute left-0 top-3 z-30 ${isRightPanelOpen ? '-translate-x-1/2' : '-translate-x-full'}`}
+            >
+              <ChevronRight
+                aria-hidden="true"
+                className={`h-5 w-5 md:h-6 md:w-6 transition-transform duration-300 ${isRightPanelOpen ? '' : 'rotate-180'}`}
+              />
+            </button>
           </div>
         </>
       )}
@@ -1315,6 +1469,7 @@ export default function RoomView() {
       />
       <PlaybackStatusPill status={videoPill} onDone={() => setVideoPill(null)} />
     </div>
+    </LiveKitCallProvider>
     </RoomErrorBoundary>
   )
 }

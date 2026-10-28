@@ -7,17 +7,29 @@ import { Server } from 'socket.io'
 import { initializeFirebaseAdmin, isFirebaseAdminInitialized } from './firebase.js'
 import { createChatServer } from './chatServer.js'
 import { createPlaybackServer } from './playbackServer.js'
+import { createLiveKitTokenHandler } from './livekitToken.js'
 
 const PORT = Number(process.env.PORT) || 3001
 const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 const IS_DEVELOPMENT = process.env.NODE_ENV !== 'production'
 
 // Support comma-separated list of origins so both the Render URL and localhost work.
+const configuredOrigins = (process.env.FRONTEND_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean)
+
 const FRONTEND_ORIGINS = new Set(
-  (process.env.FRONTEND_ORIGIN || 'http://localhost:3000')
-    .split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean),
+  IS_DEVELOPMENT
+    ? [
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        'https://localhost:3000',
+        'https://127.0.0.1:3000',
+        'http://localhost:3001',
+        ...configuredOrigins,
+      ]
+    : configuredOrigins
 )
 
 function isPrivateIpv4(hostname) {
@@ -29,7 +41,9 @@ function isPrivateIpv4(hostname) {
 }
 
 function isAllowedFrontendOrigin(origin) {
-  if (!origin || FRONTEND_ORIGINS.has(origin.replace(/\/+$/, ''))) return true
+  if (!origin) return true
+  const normalized = origin.trim().replace(/\/+$/, '')
+  if (FRONTEND_ORIGINS.has(normalized)) return true
   if (!IS_DEVELOPMENT) return false
 
   let parsed
@@ -38,7 +52,7 @@ function isAllowedFrontendOrigin(origin) {
   } catch {
     return false
   }
-  if (parsed.protocol !== 'http:' || parsed.port !== '3000' || parsed.username || parsed.password) return false
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.port !== '3000' || parsed.username || parsed.password) return false
   const hostname = parsed.hostname.toLowerCase()
   if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]') return true
   return isPrivateIpv4(hostname)
@@ -47,19 +61,47 @@ function isAllowedFrontendOrigin(origin) {
 function allowFrontendOrigin(origin, callback) {
   if (isAllowedFrontendOrigin(origin)) return callback(null, true)
   if (CHAT_DEBUG) console.warn(`[cors] Rejected origin: ${origin}`)
-  return callback(new Error('This origin is not allowed to access the chat server.'))
+  return callback(null, false)
 }
 
 const { auth, firestore, realtimeDatabase } = initializeFirebaseAdmin()
 const app = express()
 app.disable('x-powered-by')
-const corsOptions = { origin: allowFrontendOrigin, credentials: true }
+const corsOptions = {
+  origin: allowFrontendOrigin,
+  credentials: true,
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+}
 app.use(cors(corsOptions))
+app.options('*', cors(corsOptions))
+app.use(express.json())
 
 app.get('/health', (_request, response) => {
   response.status(200).json({
     status: 'ok',
     firebaseAdmin: isFirebaseAdminInitialized(),
+  })
+})
+
+app.post('/livekit-token', createLiveKitTokenHandler({
+  auth,
+  realtimeDatabase,
+  log(message) {
+    if (CHAT_DEBUG) console.info(message)
+  },
+}))
+
+app.use((err, _request, response, next) => {
+  if (response.headersSent) {
+    return next(err)
+  }
+  cors(corsOptions)(_request, response, () => {
+    response.status(err.status || 500).json({
+      error: err.code || 'server-error',
+      message: err.message || 'An unexpected error occurred.',
+    })
   })
 })
 

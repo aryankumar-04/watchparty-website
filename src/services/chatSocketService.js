@@ -4,11 +4,11 @@ import { READ_WRITE_TIMEOUT_MS } from './networkUtils'
 const CHAT_DEBUG = Boolean(import.meta.env.VITE_CHAT_DEBUG)
 
 function resolveChatServerUrl() {
+  if (import.meta.env.DEV) {
+    return ''
+  }
   const explicit = import.meta.env.VITE_CHAT_SERVER_URL
   if (explicit) return explicit.replace(/\/+$/, '')
-  if (import.meta.env.DEV && typeof window !== 'undefined') {
-    return `http://${window.location.hostname}:3001`
-  }
   console.error('[chat] VITE_CHAT_SERVER_URL is not set. Socket connections will fail in production.')
   return ''
 }
@@ -135,7 +135,7 @@ function addSocketListeners(session) {
   const { socket } = session
   session.handlers = {
     connect: () => {
-      if (CHAT_DEBUG) console.info('[chat] connected to', CHAT_SERVER_URL)
+      if (CHAT_DEBUG) console.info('[chat] connected to', CHAT_SERVER_URL || (typeof window !== 'undefined' ? window.location.origin : 'same-origin'))
       if (!session.active || session.permanentLeave) {
         socket.disconnect()
         return
@@ -313,7 +313,7 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
       handlers: null,
       leaseId: 0,
     }
-    session.socket = io(CHAT_SERVER_URL, {
+    session.socket = io(CHAT_SERVER_URL || undefined, {
       autoConnect: false,
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -380,7 +380,7 @@ export function createClientTempId(prefix = 'message') {
   return `${prefix}_${randomPart}`
 }
 
-export function sendRoomChatMessage(text, clientTempId) {
+export function sendRoomChatMessage(text, clientTempId, messageOptions = {}) {
   const session = sharedSession
   if (!session?.active || !session.joined || !session.socket.connected) {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false
@@ -391,7 +391,10 @@ export function sendRoomChatMessage(text, clientTempId) {
   }
 
   return new Promise((resolve, reject) => {
-    session.socket.timeout(READ_WRITE_TIMEOUT_MS).emit('chat:send', { text, clientTempId }, (timeoutError, response) => {
+    const payload = messageOptions.type === 'gif'
+      ? { type: 'gif', gifUrl: messageOptions.gifUrl, text: '', clientTempId }
+      : { text, clientTempId }
+    session.socket.timeout(READ_WRITE_TIMEOUT_MS).emit('chat:send', payload, (timeoutError, response) => {
       if (timeoutError) {
         reject(makeChatError('network/timeout', 'The message could not be confirmed. Retry to check delivery.'))
         return
@@ -502,7 +505,7 @@ export function requestRoomChatDeletion(roomCode, user, operationId = createClie
   return new Promise((resolve, reject) => {
     let settled = false
     let lastError = null
-    const socket = io(CHAT_SERVER_URL, {
+    const socket = io(CHAT_SERVER_URL || undefined, {
       autoConnect: false,
       reconnection: true,
       reconnectionAttempts: Infinity,

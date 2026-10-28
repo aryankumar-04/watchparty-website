@@ -32,8 +32,8 @@ export default function AppSidebar({
 
   return (
     <>
-      {/* Desktop 72px Dark Icon Rail (> 768px) */}
-      <aside className="hidden min-[769px]:flex w-[72px] flex-shrink-0 bg-[#17181c] flex-col items-center justify-between pt-2 pb-3 select-none z-[350] min-h-screen sticky top-0 h-screen" style={railWidth ? { width: railWidth } : undefined}>
+      {/* Desktop 72px Dark Icon Rail (> 768px or landscape) */}
+      <aside className="hidden [@media(orientation:landscape)]:flex min-[769px]:flex w-[72px] flex-shrink-0 bg-[#17181c] flex-col items-center justify-between pt-2 pb-3 select-none z-[350] min-h-screen sticky top-0 h-screen mobile-landscape-sidebar room-scrollbar" style={railWidth ? { width: railWidth } : undefined}>
         {/* Top Section */}
         <div className="flex flex-col items-center w-full">
           {/* Cat Logo / Home (68x44px, 36x36px icon wrapper, 30x30px icon) */}
@@ -91,64 +91,68 @@ export default function AppSidebar({
 
         {/* Bottom Section */}
         <div className="flex flex-col items-center w-full">
-          {/* Upgrade / Star (68x44px button, 36x36px icon wrapper, 24x24px icon) */}
-          <Link
-            to="/settings/subscription"
-            className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all"
-            title="Upgrade to Premium"
-          >
-            <div className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] transition-colors">
-              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.45 4.73L5.82 21 12 17.27z" />
-              </svg>
-            </div>
-          </Link>
+          {!activeRoom && (
+            <>
+              {/* Upgrade / Star (68x44px button, 36x36px icon wrapper, 24x24px icon) */}
+              <Link
+                to="/settings/subscription"
+                className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all"
+                title="Upgrade to Premium"
+              >
+                <div className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] transition-colors">
+                  <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.45 4.73L5.82 21 12 17.27z" />
+                  </svg>
+                </div>
+              </Link>
 
-          {/* Help Center (68x44px button, 36x36px icon wrapper, 24x24px icon) */}
-          <a
-            href="https://help.hyperbeam.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all"
-            title="Help Center"
-          >
-            <div className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] transition-colors">
-              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                <path d="M15.07 11.25l-.9.92C13.45 12.89 13 13.5 13 15h-2v-.5c0-1.11.45-2.11 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41a2 2 0 10-4 0H8a4 4 0 018 0 3.2 3.2 0 01-.93 2.25zM13 19h-2v-2h2v2zM12 2a10 10 0 1010 10c0-5.53-4.5-10-10-10z" />
-              </svg>
-            </div>
-          </a>
+              {/* Help Center (68x44px button, 36x36px icon wrapper, 24x24px icon) */}
+              <a
+                href="https://help.hyperbeam.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all"
+                title="Help Center"
+              >
+                <div className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] transition-colors">
+                  <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                    <path d="M15.07 11.25l-.9.92C13.45 12.89 13 13.5 13 15h-2v-.5c0-1.11.45-2.11 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41a2 2 0 10-4 0H8a4 4 0 018 0 3.2 3.2 0 01-.93 2.25zM13 19h-2v-2h2v2zM12 2a10 10 0 1010 10c0-5.53-4.5-10-10-10z" />
+                  </svg>
+                </div>
+              </a>
 
-          {/* Inbox (68x44px button, 36x36px icon wrapper, 24x24px icon with notification dot) */}
-          <button
-            type="button"
-            data-inbox-trigger="true"
-            onClick={(e) => {
-              e.stopPropagation()
-              setIsInboxOpen((prev) => !prev)
-            }}
-            className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all relative border-none bg-transparent"
-            title="Inbox"
-            aria-label="Inbox"
-          >
-            <div className={`w-[36px] h-[36px] rounded-full flex items-center justify-center transition-colors relative ${
-              isInboxOpen
-                ? 'text-[#a888ff]'
-                : 'text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff]'
-            }`}>
-              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                <path d="M19 15h-4a3 3 0 01-6 0H5V5h14v10zm0-12H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2z" />
-              </svg>
-              {/* Unread badge dot */}
-              <span className="absolute top-[3px] right-[4px] w-2 h-2 rounded-full bg-[#e66868]" />
-            </div>
-          </button>
+              {/* Inbox (68x44px button, 36x36px icon wrapper, 24x24px icon with notification dot) */}
+              <button
+                type="button"
+                data-inbox-trigger="true"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setIsInboxOpen((prev) => !prev)
+                }}
+                className="w-[68px] h-[44px] mt-2 flex items-center justify-center rounded cursor-pointer transition-all relative border-none bg-transparent"
+                title="Inbox"
+                aria-label="Inbox"
+              >
+                <div className={`w-[36px] h-[36px] rounded-full flex items-center justify-center transition-colors relative ${
+                  isInboxOpen
+                    ? 'text-[#a888ff]'
+                    : 'text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff]'
+                }`}>
+                  <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                    <path d="M19 15h-4a3 3 0 01-6 0H5V5h14v10zm0-12H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2z" />
+                  </svg>
+                  {/* Unread badge dot */}
+                  <span className="absolute top-[3px] right-[4px] w-2 h-2 rounded-full bg-[#e66868]" />
+                </div>
+              </button>
 
-          {/* Inbox Popover */}
-          <InboxPopover
-            isOpen={isInboxOpen}
-            onClose={() => setIsInboxOpen(false)}
-          />
+              {/* Inbox Popover */}
+              <InboxPopover
+                isOpen={isInboxOpen}
+                onClose={() => setIsInboxOpen(false)}
+              />
+            </>
+          )}
 
           {/* User Profile Avatar (w-[68px] h-[56px] button, 48px avatar, 2px border) */}
           <Link

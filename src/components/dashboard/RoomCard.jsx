@@ -9,7 +9,7 @@ import {
 } from '../../services/roomCache'
 import Avatar from '../common/Avatar'
 
-export default function RoomCard({ room, onClick, onEdit = () => {}, onDelete = () => {}, onRemove = () => {} }) {
+export default function RoomCard({ room, onClick, onShare = () => {}, onEdit = () => {}, onDelete = () => {}, onRemove = () => {} }) {
   const { displayName, avatarSrc, user } = useSettings()
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -136,6 +136,20 @@ export default function RoomCard({ room, onClick, onEdit = () => {}, onDelete = 
               onClick={(e) => e.stopPropagation()}
               className="absolute right-0 bottom-full mb-2 min-w-[150px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn"
             >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setIsMenuOpen(false)
+                  onShare(room)
+                }}
+                className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
+              >
+                <span>Share</span>
+                <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                  <path d="M18 16.08c-.76 0-1.44.3-1.96.77l-7.12-4.15a3.27 3.27 0 0 0 0-1.4l7.05-4.11A3 3 0 1 0 15 5c0 .24.03.47.08.69L8.03 9.8a3 3 0 1 0 0 4.4l7.12 4.16c-.05.2-.07.42-.07.64a2.92 2.92 0 1 0 2.92-2.92z" />
+                </svg>
+              </button>
               {isOwner && (
                 <button
                   type="button"

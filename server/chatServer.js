@@ -31,6 +31,7 @@ const HISTORY_PAGE_SIZE = 50
 const CONTROL_CHARACTERS = /[\u0000-\u0009\u000b-\u000c\u000e-\u001f\u007f-\u009f]/g
 const DEFAULT_AVATAR = '/assets/design/dprofile.svg'
 const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
+const ALLOWED_GIF_HOSTS = new Set(['static.klipy.com', 'static1.klipy.com', 'static2.klipy.com'])
 
 function createError(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra })
@@ -58,6 +59,28 @@ function cleanText(value) {
     throw createError('message-too-long', `Messages can contain up to ${MESSAGE_LIMIT} characters.`)
   }
   return text
+}
+
+function validateGifUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) {
+    throw createError('invalid-gif', 'Choose a valid Klipy GIF to send.')
+  }
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    throw createError('invalid-gif', 'Choose a valid Klipy GIF to send.')
+  }
+  if (
+    url.protocol !== 'https:' ||
+    !ALLOWED_GIF_HOSTS.has(url.hostname.toLowerCase()) ||
+    (url.port && url.port !== '443') ||
+    url.username ||
+    url.password
+  ) {
+    throw createError('invalid-gif', 'Choose a valid Klipy GIF to send.')
+  }
+  return value
 }
 
 function parseMessageId(messageId) {
@@ -1109,7 +1132,12 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           }
         }
 
-        const text = cleanText(payload?.text)
+        const messageType = payload?.type || 'text'
+        if (messageType !== 'text' && messageType !== 'gif') {
+          throw createError('invalid-message-type', 'This message type is not supported.')
+        }
+        const gifUrl = messageType === 'gif' ? validateGifUrl(payload?.gifUrl) : null
+        const text = messageType === 'gif' ? '' : cleanText(payload?.text)
         const now = Math.max(Date.now(), room.lastServerTimeMs + 1)
         const lastSentAt = room.lastSentAtByUser.get(uid) || 0
         const retryAfterMs = lastSentAt
@@ -1145,6 +1173,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           text,
           serverTimeMs: now,
           clientTempId,
+          ...(messageType === 'gif' ? { type: 'gif', gifUrl } : {}),
         }
         const bytes = messageBytes(message)
         if (buffer.messages.length > 0 && (
@@ -1293,6 +1322,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           const isModeratorDelete = type === 'delete' && role.isModerator
           const isModerating = isModeratorDelete && !isOwn
           if (type === 'edit' && !isOwn) throw createError('not-your-message', 'You can edit only your own messages.')
+          if (type === 'edit' && current.type === 'gif') throw createError('message-not-editable', 'GIF messages cannot be edited.')
           if (type === 'delete' && !isOwn && !role.isModerator) {
             throw createError('not-authorized', 'You can delete only your own messages.')
           }

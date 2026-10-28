@@ -10,8 +10,11 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@livekit/components-react": "^2.9.24",
+    "@livekit/components-styles": "^1.2.0",
     "ebml": "^3.0.0",
     "firebase": "^13.0.0",
+    "livekit-client": "^2.23.0",
     "lucide-react": "^0.469.0",
     "mediabunny": "^1.62.1",
     "mp4box": "^2.4.1",
@@ -24,6 +27,7 @@
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",

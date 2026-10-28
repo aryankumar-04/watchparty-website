@@ -22,6 +22,16 @@ import {
 } from 'lucide-react'
 import { PLAYBACK_SPEED_STEPS, formatPlaybackTime, formatSpeedLabel } from '../../utils/playbackFormat'
 import { createLocalTrackSession } from '../../utils/localMediaTracks'
+import SubtitleOverlay from './subtitles/SubtitleOverlay'
+import SubtitleMenuContainer from './subtitles/SubtitleMenuContainer'
+import PlaybackSpeedPanel from './subtitles/PlaybackSpeedPanel'
+import AudioSubtitlesPanel from './subtitles/AudioSubtitlesPanel'
+import VideoFeedbackOverlay from './VideoFeedbackOverlay'
+import {
+  loadSubtitleSettings,
+  saveSubtitleSettings,
+  DEFAULT_SUBTITLE_SETTINGS,
+} from './subtitles/subtitleConfig'
 
 const AUTO_HIDE_CONTROLS_MS = 3000
 const DOUBLE_TAP_WINDOW_MS = 300
@@ -196,14 +206,24 @@ function PlayerMenuPortal({ anchorRef, open, onClose, stageRef, className = '', 
   }, [open, onClose, anchorRef])
 
   if (!open || typeof document === 'undefined' || !document.body) return null
-  const portalTarget = stageRef?.current && document.fullscreenElement === stageRef.current
-    ? stageRef.current
-    : document.body
+  const fullscreenRoom = stageRef?.current?.closest('.room-container')
+  const portalTarget = stageRef?.current && (
+    document.fullscreenElement === stageRef.current || document.fullscreenElement === fullscreenRoom
+  ) ? document.fullscreenElement : document.body
   return createPortal(
     <div
       ref={menuRef}
+      role="menu"
+      aria-label="Player menu"
       onClick={(event) => event.stopPropagation()}
-      className={`fixed z-[1150] flex flex-col overflow-hidden rounded-[8px] border border-white/10 bg-[#1a1b20] shadow-2xl animate-fadeIn select-none ${className}`}
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+      onTouchStart={(event) => event.stopPropagation()}
+      onTouchMove={(event) => event.stopPropagation()}
+      onTouchEnd={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onWheel={(event) => event.stopPropagation()}
+      className={`fixed z-[1150] flex flex-col overflow-hidden rounded-[8px] border border-white/10 bg-[#1c1c1cf0] font-lato text-white shadow-2xl backdrop-blur-md animate-fadeIn select-none ${className}`}
       style={{
         left: placement?.left ?? -9999,
         top: placement?.top ?? -9999,
@@ -273,9 +293,10 @@ function FloatingTooltip({ anchorRef, visible, stageRef, children }) {
   }, [visible, updatePlacement])
 
   if (!visible || typeof document === 'undefined' || !document.body) return null
-  const portalTarget = stageRef?.current && document.fullscreenElement === stageRef.current
-    ? stageRef.current
-    : document.body
+  const fullscreenRoom = stageRef?.current?.closest('.room-container')
+  const portalTarget = stageRef?.current && (
+    document.fullscreenElement === stageRef.current || document.fullscreenElement === fullscreenRoom
+  ) ? document.fullscreenElement : document.body
   return createPortal(
     <div
       ref={tipRef}
@@ -362,11 +383,28 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
   const [isHoverDevice, setIsHoverDevice] = useState(false)
   const [speedMenuFromDots, setSpeedMenuFromDots] = useState(false)
   const [audioSubsMenuFromDots, setAudioSubsMenuFromDots] = useState(false)
+  const [subtitleSettings, setSubtitleSettings] = useState(loadSubtitleSettings)
+  const [activeCueText, setActiveCueText] = useState('')
+  const [isBuffering, setIsBuffering] = useState(false)
+
+  const handleUpdateSubtitleSetting = useCallback((key, value) => {
+    setSubtitleSettings((prev) => {
+      const next = { ...prev, [key]: value }
+      saveSubtitleSettings(next)
+      return next
+    })
+  }, [])
+
+  const handleResetSubtitleSettings = useCallback(() => {
+    const next = { ...DEFAULT_SUBTITLE_SETTINGS }
+    saveSubtitleSettings(next)
+    setSubtitleSettings(next)
+  }, [])
 
   const isMatched = myMatchStatus === 'matched'
   const mismatchTitle = 'Your file doesn\u2019t match'
   const displayDuration = duration ?? media.duration ?? null
-  const titleText = roomFile?.name || null
+  const titleText = roomFile?.name || media?.name || null
   const isMenuOpen = isSpeedMenuOpen || isAudioSubsMenuOpen || isDotsMenuOpen
   // The Audio & Subtitles and Playback speed buttons live in the bar only when
   // the measured player width leaves them room; otherwise the three-dots menu
@@ -448,6 +486,16 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
     setSpeedMenuFromDots(false)
     setAudioSubsMenuFromDots(false)
   }, [isLandscapeTouch, isMobile])
+
+  const prevExtrasInBarRef = useRef(extrasInBar)
+  useEffect(() => {
+    if (prevExtrasInBarRef.current !== extrasInBar) {
+      prevExtrasInBarRef.current = extrasInBar
+      setIsSpeedMenuOpen(false)
+      setIsAudioSubsMenuOpen(false)
+      setIsDotsMenuOpen(false)
+    }
+  }, [extrasInBar])
 
   // Measured player width: drives the 40% title box cap and whether the
   // Audio & Subtitles / Playback speed buttons fit in the controls bar.
@@ -533,12 +581,18 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
       setIsMuted(element.muted)
       setVolumePercent(element.muted ? 0 : Math.round(element.volume * VOLUME_MAX_PERCENT))
     }
+    const handleWaiting = () => setIsBuffering(true)
+    const handleCanPlay = () => setIsBuffering(false)
+    const handlePlaying = () => setIsBuffering(false)
     element.addEventListener('timeupdate', handleTimeUpdate)
     element.addEventListener('loadedmetadata', handleLoadedMetadata)
     element.addEventListener('durationchange', handleLoadedMetadata)
     element.addEventListener('play', handlePlay)
     element.addEventListener('pause', handlePause)
     element.addEventListener('volumechange', handleVolumeChange)
+    element.addEventListener('waiting', handleWaiting)
+    element.addEventListener('canplay', handleCanPlay)
+    element.addEventListener('playing', handlePlaying)
     return () => {
       element.removeEventListener('timeupdate', handleTimeUpdate)
       element.removeEventListener('loadedmetadata', handleLoadedMetadata)
@@ -546,11 +600,18 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
       element.removeEventListener('play', handlePlay)
       element.removeEventListener('pause', handlePause)
       element.removeEventListener('volumechange', handleVolumeChange)
+      element.removeEventListener('waiting', handleWaiting)
+      element.removeEventListener('canplay', handleCanPlay)
+      element.removeEventListener('playing', handlePlaying)
     }
   }, [media.url, notifyVideoTime])
 
   useEffect(() => {
-    const handleFullscreenChange = () => setIsFullscreen(document.fullscreenElement === stageRef.current)
+    const handleFullscreenChange = () => {
+      const stage = stageRef.current
+      const fullscreenRoom = stage?.closest('.room-container')
+      setIsFullscreen(document.fullscreenElement === stage || document.fullscreenElement === fullscreenRoom)
+    }
     document.addEventListener('fullscreenchange', handleFullscreenChange)
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
   }, [])
@@ -566,21 +627,70 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
     if (!isPlaying) setShowControls(true)
   }, [isPlaying])
 
+  // Real-time synchronization of active subtitle cues with the custom SubtitleOverlay
   useEffect(() => {
-    if (!isDotsMenuOpen) return undefined
-    const closeIfOutside = (event) => {
-      if (isMenuTargetOutside(dotsMenuRef.current, event.target)) setIsDotsMenuOpen(false)
+    const video = videoElRef.current
+    const selectedId = tracksState?.selectedSubtitleId
+    if (!video || !selectedId) {
+      setActiveCueText('')
+      return undefined
     }
-    const closeOnEscape = (event) => {
-      if (event.key === 'Escape') setIsDotsMenuOpen(false)
+
+    let activeTrack = Array.from(video.textTracks || []).find(
+      (t) => t.__wpTrackId === selectedId
+    )
+
+    const updateCue = () => {
+      if (!activeTrack) {
+        activeTrack = Array.from(video.textTracks || []).find(
+          (t) => t.__wpTrackId === selectedId
+        )
+      }
+      const cues = activeTrack?.activeCues
+      if (!cues || cues.length === 0) {
+        setActiveCueText('')
+        return
+      }
+      const text = Array.from(cues)
+        .map((c) => c.text)
+        .filter(Boolean)
+        .join('\n')
+      setActiveCueText(text)
     }
-    document.addEventListener('pointerdown', closeIfOutside)
-    window.addEventListener('keydown', closeOnEscape)
+
+    updateCue()
+
+    if (activeTrack) {
+      activeTrack.addEventListener('cuechange', updateCue)
+    }
+    video.addEventListener('timeupdate', updateCue)
+    video.addEventListener('seeked', updateCue)
+    video.addEventListener('seeking', updateCue)
+    video.addEventListener('ratechange', updateCue)
+
+    const tracksList = video.textTracks
+    const handleTracksChange = () => {
+      activeTrack = Array.from(video.textTracks || []).find(
+        (t) => t.__wpTrackId === selectedId
+      )
+      if (activeTrack) {
+        activeTrack.addEventListener('cuechange', updateCue)
+        updateCue()
+      }
+    }
+    tracksList?.addEventListener?.('change', handleTracksChange)
+
     return () => {
-      document.removeEventListener('pointerdown', closeIfOutside)
-      window.removeEventListener('keydown', closeOnEscape)
+      if (activeTrack) {
+        activeTrack.removeEventListener('cuechange', updateCue)
+      }
+      video.removeEventListener('timeupdate', updateCue)
+      video.removeEventListener('seeked', updateCue)
+      video.removeEventListener('seeking', updateCue)
+      video.removeEventListener('ratechange', updateCue)
+      tracksList?.removeEventListener?.('change', handleTracksChange)
     }
-  }, [isDotsMenuOpen])
+  }, [tracksState?.selectedSubtitleId, tracksState?.subtitles])
 
   // Personal audio/subtitle tracks of the picked file. Reading starts in the
   // background as soon as the file exists; choices live only in this browser.
@@ -624,12 +734,14 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
   // on the right half it changes the personal volume. Taps and double-taps keep working.
   const handleLayerPointerDown = (event) => {
     const startVisible = showControls
+    const menuWasOpen = isMenuOpen
     bumpControls()
     swipeRef.current = {
       pointerId: event.pointerId,
       active: false,
       side: null,
       startVisible,
+      menuWasOpen,
       startX: event.clientX,
       startY: event.clientY,
       startPercent: 0,
@@ -667,8 +779,8 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
     else setBrightness(percent)
   }
 
-  const handleStageTap = (event, startVisible = true) => {
-    if (isLocked) return
+  const handleStageTap = (event, startVisible = true, menuWasOpen = false) => {
+    if (isLocked || menuWasOpen) return
     const stage = stageRef.current
     if (!stage) return
     const rect = stage.getBoundingClientRect()
@@ -687,11 +799,13 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
     if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current)
     singleTapTimerRef.current = setTimeout(() => {
       singleTapTimerRef.current = null
-      // The pointerdown bump already revealed the controls; a tap on video
-      // that was visible before hides them again, otherwise the 3 s timer
-      // just restarts around the revealed controls.
-      if (startVisible) setShowControls(false)
-      else bumpControls()
+      if (startVisible) {
+        // Controls were visible: tap or click on video area toggles play/pause
+        if (isMatched) togglePlay()
+        setShowControls(false)
+      } else {
+        bumpControls()
+      }
     }, DOUBLE_TAP_WINDOW_MS)
   }
 
@@ -702,7 +816,11 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
       setSwipeIndicator(null)
       return
     }
-    handleStageTap(event, swipe ? swipe.startVisible : showControls)
+    handleStageTap(
+      event,
+      swipe ? swipe.startVisible : showControls,
+      swipe ? swipe.menuWasOpen : isMenuOpen,
+    )
   }
 
   const handleLayerPointerCancel = () => {
@@ -981,143 +1099,42 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
   const trackHeadingClass = 'px-2 pb-1 pt-1.5 font-plein text-[10px] font-semibold uppercase tracking-wider text-white/45'
   const trackNoteClass = 'mt-0.5 block text-[11px] font-normal leading-tight text-white/45'
 
-  // The speed and Audio & Subtitles menus anchor to the bar button that opened
-  // them, or to the three-dots button when they were opened from its menu.
-  const speedAnchorRef = speedMenuFromDots ? dotsTriggerRef : speedButtonRef
-  const audioSubsAnchorRef = audioSubsMenuFromDots ? dotsTriggerRef : audioSubsButtonRef
-
-  const speedMenuPortal = (
+  // The speed and Audio & Subtitles menus anchor to their bar buttons on wide views.
+  const speedMenuPortal = (extrasInBar && isSpeedMenuOpen) ? (
     <PlayerMenuPortal
-      anchorRef={speedAnchorRef}
+      anchorRef={speedButtonRef}
       open={isSpeedMenuOpen}
       onClose={() => setIsSpeedMenuOpen(false)}
       stageRef={stageRef}
-      className="min-w-[180px]"
+      className="w-[220px]"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto py-1">
-        {PLAYBACK_SPEED_STEPS.map((speed) => (
-          <button
-            key={speed}
-            type="button"
-            onClick={() => handleSpeedSelect(speed)}
-            className={`flex w-full cursor-pointer items-center justify-between border-none bg-transparent px-3.5 py-2 text-left font-lato text-sm font-medium transition-colors hover:bg-white/[0.08] ${
-              speed === roomSpeed ? 'text-[#a888ff]' : 'text-white/80'
-            }`}
-          >
-            <span>{formatSpeedLabel(speed)}</span>
-            {speed === roomSpeed && <Check className="h-4 w-4" />}
-          </button>
-        ))}
-      </div>
+      <PlaybackSpeedPanel
+        currentSpeed={roomSpeed}
+        onSelectSpeed={handleSpeedSelect}
+        onBack={null}
+      />
     </PlayerMenuPortal>
-  )
+  ) : null
 
-  const audioSubsMenuPortal = (
+  const audioSubsMenuPortal = (extrasInBar && isAudioSubsMenuOpen) ? (
     <PlayerMenuPortal
-      anchorRef={audioSubsAnchorRef}
+      anchorRef={audioSubsButtonRef}
       open={isAudioSubsMenuOpen}
       onClose={() => setIsAudioSubsMenuOpen(false)}
       stageRef={stageRef}
-      className="w-[min(92vw,540px)]"
+      className={stageWidth >= 480 ? 'w-[min(92vw,480px)]' : 'w-[min(92vw,300px)]'}
     >
-      <div className="flex min-h-0 flex-1 items-stretch">
-        <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          <p className={trackHeadingClass}>Audio</p>
-          {!tracksState?.audioKnown ? (
-            <p className="px-3 py-2 font-lato text-sm text-white/55 animate-pulse">Reading tracks…</p>
-          ) : tracksState.audio.length === 0 ? (
-            <p className="px-3 py-2 font-lato text-sm text-white/55">Not available</p>
-          ) : (
-            tracksState.audio.map((track) => {
-              const selected = track.id === tracksState.selectedAudioId
-              if (!track.playable) {
-                return (
-                  <div key={track.id} className="min-h-[40px] w-full cursor-default px-3 py-2 font-lato text-sm font-medium text-white/35">
-                    <span className="block truncate">{track.label}</span>
-                    <span className={trackNoteClass}>{track.note || 'This audio codec is not supported by your browser.'}</span>
-                  </div>
-                )
-              }
-              return (
-                <button
-                  key={track.id}
-                  type="button"
-                  onClick={() => handleAudioTrackSelect(track)}
-                  className={`${trackRowBase} ${selected ? 'text-[#a888ff]' : 'text-white/80 hover:bg-white/[0.08]'}`}
-                >
-                  <span className="truncate">{track.label}{track.isDefault ? ' [Original]' : ''}</span>
-                  {selected && <Check className="h-4 w-4 shrink-0" />}
-                </button>
-              )
-            })
-          )}
-        </div>
-        <div aria-hidden="true" className="my-2 w-[1px] shrink-0 bg-white/10" />
-        <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          <p className={trackHeadingClass}>Subtitles</p>
-          {!tracksState?.subtitlesKnown ? (
-            <p className="px-3 py-2 font-lato text-sm text-white/55 animate-pulse">Reading tracks…</p>
-          ) : tracksState.subtitles.length === 0 ? (
-            <p className="px-3 py-2 font-lato text-sm text-white/55">Not available</p>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => handleSubtitleTrackSelect(null)}
-                className={`${trackRowBase} ${tracksState.selectedSubtitleId == null ? 'text-[#a888ff]' : 'text-white/80 hover:bg-white/[0.08]'}`}
-              >
-                <span>Off</span>
-                {tracksState.selectedSubtitleId == null && <Check className="h-4 w-4 shrink-0" />}
-              </button>
-              {tracksState.subtitles.map((track, index) => {
-                const selected = track.id === tracksState.selectedSubtitleId
-                const rowLabel = track.label || `Subtitle track ${index + 1}`
-                if (!track.playable) {
-                  return (
-                    <div key={track.id} className="min-h-[40px] w-full cursor-default px-3 py-2 font-lato text-sm font-medium text-white/35">
-                      <span className="block truncate">{rowLabel}{track.isDefault ? ' [Default]' : ''}</span>
-                      <span className={trackNoteClass}>{track.note || 'This subtitle format is not supported.'}</span>
-                    </div>
-                  )
-                }
-                return (
-                  <button
-                    key={track.id}
-                    type="button"
-                    onClick={() => handleSubtitleTrackSelect(track.id)}
-                    className={`${trackRowBase} ${selected ? 'text-[#a888ff]' : 'text-white/80 hover:bg-white/[0.08]'}`}
-                  >
-                    <span className="truncate">{rowLabel}{track.isDefault ? ' [Default]' : ''}</span>
-                    {selected && <Check className="h-4 w-4 shrink-0" />}
-                  </button>
-                )
-              })}
-            </>
-          )}
-        </div>
-      </div>
+      <AudioSubtitlesPanel
+        tracksState={tracksState}
+        onSelectAudioTrack={handleAudioTrackSelect}
+        onSelectSubtitleTrack={handleSubtitleTrackSelect}
+        onBack={null}
+        isWide={stageWidth >= 480}
+      />
     </PlayerMenuPortal>
-  )
+  ) : null
 
-  const dotsItemClass = 'flex w-full cursor-pointer items-center gap-2.5 border-none bg-transparent px-3.5 py-2 text-left font-lato text-sm font-medium text-white/80 transition-colors hover:bg-white/[0.08]'
 
-  // Menus opened from the three-dots menu anchor to its button so the popup
-  // always appears next to where the user tapped.
-  const openAudioSubsFromDots = () => {
-    bumpControls()
-    setAudioSubsMenuFromDots(true)
-    setIsDotsMenuOpen(false)
-    setIsSpeedMenuOpen(false)
-    setIsAudioSubsMenuOpen(true)
-  }
-
-  const openSpeedFromDots = () => {
-    bumpControls()
-    setSpeedMenuFromDots(true)
-    setIsDotsMenuOpen(false)
-    setIsAudioSubsMenuOpen(false)
-    setIsSpeedMenuOpen(true)
-  }
 
   const dotsMenu = (
     <div className="relative" ref={dotsMenuRef}>
@@ -1137,48 +1154,6 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
       >
         <MoreVertical className="h-6 w-6" />
       </button>
-      {isDotsMenuOpen && (
-        <div
-          onClick={(event) => event.stopPropagation()}
-          className={`${menuClass} right-0`}
-        >
-          {!extrasInBar && (
-            <button
-              type="button"
-              onClick={openAudioSubsFromDots}
-              className={dotsItemClass}
-            >
-              <Subtitles className="h-4 w-4 shrink-0" />
-              <span>Audio & Subtitles</span>
-            </button>
-          )}
-          {!extrasInBar && (
-            <button
-              type="button"
-              onClick={() => {
-                if (isMatched) openSpeedFromDots()
-              }}
-              aria-disabled={!isMatched}
-              className={`${dotsItemClass} ${isMatched ? '' : 'cursor-default text-white/35'}`}
-            >
-              <Gauge className="h-4 w-4 shrink-0" />
-              <span>Playback speed</span>
-            </button>
-          )}
-          {isDesktopWidth && (
-            <button
-              type="button"
-              onClick={() => {
-                setIsDotsMenuOpen(false)
-                setIsShortcutsOpen(true)
-              }}
-              className={dotsItemClass}
-            >
-              <span>Keyboard shortcuts</span>
-            </button>
-          )}
-        </div>
-      )}
     </div>
   )
 
@@ -1195,6 +1170,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
     top: `calc(${titleOffsetTop}px + env(safe-area-inset-top, 0px))`,
     maxWidth: `calc(100% - ${titleOffsetLeft}px - 8px)`,
   }
+  const overlayFontSize = isDesktopWidth ? '24px' : isMobile ? '12px' : '18px'
   const titleFontSize = isDesktopWidth
     ? 'clamp(22px, 0.9vw + 12px, 24px)'
     : isMobile
@@ -1218,7 +1194,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
     : syncIsGreen ? 'In sync' : 'Not in sync'
   const syncAriaLabel = syncIsGreen ? 'Video in sync' : 'Video not in sync'
 
-  const titleAndSyncDot = titleText && roomFile ? (
+  const titleAndSyncDot = titleText ? (
     <div
       className="pointer-events-none absolute z-10 flex items-center gap-2"
       style={titleContainerStyle}
@@ -1243,19 +1219,21 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
           {titleText}
         </span>
       </div>
-      <span
-        ref={dotWrapRef}
-        className="pointer-events-auto relative flex"
-        onMouseEnter={isHoverDevice ? () => setSyncTipVisible(true) : undefined}
-        onMouseLeave={isHoverDevice ? hideSyncTip : undefined}
-      >
-        <button
-          type="button"
-          onClick={showSyncTip}
-          aria-label={syncAriaLabel}
-          className={`h-2.5 w-2.5 cursor-pointer rounded-full ${syncIsGreen ? 'bg-[#57c95c]' : 'bg-[#e66868]'}`}
-        />
-      </span>
+      {roomFile && (
+        <span
+          ref={dotWrapRef}
+          className="pointer-events-auto relative flex"
+          onMouseEnter={isHoverDevice ? () => setSyncTipVisible(true) : undefined}
+          onMouseLeave={isHoverDevice ? hideSyncTip : undefined}
+        >
+          <button
+            type="button"
+            onClick={showSyncTip}
+            aria-label={syncAriaLabel}
+            className={`h-2.5 w-2.5 cursor-pointer rounded-full ${syncIsGreen ? 'bg-[#57c95c]' : 'bg-[#e66868]'}`}
+          />
+        </span>
+      )}
     </div>
   ) : null
 
@@ -1294,15 +1272,24 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
       {/* Top-left video title + sync dot; visible together with the controls */}
       {controlsVisible ? titleAndSyncDot : null}
 
-      {/* VLC-style action feedback overlay */}
-      {overlay && (
+      {/* Text-only action feedback pill (speed, seek, mute) */}
+      {overlay && (overlay.type === 'text' || !overlay.type) && (
         <div
           key={overlay.id}
-          className="playback-overlay-appear pointer-events-none absolute left-1/2 top-[16%] z-20 rounded-md bg-black/70 px-3 py-1.5 font-lato text-sm font-semibold text-white shadow-lg"
+          className="playback-overlay-appear pointer-events-none absolute left-1/2 top-[16%] z-20 rounded bg-black/75 font-lato font-medium text-white shadow-lg whitespace-nowrap"
+          style={{ fontSize: overlayFontSize, padding: '0.3em 0.75em', borderRadius: '0.5em' }}
         >
           {overlay.text}
         </div>
       )}
+
+      {/* YouTube-style icon feedback (play, pause, skip) + loading spinner */}
+      <VideoFeedbackOverlay
+        overlay={overlay}
+        isMobile={isMobile}
+        isDesktopWidth={isDesktopWidth}
+        isBuffering={isBuffering && !tapToJoin}
+      />
 
       {/* Swipe level indicator */}
       {swipeIndicator && (
@@ -1447,6 +1434,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
               <SkipForward className="h-5 w-5" />
               <span>Next</span>
             </button>
+            {dotsMenu}
           </div>
         </div>
       ) : isMobile ? (
@@ -1684,6 +1672,42 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
           <LockOpen className="h-5 w-5" />
         </button>
       )}
+
+      {/* Dynamic subtitle overlay positioned right above seek bar / controls */}
+      <SubtitleOverlay
+        activeCueText={activeCueText}
+        settings={subtitleSettings}
+        controlsVisible={controlsVisible}
+        isMobile={isMobile}
+        isDesktopWidth={isDesktopWidth}
+        isLandscapeTouch={isLandscapeTouch}
+        reducedMotion={reducedMotion}
+      />
+
+      {/* YouTube-style 3-level subtitle settings & options menu */}
+      <SubtitleMenuContainer
+        open={isDotsMenuOpen}
+        onClose={() => setIsDotsMenuOpen(false)}
+        anchorRef={dotsTriggerRef}
+        stageRef={stageRef}
+        settings={subtitleSettings}
+        onUpdateSetting={handleUpdateSubtitleSetting}
+        onResetSettings={handleResetSubtitleSettings}
+        controlsVisible={controlsVisible}
+        isMobile={isMobile}
+        isLandscapeTouch={isLandscapeTouch}
+        reducedMotion={reducedMotion}
+        extrasInBar={extrasInBar}
+        roomSpeed={roomSpeed}
+        roomSpeedLabel={formatSpeedLabel(roomSpeed)}
+        onSelectSpeed={(speed) => {
+          if (isMatched) setSpeed(speed)
+        }}
+        tracksState={tracksState}
+        onSelectAudioTrack={handleAudioTrackSelect}
+        onSelectSubtitleTrack={handleSubtitleTrackSelect}
+        isMatched={isMatched}
+      />
 
       {/* Portal menus: rendered in a top layer so they can never be clipped */}
       {speedMenuPortal}

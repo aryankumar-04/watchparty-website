@@ -6,7 +6,14 @@ import {
   resolveAvatarSource,
 } from '../../services/avatar';
 
-export default function Avatar({ src, alt = '', className = '', presenceStatus = null, ...props }) {
+export default function Avatar({
+  src,
+  alt = '',
+  className = '',
+  presenceStatus = null,
+  measureLayoutWidth = false,
+  ...props
+}) {
   const imageRef = useRef(null);
   const source = resolveAvatarSource(src);
   const [displaySource, setDisplaySource] = useState(DEFAULT_AVATAR_URL);
@@ -14,9 +21,11 @@ export default function Avatar({ src, alt = '', className = '', presenceStatus =
 
   useLayoutEffect(() => {
     setHasFailed(false);
-    const renderedWidth = imageRef.current?.getBoundingClientRect().width || 0;
+    const renderedWidth = measureLayoutWidth
+      ? imageRef.current?.offsetWidth || 0
+      : imageRef.current?.getBoundingClientRect().width || 0;
     setDisplaySource(getAvatarDisplayUrl(source, renderedWidth));
-  }, [source, className]);
+  }, [source, className, measureLayoutWidth]);
 
   const currentSource = hasFailed ? DEFAULT_AVATAR_URL : displaySource;
 

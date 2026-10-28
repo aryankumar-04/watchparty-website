@@ -25,6 +25,11 @@ export default function ToastNotice({ toast, onClose }) {
       <div className="flex-1 min-w-0">
         <div className="font-semibold text-base">{toast.title}</div>
         {toast.message && <div className="mt-1 text-sm leading-snug">{toast.message}</div>}
+        {toast.actionLabel && typeof toast.onAction === 'function' && (
+          <button type="button" onClick={() => { toast.onAction(); onClose?.() }} className="mt-2 rounded bg-black/15 px-2.5 py-1 text-sm font-semibold hover:bg-black/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70">
+            {toast.actionLabel}
+          </button>
+        )}
       </div>
       <button
         type="button"

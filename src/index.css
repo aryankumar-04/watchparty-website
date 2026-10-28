@@ -51,6 +51,147 @@ body {
   overflow: hidden;
 }
 
+.room-container:fullscreen {
+  display: flex;
+  flex-direction: row;
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  background: #17181c;
+}
+
+.room-container:fullscreen > .mobile-landscape-sidebar {
+  display: none !important;
+}
+
+.room-container:fullscreen > .room-main-layout {
+  height: 100%;
+  min-width: 0;
+}
+
+.room-container:fullscreen .room-video-track {
+  min-height: 0;
+}
+
+.room-container:fullscreen .room-bottom-panel {
+  flex: 0 0 auto;
+}
+
+.room-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(37, 39, 47, 0.94);
+  color: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0, 0, 1),
+    width 220ms cubic-bezier(0.2, 0, 0, 1),
+    height 220ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.room-panel-toggle:hover,
+.room-panel-toggle:focus-visible {
+  background: #30323b;
+  color: #a888ff;
+  outline: none;
+}
+
+.room-panel-toggle--right {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+}
+
+.room-panel-toggle--bottom {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+}
+
+.klipy-gif-picker--opening {
+  animation: klipy-gif-picker-in 200ms ease-out both;
+}
+
+.klipy-gif-picker--closing {
+  animation: klipy-gif-picker-out 150ms ease-in both;
+  pointer-events: none;
+}
+
+@keyframes klipy-gif-picker-in {
+  from { opacity: 0; transform: translateY(0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes klipy-gif-picker-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(0.5rem); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klipy-gif-picker--opening,
+  .klipy-gif-picker--closing {
+    animation-duration: 1ms;
+  }
+}
+
+/* YouTube-style video feedback icon animations */
+@keyframes ytFeedbackIn {
+  0% { opacity: 0; transform: scale(1.3); }
+  20% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+.yt-feedback-icon {
+  animation: ytFeedbackIn 0.7s ease-out forwards;
+}
+
+@keyframes ytSpinnerSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.yt-spinner {
+  animation: ytSpinnerSpin 0.8s linear infinite;
+}
+
+@keyframes ytSkipRipple {
+  0% { opacity: 0; transform: translateX(0) scale(0.85); }
+  15% { opacity: 1; transform: translateX(0) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.yt-skip-appear {
+  animation: ytSkipRipple 0.7s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yt-feedback-icon, .yt-skip-appear {
+    animation-duration: 1ms !important;
+  }
+  .yt-spinner {
+    animation: none !important;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .room-panel-toggle--right,
+  .room-panel-toggle--bottom {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.75rem;
+  }
+}
+
 h1, h2, h3, h4, h5, h6, p, a, span {
   max-width: 65ch;
 }
@@ -1730,6 +1871,28 @@ h1, h2, h3, h4, h5, h6, p, a, span {
   scrollbar-width: none;
 }
 
+/* Mobile landscape sidebar scrolling (mobile landscape only) */
+@media (orientation: landscape) and (max-height: 520px) {
+  .mobile-landscape-sidebar {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    justify-content: flex-start !important;
+    gap: 0.75rem !important;
+  }
+}
+
+/* Call Tile Speaking Ripples and Voice Activity */
+.speaking-ripple {
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  border-width: 2px;
+  transform: scale(0.9);
+  opacity: 0;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -1873,4 +2036,235 @@ video::cue {
     transform: translateX(-50%) !important;
   }
 }
+
+/* Hide default browser video subtitle rendering (native ::cue) to prevent positioning outside the video */
+video::cue {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  font-size: 0 !important;
+}
+
+/* ==========================================================================
+   Google Meet Material Design 3 Toggle Button System (Mic & Camera Dock)
+   ========================================================================== */
+:root {
+  --meet-dock-bg: #1E1F20;
+  --meet-dock-border: rgba(255, 255, 255, 0.06);
+  --meet-dock-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+
+  --meet-btn-size: 48px;
+  --meet-icon-size: 24px;
+  --meet-radius-on: 50%;
+  --meet-radius-off: 14px;
+
+  --meet-bg-on: #333537;
+  --meet-bg-on-hover: #3F4144;
+  --meet-color-on: #E3E3E3;
+
+  --meet-bg-off: #F9DEDC;
+  --meet-bg-off-hover: #F2B8B5;
+  --meet-color-off: #601410;
+
+  --meet-anim-button: 300ms cubic-bezier(0.2, 0.0, 0, 1.0);
+  --meet-anim-slash: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Responsive scaling via container query when the members strip is shallow */
+@container (max-height: 120px) {
+  .meet-controls-dock {
+    --meet-btn-size: 40px;
+    --meet-icon-size: 20px;
+    --meet-radius-off: 12px;
+    padding: 3px;
+    gap: 3px;
+  }
+}
+
+@container (max-height: 100px) {
+  .meet-controls-dock {
+    --meet-btn-size: 34px;
+    --meet-icon-size: 18px;
+    --meet-radius-off: 10px;
+    padding: 2px;
+    gap: 2px;
+  }
+}
+
+/* Dock container: fully rounded pill, subtle border, deep shadow */
+.meet-controls-dock {
+  background-color: var(--meet-dock-bg);
+  border-radius: 9999px;
+  border: 1px solid var(--meet-dock-border);
+  box-shadow: var(--meet-dock-shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  gap: 4px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* Standalone Toggle Button */
+.meet-toggle-btn {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border: none;
+  outline: none;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: var(--meet-btn-size);
+  height: var(--meet-btn-size);
+  padding: 0;
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-radius var(--meet-anim-button),
+    background-color var(--meet-anim-button),
+    transform var(--meet-anim-button),
+    color var(--meet-anim-button);
+}
+
+/* Button ON state: perfect circle, dark neutral bg */
+.meet-toggle-btn[data-state="on"] {
+  --meet-current-bg: var(--meet-bg-on);
+  background-color: var(--meet-bg-on);
+  color: var(--meet-color-on);
+  border-radius: var(--meet-radius-on);
+}
+
+.meet-toggle-btn[data-state="on"]:hover:not(:disabled) {
+  --meet-current-bg: var(--meet-bg-on-hover);
+  background-color: var(--meet-bg-on-hover);
+}
+
+/* Button OFF state: rounded squircle, light pastel pink bg, dark red icon */
+.meet-toggle-btn[data-state="off"] {
+  --meet-current-bg: var(--meet-bg-off);
+  background-color: var(--meet-bg-off);
+  color: var(--meet-color-off);
+  border-radius: var(--meet-radius-off);
+}
+
+.meet-toggle-btn[data-state="off"]:hover:not(:disabled) {
+  --meet-current-bg: var(--meet-bg-off-hover);
+  background-color: var(--meet-bg-off-hover);
+}
+
+/* Button :active spring effect (scale 0.92, tighten radius by 4px) */
+.meet-toggle-btn[data-state="on"]:active:not(:disabled) {
+  transform: scale(0.92);
+  border-radius: calc(50% - 4px);
+}
+
+.meet-toggle-btn[data-state="off"]:active:not(:disabled) {
+  transform: scale(0.92);
+  border-radius: calc(var(--meet-radius-off) - 4px);
+}
+
+/* Disabled and Loading states */
+.meet-toggle-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.meet-toggle-btn[data-loading="true"] {
+  cursor: wait;
+}
+
+.meet-toggle-btn[data-loading="true"] .meet-icon-svg {
+  animation: meet-btn-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes meet-btn-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+}
+
+/* Keyboard focus styling */
+.meet-toggle-btn:focus-visible {
+  outline: 2px solid #a888ff;
+  outline-offset: 2px;
+}
+
+/* SVG Icon */
+.meet-icon-svg {
+  width: var(--meet-icon-size);
+  height: var(--meet-icon-size);
+  display: block;
+  overflow: visible;
+  flex-shrink: 0;
+  transition: transform var(--meet-anim-button);
+}
+
+/* Knockout line under the slash: cuts through shapes with the button background color */
+.meet-knockout-line {
+  stroke: var(--meet-current-bg, var(--meet-bg-on));
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  transition:
+    stroke-dashoffset var(--meet-anim-slash),
+    stroke var(--meet-anim-button);
+}
+
+.meet-toggle-btn[data-state="on"] .meet-knockout-line {
+  stroke: var(--meet-bg-on);
+}
+
+.meet-toggle-btn[data-state="on"]:hover:not(:disabled) .meet-knockout-line {
+  stroke: var(--meet-bg-on-hover);
+}
+
+.meet-toggle-btn[data-state="off"] .meet-knockout-line {
+  stroke: var(--meet-bg-off);
+  stroke-dashoffset: 0;
+}
+
+.meet-toggle-btn[data-state="off"]:hover:not(:disabled) .meet-knockout-line {
+  stroke: var(--meet-bg-off-hover);
+}
+
+/* Diagonal slash line: drawn from top-left (3,3) to bottom-right (21,21) when OFF */
+.meet-slash-line {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  transition:
+    stroke-dashoffset var(--meet-anim-slash),
+    stroke var(--meet-anim-button);
+}
+
+.meet-toggle-btn[data-state="off"] .meet-slash-line {
+  stroke-dashoffset: 0;
+}
+
+/* Respect user's reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .meet-toggle-btn,
+  .meet-knockout-line,
+  .meet-slash-line,
+  .meet-icon-svg {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+
 

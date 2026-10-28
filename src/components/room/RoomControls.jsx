@@ -1,5 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef } from 'react'
 import { RoomMemberAvatar, RoomMemberTransition, useRoomMemberTransitions } from './RoomMemberAvatar'
+import MeetControlsDock from './MeetControlsDock'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 export const SvgPower = ({ className = 'w-4 h-4' }) => (
@@ -19,60 +20,93 @@ export default function RoomControls({
   const { slots: memberSlots, finishExit } = useRoomMemberTransitions(members)
   const elementsRef = useRef(new Map())
   const prevPositionsRef = useRef(new Map())
+  const layoutAnimationsRef = useRef(new Map())
 
   const registerTile = useCallback((uid, element) => {
     if (element) {
       elementsRef.current.set(uid, element)
     } else {
       elementsRef.current.delete(uid)
+      const animation = layoutAnimationsRef.current.get(uid)
+      if (animation) {
+        animation.cancel()
+        layoutAnimationsRef.current.delete(uid)
+      }
     }
   }, [])
+
+  const memberLayoutKey = JSON.stringify(
+    memberSlots.map(({ member, isExiting, exitId }) => [member.uid, isExiting ? exitId : null])
+  )
 
   useLayoutEffect(() => {
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     const prevPositions = prevPositionsRef.current
     const newPositions = new Map()
+    const layoutAnimations = layoutAnimationsRef.current
 
     elementsRef.current.forEach((node, uid) => {
-      if (node) {
-        newPositions.set(uid, node.getBoundingClientRect().left)
+      if (!node) return
+
+      const activeAnimation = layoutAnimations.get(uid)
+      const animationIsRunning = activeAnimation?.playState === 'running'
+      const visualLeft = animationIsRunning ? node.getBoundingClientRect().left : undefined
+      if (activeAnimation) {
+        activeAnimation.cancel()
+        layoutAnimations.delete(uid)
+      }
+
+      const layoutLeft = node.getBoundingClientRect().left
+      newPositions.set(uid, layoutLeft)
+      if (reducedMotion) return
+
+      const startLeft = animationIsRunning ? visualLeft : prevPositions.get(uid)
+      if (startLeft === undefined) return
+
+      const dx = startLeft - layoutLeft
+      if (Math.abs(dx) <= 0.5) return
+
+      const animation = node.animate(
+        [
+          { transform: `translate3d(${dx}px, 0, 0)` },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: 300,
+          easing: 'cubic-bezier(0.2, 0, 0, 1)',
+        }
+      )
+      layoutAnimations.set(uid, animation)
+      animation.onfinish = () => {
+        if (layoutAnimations.get(uid) === animation) {
+          layoutAnimations.delete(uid)
+        }
       }
     })
 
-    if (!reducedMotion) {
-      elementsRef.current.forEach((node, uid) => {
-        const prevLeft = prevPositions.get(uid)
-        const newLeft = newPositions.get(uid)
-        if (prevLeft !== undefined && newLeft !== undefined) {
-          const dx = prevLeft - newLeft
-          if (Math.abs(dx) > 0.5) {
-            node.animate(
-              [
-                { transform: `translate3d(${dx}px, 0, 0)` },
-                { transform: 'translate3d(0, 0, 0)' },
-              ],
-              {
-                duration: 300,
-                easing: 'cubic-bezier(0.2, 0, 0, 1)',
-              }
-            )
-          }
-        }
-      })
+    if (reducedMotion) {
+      layoutAnimations.forEach((animation) => animation.cancel())
+      layoutAnimations.clear()
     }
 
     prevPositionsRef.current = newPositions
-  }, [memberSlots])
+  }, [memberLayoutKey])
 
   return (
     <div
-      className={`flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans ${
+      className={`flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans @container ${
         panelStyle ? 'h-full min-h-0' : 'h-24'
       }`}
       style={panelStyle}
     >
-      <div className="flex-1 min-h-0 py-2.5 px-4 bg-[#1e1f25] flex items-center relative">
-        <div className="h-full w-full min-w-0 overflow-x-auto overflow-y-hidden room-scrollbar">
+      <div className="flex-1 min-h-0 py-2.5 px-3.5 bg-[#1e1f25] flex items-center relative gap-3">
+        {/* Fixed Zone at the Left: Google Meet Mic/Camera Dock */}
+        <div className="flex-shrink-0 flex items-center justify-center h-full">
+          <MeetControlsDock />
+        </div>
+
+        {/* Member Cards Area: isolated boundary with horizontal scrollbar */}
+        <div className="flex-1 h-full min-w-0 overflow-x-auto overflow-y-hidden room-scrollbar">
           <div className="flex h-full w-max min-w-full items-center justify-center gap-3.5 px-2">
             {memberSlots.map(({ member, isExiting, exitId }) => (
               <RoomMemberTransition

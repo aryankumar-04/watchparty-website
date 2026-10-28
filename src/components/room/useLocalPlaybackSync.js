@@ -88,10 +88,10 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
     showPlaybackToast('error', 'Playback issue', error?.message || 'The playback action could not be completed.')
   }, [showPlaybackToast])
 
-  const showOverlay = useCallback((text) => {
+  const showOverlay = useCallback((text, { type = 'text', userName = null } = {}) => {
     overlaySequenceRef.current += 1
     const id = overlaySequenceRef.current
-    setOverlay({ id, text })
+    setOverlay({ id, text, type, userName })
     if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current)
     overlayTimerRef.current = setTimeout(() => {
       overlayTimerRef.current = null
@@ -164,7 +164,18 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
   const handlePlaybackState = useCallback((payload) => {
     const previous = serverStateRef.current
     const remoteChange = describeRemoteChange(previous, payload)
-    if (remoteChange) showOverlay(remoteChange)
+    if (remoteChange) {
+      // Parse remote action text into typed overlay
+      const playedMatch = remoteChange.match(/^(.+) played$/)
+      const pausedMatch = remoteChange.match(/^(.+) paused$/)
+      const skipFwdMatch = remoteChange.match(/^(.+) skipped 10 seconds$/)
+      const skipBackMatch = remoteChange.match(/^(.+) skipped back 10 seconds$/)
+      if (playedMatch) showOverlay(remoteChange, { type: 'play', userName: playedMatch[1] })
+      else if (pausedMatch) showOverlay(remoteChange, { type: 'pause', userName: pausedMatch[1] })
+      else if (skipFwdMatch) showOverlay(remoteChange, { type: 'skipForward', userName: skipFwdMatch[1] })
+      else if (skipBackMatch) showOverlay(remoteChange, { type: 'skipBack', userName: skipBackMatch[1] })
+      else showOverlay(remoteChange, { type: 'text' })
+    }
     applyRemoteState(payload)
   }, [applyRemoteState, describeRemoteChange, showOverlay])
 
@@ -370,16 +381,16 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
           const played = video.play()
           if (played?.catch) played.catch(() => setTapToJoin(true))
         },
-        overlayText: 'Playing',
       })
+      showOverlay('Playing', { type: 'play' })
     } else {
       void runSyncedControl(sendPlaybackPause, {
         localApply: () => video.pause(),
-        overlayText: 'Paused',
       })
+      showOverlay('Paused', { type: 'pause' })
     }
     return true
-  }, [runSyncedControl])
+  }, [runSyncedControl, showOverlay])
 
   const seekTo = useCallback((position) => {
     const video = videoRef.current
@@ -398,13 +409,15 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
     if (!video) return false
     const target = clampPosition(video.currentTime + seconds, video.duration)
     const rounded = Math.round(seconds)
+    const skipType = rounded > 0 ? 'skipForward' : 'skipBack'
+    const overlayText = rounded > 0 ? `+${rounded} s` : `${rounded} s`
+    showOverlay(overlayText, { type: skipType })
     return runSyncedControl(() => sendPlaybackSkip(seconds), {
       localApply: () => {
         video.currentTime = target
       },
-      overlayText: rounded > 0 ? `+${rounded} s` : `${rounded} s`,
     })
-  }, [runSyncedControl])
+  }, [runSyncedControl, showOverlay])
 
   const setSpeed = useCallback((speed) => {
     return runSyncedControl(() => sendPlaybackSpeed(speed), {
@@ -443,11 +456,14 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
   const toggleFullscreen = useCallback(() => {
     const stage = stageRef.current
     if (!stage) return false
-    if (document.fullscreenElement === stage) {
+    const fullscreenTarget = stage.closest('.room-container') || stage
+    if (document.fullscreenElement === fullscreenTarget) {
       document.exitFullscreen?.().catch(() => {})
       return true
     }
-    if (stage.requestFullscreen) {
+    if (fullscreenTarget.requestFullscreen) {
+      fullscreenTarget.requestFullscreen().catch(() => {})
+    } else if (stage.requestFullscreen) {
       stage.requestFullscreen().catch(() => {})
     } else {
       const video = videoRef.current
@@ -505,7 +521,7 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
         const delta = key === 'ArrowRight' ? 10 : -10
         const video = videoRef.current
         if (video) video.currentTime = clampPosition(video.currentTime + delta, video.duration)
-        showOverlay(delta > 0 ? '+10 s' : '-10 s')
+        showOverlay(delta > 0 ? '+10 s' : '-10 s', { type: delta > 0 ? 'skipForward' : 'skipBack' })
         const pending = arrowSkipRef.current
         pending.delta += delta
         if (!pending.timer) {

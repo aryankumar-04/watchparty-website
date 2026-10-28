@@ -14,7 +14,7 @@ const MAX_SKIP_SECONDS = 60
 const MAX_CLOCK_SYNC_PAYLOAD_BYTES = 64
 const SPEED_STEPS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3])
 const ALLOWED_EXTENSIONS = Object.freeze([
-  'mp4', 'm4v', 'webm', 'ogg', 'ogv', 'mov', 'mkv', 'avi', 'mpg', 'mpeg', '3gp', 'ts',
+  'mp4', 'm4v', 'webm', 'ogg', 'ogv', 'mov', 'mkv', 'avi', 'mpg', 'mpeg', '3gp', 'ts', 'wmv', 'flv',
 ])
 const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g

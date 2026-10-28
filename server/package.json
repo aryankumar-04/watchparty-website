@@ -12,6 +12,7 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "firebase-admin": "^13.0.2",
+    "livekit-server-sdk": "^2.19.2",
     "socket.io": "^4.8.1"
   }
 }

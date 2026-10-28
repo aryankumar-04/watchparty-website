@@ -42,6 +42,32 @@ function mergeRooms(ownedRooms = [], joinedRooms = []) {
   })
 }
 
+async function copyRoomCodeToClipboard(roomCode) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(roomCode)
+      return
+    }
+  } catch {
+    // Fall back to the browser's copy command when Clipboard API access is blocked.
+  }
+
+  const textArea = document.createElement('textarea')
+  textArea.value = roomCode
+  textArea.setAttribute('readonly', '')
+  textArea.style.position = 'fixed'
+  textArea.style.left = '-9999px'
+  textArea.style.top = '0'
+  document.body.appendChild(textArea)
+  try {
+    textArea.select()
+    textArea.setSelectionRange(0, textArea.value.length)
+    if (!document.execCommand?.('copy')) throw new Error('Clipboard copy failed')
+  } finally {
+    textArea.remove()
+  }
+}
+
 export default function RoomsDashboard() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -386,6 +412,17 @@ export default function RoomsDashboard() {
     }
   }
 
+  const handleShareRoom = async (room) => {
+    const roomCode = room?.roomCode || room?.roomId || room?.id
+    try {
+      if (!roomCode) throw new Error('Room code is unavailable')
+      await copyRoomCodeToClipboard(String(roomCode))
+      setNavigationToast({ type: 'success', title: 'Copied', message: 'Room code copied to clipboard.' })
+    } catch {
+      setNavigationToast({ type: 'error', title: 'Copy failed', message: 'Could not copy the room code to the clipboard.' })
+    }
+  }
+
   // Refresh icon on dashboard: performs ONE server read on demand
   const handleRefresh = async () => {
     setIsRotating(true)
@@ -441,6 +478,7 @@ export default function RoomsDashboard() {
       key={room.roomCode || room.roomId || room.id}
       room={room}
       onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
+      onShare={handleShareRoom}
       onEdit={(r) => setRoomToEdit(r)}
       onDelete={(r) => setRoomToDelete(r)}
       onRemove={handleRemoveRoom}

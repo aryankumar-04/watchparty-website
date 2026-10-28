@@ -4,11 +4,11 @@ import { READ_WRITE_TIMEOUT_MS } from './networkUtils'
 const CHAT_DEBUG = Boolean(import.meta.env.VITE_CHAT_DEBUG)
 
 function resolvePlaybackServerUrl() {
+  if (import.meta.env.DEV) {
+    return ''
+  }
   const explicit = import.meta.env.VITE_CHAT_SERVER_URL
   if (explicit) return explicit.replace(/\/+$/, '')
-  if (import.meta.env.DEV && typeof window !== 'undefined') {
-    return `http://${window.location.hostname}:3001`
-  }
   console.error('[playback] VITE_CHAT_SERVER_URL is not set. Socket connections will fail in production.')
   return ''
 }
@@ -143,7 +143,7 @@ function addSocketListeners(session) {
   const { socket } = session
   session.handlers = {
     connect: () => {
-      if (CHAT_DEBUG) console.info('[playback] connected to', PLAYBACK_SERVER_URL)
+      if (CHAT_DEBUG) console.info('[playback] connected to', PLAYBACK_SERVER_URL || (typeof window !== 'undefined' ? window.location.origin : 'same-origin'))
       if (!session.active) {
         socket.disconnect()
         return
@@ -256,7 +256,7 @@ export function connectRoomPlayback({
       handlers: null,
       leaseId: 0,
     }
-    session.socket = io(PLAYBACK_SERVER_URL, {
+    session.socket = io(PLAYBACK_SERVER_URL || undefined, {
       autoConnect: false,
       reconnection: true,
       reconnectionAttempts: Infinity,

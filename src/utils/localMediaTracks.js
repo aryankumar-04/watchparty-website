@@ -27,7 +27,7 @@ export function createLocalTrackSession({ file, video, sourceUrl, onChange, onEr
       audioKnown,
       subtitlesKnown,
       audio: audioTracks.map(({ inputTrack, ...rest }) => rest),
-      subtitles: subtitleTracks.map(({ containerTrack, textTrack, ...rest }) => rest),
+      subtitles: subtitleTracks.map(({ containerTrack, ...rest }) => rest),
       selectedAudioId,
       selectedSubtitleId,
       engineActive: Boolean(engine?.active),
@@ -43,7 +43,7 @@ export function createLocalTrackSession({ file, video, sourceUrl, onChange, onEr
       textTrack = video.addTextTrack('subtitles', subtitleLabelFor(view) || 'Subtitles', normalizeLanguage(view.language) || '')
       textTrack.__wpTrackId = view.id
     }
-    textTrack.mode = selectedSubtitleId === view.id ? 'showing' : 'disabled'
+    textTrack.mode = selectedSubtitleId === view.id ? 'hidden' : 'disabled'
     view.textTrack = textTrack
     return textTrack
   }
@@ -182,7 +182,7 @@ export function createLocalTrackSession({ file, video, sourceUrl, onChange, onEr
     if (disposed) return
     selectedSubtitleId = id ?? null
     subtitleTracks.forEach((view) => {
-      if (view.textTrack) view.textTrack.mode = view.id === selectedSubtitleId ? 'showing' : 'disabled'
+      if (view.textTrack) view.textTrack.mode = view.id === selectedSubtitleId ? 'hidden' : 'disabled'
     })
     emit()
   }

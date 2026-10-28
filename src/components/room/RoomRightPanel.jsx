@@ -10,6 +10,7 @@ import {
 import { SlowModeSlider } from './RoomMembersSheet'
 import { SvgPower } from './RoomControls'
 import { REACTION_CLIENT_CONFIG, getDeviceReactionCap } from './reactionConfig'
+import { fetchKlipyGifs, getCachedTrendingGifs } from '../../services/klipyGifService'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgAddUser = ({ className = 'w-6 h-6' }) => (
@@ -99,12 +100,32 @@ const SvgSend = ({ className = 'w-5 h-5' }) => (
   </svg>
 )
 
-const SAMPLE_GIFS = [
-  { id: 'cat-dance', label: 'Cat Dance', url: '\u{1F431}\u{1F3AD}', text: '[GIF: Cat Dancing]' },
-  { id: 'popcorn', label: 'Eating Popcorn', url: '\u{1F37F}\u{1F964}', text: '[GIF: Eating Popcorn]' },
-  { id: 'hyped', label: 'Hyped Celebration', url: '\u{1F389}\u{1F973}', text: '[GIF: Hyped Celebration]' },
-  { id: 'mindblown', label: 'Mind Blown', url: '\u{1F92F}\u{2728}', text: '[GIF: Mind Blown]' },
-]
+function ChatGifImage({ src, alt }) {
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-black/20 text-xs text-white/55">GIF unavailable</div>
+  }
+  return (
+    <img
+      src={src}
+      alt={alt || 'Shared GIF'}
+      loading="lazy"
+      decoding="async"
+      onLoad={() => setLoaded(true)}
+      onError={() => setFailed(true)}
+      className={`block max-h-[min(40dvh,20rem)] max-w-full rounded-lg object-contain transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+    />
+  )
+}
+
+function KlipyPreviewImage({ src, alt }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return <div className="absolute inset-0 flex items-center justify-center bg-[#25272f] px-2 text-center text-xs text-white/55">GIF unavailable</div>
+  }
+  return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} className="h-full w-full object-cover transition-opacity duration-200 group-hover:opacity-80" />
+}
 
 function formatSlowModeCountdown(milliseconds) {
   const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000))
@@ -291,6 +312,8 @@ export default function RoomRightPanel({
   onSendReaction = () => ({ ok: true }),
   reactionBatch = null,
   onReactionError = () => {},
+  onSendGifMessage = () => {},
+  onGifError = () => {},
 }) {
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const roomAvatarKey = getRoomAvatarKey(room)
@@ -311,8 +334,23 @@ export default function RoomRightPanel({
   const activeFloatingCountRef = useRef(0)
   const reactionStripRef = useRef(null)
   const emojiButtonRef = useRef(null)
+  const gifButtonRef = useRef(null)
+  const gifPickerRef = useRef(null)
+  const gifPanelAreaRef = useRef(null)
+  const gifSearchRef = useRef(null)
+  const gifSearchTimerRef = useRef(null)
+  const gifCloseTimerRef = useRef(null)
+  const gifRequestIdRef = useRef(0)
+  const lastRequestedGifQueryRef = useRef('')
   const panelRef = useRef(null)
   const [showGifPicker, setShowGifPicker] = useState(false)
+  const [isGifPickerClosing, setIsGifPickerClosing] = useState(false)
+  const [gifSearch, setGifSearch] = useState('')
+  const [gifResults, setGifResults] = useState([])
+  const [isGifLoading, setIsGifLoading] = useState(false)
+  const [gifPanelError, setGifPanelError] = useState('')
+  const [gifPickerPosition, setGifPickerPosition] = useState(null)
+  const [gifCooldownSource, setGifCooldownSource] = useState('text')
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isRoomSettingsOpen, setIsRoomSettingsOpen] = useState(false)
   const [activeMessageMenu, setActiveMessageMenu] = useState(null)
@@ -325,6 +363,13 @@ export default function RoomRightPanel({
   const [isLoadingOlder, setIsLoadingOlder] = useState(false)
   const [feedAtBottom, setFeedAtBottom] = useState(true)
   const [newMessageCount, setNewMessageCount] = useState(0)
+  const isMobileLandscapeViewport = typeof window !== 'undefined' &&
+    window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches
+  const shouldPortalGifPicker = isMobile || isMobileLandscapeViewport
+  const latestOwnMessage = messages.reduce((latest, message) => {
+    if (message.senderUid !== currentUid) return latest
+    return !latest || Number(message.serverTimeMs) >= Number(latest.serverTimeMs) ? message : latest
+  }, null)
   const feedRef = useRef(null)
   const inputRef = useRef(null)
   const editInputRef = useRef(null)
@@ -381,6 +426,10 @@ export default function RoomRightPanel({
     const timer = window.setInterval(updateCooldown, 250)
     return () => window.clearInterval(timer)
   }, [cooldownUntilMs])
+
+  useEffect(() => {
+    if (latestOwnMessage) setGifCooldownSource(latestOwnMessage.type === 'gif' ? 'gif' : 'text')
+  }, [latestOwnMessage?.id, latestOwnMessage?.type])
 
   // Handle outside click and Escape key to close the top-right room options menu
   useEffect(() => {
@@ -558,10 +607,11 @@ export default function RoomRightPanel({
     if (e) e.preventDefault()
     if (!inputText.trim() || chatStatus !== 'joined' || cooldownRemainingMs > 0) return
     shouldRestoreInputFocusRef.current = true
+    setGifCooldownSource('text')
     onSendMessage(inputText)
     setInputText('')
     setIsReactionStripOpen(false)
-    setShowGifPicker(false)
+    closeGifPicker()
     inputRef.current?.focus({ preventScroll: true })
   }
 
@@ -785,10 +835,158 @@ export default function RoomRightPanel({
     }
   }, [reactionBatch, currentUid, isMobile, spawnFloatingReaction])
 
-  const handleSendGif = (gif) => {
-    setInputText((previous) => `${previous}${previous ? ' ' : ''}${gif.url} ${gif.text}`)
-    setShowGifPicker(false)
+  const closeGifPicker = useCallback(() => {
+    if (!showGifPicker) return
+    window.clearTimeout(gifSearchTimerRef.current)
+    gifRequestIdRef.current += 1
+    window.clearTimeout(gifCloseTimerRef.current)
+    setIsGifPickerClosing(true)
+    gifCloseTimerRef.current = window.setTimeout(() => {
+      setShowGifPicker(false)
+      setIsGifPickerClosing(false)
+      setGifPanelError('')
+    }, 150)
+  }, [showGifPicker])
+
+  useLayoutEffect(() => {
+    if (!showGifPicker || !shouldPortalGifPicker) {
+      setGifPickerPosition(null)
+      return undefined
+    }
+
+    const updatePosition = () => {
+      const button = gifButtonRef.current
+      const anchor = button?.closest('form')?.getBoundingClientRect() || button?.getBoundingClientRect()
+      const chatArea = gifPanelAreaRef.current?.getBoundingClientRect()
+      const rightPanel = isMobileLandscapeViewport ? panelRef.current?.getBoundingClientRect() : null
+      if (!anchor || !chatArea || (isMobileLandscapeViewport && !rightPanel)) return
+
+      const visualViewport = window.visualViewport
+      const viewport = {
+        left: visualViewport?.offsetLeft || 0,
+        top: visualViewport?.offsetTop || 0,
+        width: visualViewport?.width || window.innerWidth,
+        height: visualViewport?.height || window.innerHeight,
+      }
+      const rootFontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16
+      const margin = rootFontSize * 0.75
+      const gap = rootFontSize * 0.5
+      const isLandscape = isMobileLandscapeViewport
+      const sizeBounds = isLandscape ? rightPanel : chatArea
+      const areaLeft = Math.max(sizeBounds.left + margin, viewport.left + margin)
+      const areaRight = Math.min(sizeBounds.right - margin, viewport.left + viewport.width - margin)
+      const availableWidth = Math.max(0, areaRight - areaLeft)
+      const width = availableWidth * (isLandscape ? 1 : 0.76)
+      const left = isLandscape
+        ? areaLeft
+        : Math.min(
+            Math.max(anchor.right - margin - width, areaLeft),
+            areaRight - width,
+          )
+      const topLimit = isLandscape
+        ? viewport.top + margin
+        : Math.max(chatArea.top, viewport.top + margin)
+      const bottom = Math.min(
+        anchor.top - gap,
+        isLandscape ? rightPanel.bottom : chatArea.bottom,
+        viewport.top + viewport.height - margin,
+      )
+      const availableHeight = Math.max(0, bottom - topLimit)
+      const height = availableHeight * 0.92
+
+      setGifPickerPosition({ left, top: bottom - height, width, height })
+    }
+
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('orientationchange', updatePosition)
+    window.visualViewport?.addEventListener('resize', updatePosition)
+    window.visualViewport?.addEventListener('scroll', updatePosition)
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updatePosition)
+      : null
+    if (gifPanelAreaRef.current) resizeObserver?.observe(gifPanelAreaRef.current)
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('orientationchange', updatePosition)
+      window.visualViewport?.removeEventListener('resize', updatePosition)
+      window.visualViewport?.removeEventListener('scroll', updatePosition)
+      resizeObserver?.disconnect()
+    }
+  }, [showGifPicker, shouldPortalGifPicker, isMobileLandscapeViewport])
+
+  const loadGifResults = useCallback(async (query = '') => {
+    const normalizedQuery = String(query || '').trim().replace(/\s+/g, ' ')
+    lastRequestedGifQueryRef.current = normalizedQuery.toLocaleLowerCase()
+    const requestId = ++gifRequestIdRef.current
+    setIsGifLoading(true)
+    setGifPanelError('')
+    try {
+      const response = await fetchKlipyGifs({ query: normalizedQuery })
+      if (requestId !== gifRequestIdRef.current) return
+      setGifResults(response.gifs)
+      if (response.stale) {
+        setGifPanelError('Showing recently loaded GIFs while search is busy.')
+      }
+    } catch (error) {
+      if (requestId !== gifRequestIdRef.current) return
+      const message = error?.message || 'GIFs could not be loaded. Please try again.'
+      setGifPanelError(message)
+      onGifError(error, () => void loadGifResults(normalizedQuery))
+    } finally {
+      if (requestId === gifRequestIdRef.current) setIsGifLoading(false)
+    }
+  }, [onGifError])
+
+  const openGifPicker = () => {
+    window.clearTimeout(gifCloseTimerRef.current)
+    setIsGifPickerClosing(false)
+    setGifSearch('')
+    setGifResults([])
+    setGifPanelError('')
+    setShowGifPicker(true)
+    void loadGifResults('')
   }
+
+  const toggleGifPicker = () => {
+    if (showGifPicker && !isGifPickerClosing) closeGifPicker()
+    else openGifPicker()
+    setIsReactionStripOpen(false)
+  }
+
+  const handleSendGif = (gif) => {
+    if (!gif?.url || !isChatConnected || cooldownRemainingMs > 0) return
+    closeGifPicker()
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      onGifError(Object.assign(new Error("You're offline"), { code: 'network/offline' }))
+      return
+    }
+    setGifCooldownSource('gif')
+    onSendGifMessage(gif.url)
+  }
+
+  useEffect(() => {
+    if (!showGifPicker) return undefined
+    const handleOutsidePointer = (event) => {
+      if (gifPickerRef.current?.contains(event.target) || gifButtonRef.current?.contains(event.target)) return
+      closeGifPicker()
+    }
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') closeGifPicker()
+    }
+    document.addEventListener('pointerdown', handleOutsidePointer)
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointer)
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [showGifPicker, closeGifPicker])
+
+  useEffect(() => () => {
+    window.clearTimeout(gifSearchTimerRef.current)
+    window.clearTimeout(gifCloseTimerRef.current)
+    gifRequestIdRef.current += 1
+  }, [])
 
   const isChatConnected = chatStatus === 'joined'
   const isInputDisabled = !isChatConnected
@@ -1006,27 +1204,7 @@ export default function RoomRightPanel({
             </div>
 
             {/* Header Right Actions */}
-            <div className="flex items-center gap-1 text-white/70">
-              <button
-                type="button"
-                onClick={onDisconnect}
-                className="px-2.5 py-1.5 text-[#e66868] hover:text-[#ea7e7e] rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
-                title="Power off / Leave room"
-                aria-label="Power off / Leave room"
-              >
-                <SvgPower className="w-4 h-4 text-[#e66868]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onAddUser}
-                className="p-1.5 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
-                title="Invite friends"
-                aria-label="Invite friends"
-              >
-                <SvgAddUser className="w-6 h-6" />
-              </button>
-
+            <div className="flex items-center text-white/70">
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
@@ -1051,6 +1229,10 @@ export default function RoomRightPanel({
                     {/* 1. Add members */}
                     <button
                       type="button"
+                      onClick={() => {
+                        setIsMenuOpen(false)
+                        onAddUser?.()
+                      }}
                       className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[#57c95c] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>Add members</span>
@@ -1104,6 +1286,19 @@ export default function RoomRightPanel({
                       <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
                       </svg>
+                    </button>
+
+                    {/* Close room */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMenuOpen(false)
+                        onDisconnect?.()
+                      }}
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                    >
+                      <span>Close room</span>
+                      <SvgPower className="w-4 h-4 text-[#e66868] shrink-0 ml-3" />
                     </button>
 
                     {/* Divider */}
@@ -1163,7 +1358,7 @@ export default function RoomRightPanel({
       )}
 
       {/* 2. Main Content Body */}
-      <div className="flex-1 min-h-0 relative overflow-hidden">
+      <div ref={gifPanelAreaRef} className="flex-1 min-h-0 relative overflow-hidden">
         <section
           className={`absolute inset-0 flex flex-col overflow-hidden ${getTabPanelClassName('chat')}`}
           style={getTabPanelStyle('chat')}
@@ -1199,7 +1394,7 @@ export default function RoomRightPanel({
                   (!isOwnMessage || messageStatus === 'sent' || messageStatus === 'delivered')
                 const canActOnOwn = isOwnMessage && isConfirmedMessage &&
                   Date.now() - Number(msg.serverTimeMs) <= 15 * 60_000
-                const canEdit = canActOnOwn && !msg.editedAt
+                const canEdit = canActOnOwn && !msg.editedAt && msg.type !== 'gif'
                 const canDelete = canActOnOwn || (canModerateChat && !isOwnMessage && isConfirmedMessage)
                 const messageTime = Number.isFinite(Number(msg.serverTimeMs))
                   ? new Date(Number(msg.serverTimeMs)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
@@ -1276,6 +1471,14 @@ export default function RoomRightPanel({
                           <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
                         </div>
                       </div>
+                    ) : msg.type === 'gif' ? (
+                      <>
+                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{msg.name}</div>
+                        <div className="mt-1 flex max-w-full justify-start">
+                          <ChatGifImage src={msg.gifUrl} alt={`${msg.name || 'A room member'} shared a GIF`} />
+                        </div>
+                        <div className="mt-1 flex justify-end">{messageMeta}</div>
+                      </>
                     ) : (
                       <>
                         <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{msg.name}</div>
@@ -1374,25 +1577,103 @@ export default function RoomRightPanel({
         className={`relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'chat' ? '' : 'hidden'}`}
         aria-hidden={effectiveTab !== 'chat'}
       >
-          {/* Quick GIF Picker Popover */}
-          {showGifPicker && (
-            <div className="absolute bottom-full left-2 right-2 mb-2 p-3 bg-[#1e1f25] border border-white/10 rounded-xl shadow-2xl flex flex-col gap-2 z-30">
-              <span className="text-[11px] font-semibold text-white/50 uppercase tracking-wider">
-                Select Reaction GIF
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {SAMPLE_GIFS.map((gif) => (
-                  <button
-                    key={gif.id}
-                    type="button"
-                    onClick={() => handleSendGif(gif)}
-                    className="p-2 rounded-lg bg-white/5 hover:bg-[#a888ff]/20 border border-white/5 hover:border-[#a888ff]/40 flex items-center gap-2 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="text-xl">{gif.url}</span>
-                    <span className="text-xs font-semibold text-white">{gif.label}</span>
-                  </button>
-                ))}
+          {/* KLIPY GIF picker */}
+          {showGifPicker && ((picker) => (
+            shouldPortalGifPicker
+              ? createPortal(picker, document.fullscreenElement || document.body)
+              : picker
+          ))(
+            <div
+              ref={gifPickerRef}
+              role="dialog"
+              aria-label="Choose a GIF"
+              aria-busy={isGifLoading}
+              className={`klipy-gif-picker ${shouldPortalGifPicker ? 'fixed z-[9999]' : 'absolute bottom-full right-2 z-50 mb-2'} flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#1e1f25] p-3 shadow-2xl ${isGifPickerClosing ? 'klipy-gif-picker--closing' : 'klipy-gif-picker--opening'}`}
+              style={shouldPortalGifPicker
+                ? {
+                    left: `${gifPickerPosition?.left ?? 0}px`,
+                    top: `${gifPickerPosition?.top ?? 0}px`,
+                    width: `${gifPickerPosition?.width ?? 0}px`,
+                    height: `${gifPickerPosition?.height ?? 0}px`,
+                    maxHeight: 'none',
+                    right: 'auto',
+                    bottom: 'auto',
+                    margin: 0,
+                  }
+                : {
+                    width: 'min(calc(100% - 1rem), 22rem, 42dvh)',
+                    height: 'min(55dvh, 28rem)',
+                    maxHeight: 'calc(100dvh - env(safe-area-inset-top) - 5rem)',
+                  }}
+            >
+              <div className="flex shrink-0 items-center gap-2 rounded-lg border border-white/10 bg-[#17181c] px-3 py-2">
+                <input
+                  ref={gifSearchRef}
+                  type="search"
+                  value={gifSearch}
+                  onChange={(event) => {
+                    const query = event.target.value
+                    const normalizedQuery = String(query || '').trim().replace(/\s+/g, ' ')
+                    setGifSearch(query)
+                    window.clearTimeout(gifSearchTimerRef.current)
+                    if (!normalizedQuery) {
+                      lastRequestedGifQueryRef.current = ''
+                      gifRequestIdRef.current += 1
+                      setIsGifLoading(false)
+                      const cachedTrending = getCachedTrendingGifs()
+                      if (cachedTrending) {
+                        setGifResults(cachedTrending.gifs)
+                        setGifPanelError(cachedTrending.stale ? 'Showing recently loaded GIFs while search is busy.' : '')
+                      } else {
+                        void loadGifResults('')
+                      }
+                      return
+                    }
+                    const queryKey = normalizedQuery.toLocaleLowerCase()
+                    if (queryKey === lastRequestedGifQueryRef.current) return
+                    gifSearchTimerRef.current = window.setTimeout(() => void loadGifResults(normalizedQuery), 300)
+                  }}
+                  placeholder="Search KLIPY"
+                  aria-label="Search KLIPY GIFs"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/40"
+                />
               </div>
+
+              <div className="room-scrollbar mt-3 min-h-0 flex-1 overflow-y-auto pr-1" aria-live="polite">
+                {isGifLoading ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {Array.from({ length: 8 }, (_, index) => (
+                      <div key={index} className="aspect-video animate-pulse rounded-lg bg-white/[0.08]" />
+                    ))}
+                  </div>
+                ) : gifResults.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    {gifResults.map((gif) => (
+                      <button
+                        key={gif.id}
+                        type="button"
+                        onClick={() => handleSendGif(gif)}
+                        disabled={!isChatConnected || cooldownRemainingMs > 0}
+                        title={`Send ${gif.title || 'GIF'}`}
+                        aria-label={`Send ${gif.title || 'GIF'}`}
+                        className="group relative aspect-video overflow-hidden rounded-lg border border-white/10 bg-black/20 transition-colors hover:border-[#a888ff]/70 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <KlipyPreviewImage src={gif.url} alt={gif.title || 'GIF'} />
+                      </button>
+                    ))}
+                  </div>
+                ) : gifPanelError ? (
+                  <div className="flex h-full items-center justify-center px-4 text-center text-sm leading-relaxed text-white/65">{gifPanelError}</div>
+                ) : gifSearch.trim() ? (
+                  <div className="flex h-full items-center justify-center text-sm text-white/55">No GIFs found</div>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-sm text-white/45">No GIFs found</div>
+                )}
+              </div>
+
+              {gifPanelError && gifResults.length > 0 && (
+                <div className="mt-2 shrink-0 text-center text-xs text-white/50">{gifPanelError}</div>
+              )}
             </div>
           )}
 
@@ -1414,22 +1695,23 @@ export default function RoomRightPanel({
             />
 
             <div className="flex items-center gap-2 text-white/50 flex-shrink-0 ml-3">
-              {/* GIF Button with exact SVG */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowGifPicker(!showGifPicker)
-                  setIsReactionStripOpen(false)
-                }}
-                className={`px-2 py-1.5 rounded transition-colors cursor-pointer flex items-center justify-center ${
-                  showGifPicker
-                    ? 'bg-[#a888ff] text-black'
-                    : 'hover:text-white hover:bg-white/[0.08]'
-                }`}
-                title="Choose a GIF"
-              >
-                <SvgGif className="w-5 h-3.5 fill-current" />
-              </button>
+              {/* GIF button or the shared slow-mode countdown after sending a GIF */}
+              {cooldownRemainingMs > 0 && gifCooldownSource === 'gif' ? (
+                <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">{cooldownCountdown}</span>
+              ) : (
+                <button
+                  ref={gifButtonRef}
+                  type="button"
+                  onClick={toggleGifPicker}
+                  disabled={cooldownRemainingMs > 0}
+                  className={`px-2 py-1.5 rounded transition-colors cursor-pointer flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${showGifPicker ? 'bg-[#a888ff] text-black' : 'hover:text-white hover:bg-white/[0.08]'}`}
+                  title="Choose a GIF"
+                  aria-label="Choose a GIF"
+                  aria-expanded={showGifPicker}
+                >
+                  <SvgGif className="w-5 h-3.5 fill-current" />
+                </button>
+              )}
 
               {/* Reaction Button & Strip Container */}
               <div className="relative flex items-center justify-center">
@@ -1467,7 +1749,7 @@ export default function RoomRightPanel({
                   type="button"
                   onClick={() => {
                     setIsReactionStripOpen((prev) => !prev)
-                    setShowGifPicker(false)
+                    closeGifPicker()
                   }}
                   className={`p-1.5 rounded transition-all cursor-pointer ${
                     isReactionStripOpen
@@ -1482,7 +1764,7 @@ export default function RoomRightPanel({
               </div>
 
               {/* Cooldown countdown, or the Send Arrow Button with exact SVG (all views) */}
-              {cooldownRemainingMs > 0 ? (
+              {cooldownRemainingMs > 0 && gifCooldownSource !== 'gif' ? (
                 <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">
                   {cooldownCountdown}
                 </span>

@@ -291,23 +291,33 @@ export function LiveKitCallProvider({
       setConnecting(false)
       setConnected(false)
       setDisconnected(true)
-      if (import.meta.env.DEV) console.error('[livekit] Connect failure:', err)
+      console.warn('[livekit] Connect failure:', {
+        code: err?.code || 'server_error',
+        message: err?.message,
+      })
 
       let title = 'Call unavailable'
-      let message = err?.message || 'Could not connect to the video/audio call service.'
+      let message = 'Could not connect to the video/audio call service.'
 
-      if (err?.code === 'cors-or-network-error') {
-        title = 'Call connection failed'
-        message = 'Could not reach the call server. Please ensure the backend server is running.'
-      } else if (err?.code === 'rate-limited' || err?.status === 429) {
+      const code = err?.code || ''
+      if (code === 'not_a_member' || code === 'not-in-room' || err?.status === 403) {
+        title = 'Room access error'
+        message = 'You are not recognized as a member of this room yet. Click Rejoin to retry.'
+      } else if (code === 'rate_limited' || code === 'rate-limited' || err?.status === 429) {
         title = 'Too many attempts'
         message = 'Too many token requests. Please wait a moment and try again.'
-      } else if (err?.code === 'not-in-room' || err?.status === 403) {
-        title = 'Room access error'
-        message = 'You are not recognized as a member of this room.'
-      } else if (err?.code === 'not-logged-in' || err?.status === 401) {
+      } else if (code === 'token_expired' || code === 'token-expired') {
+        title = 'Session expired'
+        message = 'Your session expired. Reconnecting…'
+      } else if (code === 'token_invalid' || code === 'token-invalid' || code === 'not-logged-in' || err?.status === 401) {
         title = 'Authentication failed'
         message = 'Please refresh or sign in again.'
+      } else if (code === 'room_not_found') {
+        title = 'Room not found'
+        message = 'This room could not be found.'
+      } else {
+        title = 'Call connection failed'
+        message = 'Could not connect to the call service. Click Rejoin to retry.'
       }
 
       onToastRef.current?.({

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { FieldPath } from 'firebase-admin/firestore'
 import { createReactionServer } from './reactionServer.js'
+import { logRejectionWarn } from './diagnostics.js'
 
 const MESSAGE_LIMIT = 400
 const BATCH_MESSAGE_LIMIT = 50
@@ -583,7 +584,10 @@ async function getRoomProfile(room, uid) {
 async function verifyRoomAccess(firestore, uid, code) {
   const roomRef = firestore.collection('roomCodes').doc(code)
   const roomSnapshot = await roomRef.get()
-  if (!roomSnapshot.exists) throw createError('room-not-found', 'This room could not be found.')
+  if (!roomSnapshot.exists) {
+    logRejectionWarn('room_not_found', code, uid)
+    throw createError('room_not_found', 'This room could not be found.')
+  }
   const roomData = roomSnapshot.data() || {}
   const ownerUid = roomData.uid || roomData.ownerUid
   const roomId = roomData.roomId || roomData.id
@@ -599,15 +603,17 @@ async function verifyRoomAccess(firestore, uid, code) {
     if (ownerRoomSnapshot?.exists && (!ownerRoomData.roomCode || ownerRoomData.roomCode === code)) {
       return { roomData, roomRef }
     }
-    throw createError('room-not-authorized', 'Your account no longer has access to this room.')
+    logRejectionWarn('not_a_member', code, uid)
+    throw createError('not_a_member', 'Your account no longer has access to this room.')
   }
 
   const joinedSnapshot = await firestore.collection('users').doc(uid).collection('joinedRooms').doc(code).get()
   if (!joinedSnapshot.exists) {
+    logRejectionWarn('not_a_member', code, uid)
     if (roomData.visibility === 'private') {
-      throw createError('room-private', 'This room is private and your account has not joined it.')
+      throw createError('not_a_member', 'This room is private and your account has not joined it.')
     }
-    throw createError('room-not-authorized', 'This room is not in your account. Add it before joining.')
+    throw createError('not_a_member', 'This room is not in your account. Add it before joining.')
   }
   return { roomData, roomRef }
 }
@@ -723,10 +729,11 @@ function removeSocketFromRoom(socket, { suppressLastLeave = false } = {}) {
 }
 
 function normalizeRoomCode(value) {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) {
-    throw createError('invalid-room-code', 'The room code is invalid.')
+  const normalized = String(value || '').trim()
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(normalized)) {
+    throw createError('room_not_found', 'The room code is invalid.')
   }
-  return value
+  return normalized
 }
 
 export function createChatServer({ io, firestore, realtimeDatabase, log = console.error }) {
@@ -1001,7 +1008,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         }
         // Retry the presence check to handle the race where the browser is
         // still writing its roomMembers entry (slower in production).
-        const PRESENCE_CHECK_RETRIES = 3
+        const PRESENCE_CHECK_RETRIES = 5
         const PRESENCE_CHECK_DELAY_MS = 1000
         let memberExists = false
         for (let attempt = 0; attempt < PRESENCE_CHECK_RETRIES; attempt++) {
@@ -1015,8 +1022,8 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           }
         }
         if (!memberExists) {
-          if (CHAT_DEBUG) log(`Join rejected: roomMembers/${code}/${uid} not found after ${PRESENCE_CHECK_RETRIES} attempts`)
-          throw createError('not-in-room', 'Your room presence is not active. Rejoin the room and try again.')
+          logRejectionWarn('not_a_member', code, uid)
+          throw createError('not_a_member', 'Your room presence is not active. Rejoin the room and try again.')
         }
         const membersSnapshot = await realtimeDatabase.ref(`roomMembers/${code}`).get()
         const presentMemberCount = Object.keys(membersSnapshot.val() || {}).length
@@ -1087,6 +1094,12 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         }
       } catch (error) {
         if (joiningRoom && socket.data.chatRoomCode) removeSocketFromRoom(socket)
+        const reasonCode = error?.code || 'server_error'
+        if (reasonCode === 'room_not_found') {
+          logRejectionWarn('room_not_found', payload?.roomCode || 'none', socket.data.uid)
+        } else if (reasonCode !== 'not_a_member' && reasonCode !== 'room-full') {
+          logRejectionWarn('firebase_admin_error', payload?.roomCode || 'none', socket.data.uid, error?.message)
+        }
         acknowledge(errorPayload(error))
       }
     })

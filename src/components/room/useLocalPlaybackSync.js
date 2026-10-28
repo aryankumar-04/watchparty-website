@@ -85,7 +85,24 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
   }, [])
 
   const showPlaybackError = useCallback((error) => {
-    showPlaybackToast('error', 'Playback issue', error?.message || 'The playback action could not be completed.')
+    const code = error?.code || ''
+    let message = ''
+    if (code === 'not_a_member' || code === 'not-in-room') {
+      message = 'You are not recognized as a member of this room yet. Rejoin to retry.'
+    } else if (code === 'token_expired' || code === 'token-expired') {
+      message = 'Your session expired. Reconnecting…'
+    } else if (code === 'token_invalid' || code === 'invalid-token') {
+      message = 'Your sign-in token is invalid. Please sign in again.'
+    } else if (code === 'origin_not_allowed') {
+      message = 'Connection not allowed from this address.'
+    } else if (code === 'room_not_found') {
+      message = 'This room could not be found.'
+    } else if (code === 'network/timeout' || code === 'server-reconnecting' || code === 'server_error') {
+      message = 'Connecting to playback server…'
+    } else {
+      message = error?.message || 'The playback action could not be completed.'
+    }
+    showPlaybackToast('error', 'Playback issue', message)
   }, [showPlaybackToast])
 
   const showOverlay = useCallback((text, { type = 'text', userName = null } = {}) => {

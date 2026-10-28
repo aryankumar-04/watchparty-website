@@ -15,7 +15,7 @@ function resolveChatServerUrl() {
 
 const CHAT_SERVER_URL = resolveChatServerUrl()
 const JOIN_ACK_TIMEOUT_MS = 30_000
-const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 10_000
+const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 90_000
 const TEMPORARY_PRESENCE_RETRY_INTERVAL_MS = 1000
 const TOKEN_REFRESH_RETRY_INTERVAL_MS = 5000
 const DELETE_CLEANUP_TIMEOUT_MS = 130_000
@@ -69,36 +69,44 @@ function attemptJoin(session) {
   session.callbacks.onState?.('connecting')
   session.socket.timeout(JOIN_ACK_TIMEOUT_MS).emit('chat:join', { roomCode: session.roomCode }, (timeoutError, response) => {
     if (!session.active || session.permanentLeave) return
+    const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
     if (timeoutError) {
       session.joined = false
       session.callbacks.onState?.('connecting')
-      reportError(session, makeChatError('network/timeout', 'The chat server is taking longer than expected. Reconnecting…'))
+      console.warn('[chat] chat:join timeout, waking or reconnecting:', { transport })
+      reportError(session, makeChatError('network/timeout', 'Connecting to chat server…'))
       if (!session.joinRetryTimer) {
         session.joinRetryTimer = setTimeout(() => {
           session.joinRetryTimer = null
           attemptJoin(session)
-        }, 1000)
+        }, 1500)
       }
       return
     }
     if (!response?.ok) {
-      if (response?.code === 'not-in-room') {
+      const code = response?.code || 'chat-error'
+      console.warn('[chat] chat:join rejected by server:', { code, transport, message: response?.message })
+      const isNotMember = code === 'not_a_member' || code === 'not-in-room' || code === 'room-not-authorized'
+      if (isNotMember) {
         if (session.presenceRetryStartedAt == null) session.presenceRetryStartedAt = Date.now()
         if (Date.now() - session.presenceRetryStartedAt < TEMPORARY_PRESENCE_RETRY_WINDOW_MS) {
           session.callbacks.onState?.('connecting')
+          const attemptNum = session.presenceRetryCount || 0
+          session.presenceRetryCount = attemptNum + 1
+          const delay = Math.min(4000, 1000 * Math.pow(1.3, attemptNum))
           if (!session.presenceRetryTimer) {
             session.presenceRetryTimer = setTimeout(() => {
               session.presenceRetryTimer = null
               attemptJoin(session)
-            }, TEMPORARY_PRESENCE_RETRY_INTERVAL_MS)
+            }, delay)
           }
           return
         }
-        receiveForcedLeave(session, { reason: 'removed', message: 'Your room presence is no longer active.' })
+        receiveForcedLeave(session, { reason: 'removed', message: 'You are not recognized as a member of this room.' })
         return
       }
-      if (response?.code === 'room-not-found') {
-        receiveForcedLeave(session, { reason: 'room-deleted', message: response.message })
+      if (code === 'room_not_found' || code === 'room-not-found') {
+        receiveForcedLeave(session, { reason: 'room-deleted', message: response.message || 'This room could not be found.' })
         return
       }
       settleJoinFailure(session, response)
@@ -107,6 +115,7 @@ function attemptJoin(session) {
 
     clearSessionTimers(session)
     session.presenceRetryStartedAt = null
+    session.presenceRetryCount = 0
     session.joined = true
     session.clientTempIdPrefix = response.clientTempIdPrefix || 'message'
     session.lastReportedError = null
@@ -145,7 +154,9 @@ function addSocketListeners(session) {
       attemptJoin(session)
     },
     connectError: (cause) => {
-      if (CHAT_DEBUG) console.warn('[chat] connect_error', cause?.message, cause?.data)
+      const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
+      const code = cause?.data?.code || 'server_reconnecting'
+      console.warn('[chat] connect_error:', { code, message: cause?.message, transport })
       if (!session.active || session.permanentLeave) return
       if (session.authRefreshFailed) {
         session.authRefreshFailed = false
@@ -158,18 +169,25 @@ function addSocketListeners(session) {
         }
         return
       }
-      const code = cause?.data?.code || 'server-reconnecting'
-      if (code === 'token-expired') {
+      if (code === 'token_expired' || code === 'token-expired') {
         session.forceTokenRefresh = true
         session.callbacks.onState?.('reconnecting')
-        reportError(session, makeChatError(code, cause?.data?.reason || cause.message))
+        reportError(session, makeChatError('token_expired', cause?.data?.reason || cause.message))
+        socket.connect()
         return
       }
-      if (code === 'invalid-token') {
+      if (code === 'token_invalid' || code === 'invalid-token') {
+        if (!session.tokenRefreshAttempted) {
+          session.tokenRefreshAttempted = true
+          session.forceTokenRefresh = true
+          session.callbacks.onState?.('reconnecting')
+          socket.connect()
+          return
+        }
         session.permanentLeave = true
         socket.disconnect()
         session.callbacks.onState?.('error')
-        reportError(session, makeChatError(code, cause?.data?.reason || cause.message))
+        reportError(session, makeChatError('token_invalid', cause?.data?.reason || cause.message))
         return
       }
       session.callbacks.onState?.('connecting')
@@ -315,6 +333,7 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
     }
     session.socket = io(CHAT_SERVER_URL || undefined, {
       autoConnect: false,
+      transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,

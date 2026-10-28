@@ -8,15 +8,17 @@ import { initializeFirebaseAdmin, isFirebaseAdminInitialized } from './firebase.
 import { createChatServer } from './chatServer.js'
 import { createPlaybackServer } from './playbackServer.js'
 import { createLiveKitTokenHandler } from './livekitToken.js'
+import { logRejectionWarn } from './diagnostics.js'
 
 const PORT = Number(process.env.PORT) || 3001
 const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 const IS_DEVELOPMENT = process.env.NODE_ENV !== 'production'
 
 // Support comma-separated list of origins so both the Render URL and localhost work.
+// Normalized: trim, remove trailing slashes, and lowercase.
 const configuredOrigins = (process.env.FRONTEND_ORIGIN || '')
   .split(',')
-  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .map((origin) => origin.trim().replace(/\/+$/, '').toLowerCase())
   .filter(Boolean)
 
 const FRONTEND_ORIGINS = new Set(
@@ -42,7 +44,7 @@ function isPrivateIpv4(hostname) {
 
 function isAllowedFrontendOrigin(origin) {
   if (!origin) return true
-  const normalized = origin.trim().replace(/\/+$/, '')
+  const normalized = origin.trim().replace(/\/+$/, '').toLowerCase()
   if (FRONTEND_ORIGINS.has(normalized)) return true
   if (!IS_DEVELOPMENT) return false
 
@@ -60,7 +62,7 @@ function isAllowedFrontendOrigin(origin) {
 
 function allowFrontendOrigin(origin, callback) {
   if (isAllowedFrontendOrigin(origin)) return callback(null, true)
-  if (CHAT_DEBUG) console.warn(`[cors] Rejected origin: ${origin}`)
+  logRejectionWarn('origin_not_allowed', 'none', 'none', origin ? origin.trim().replace(/\/+$/, '').toLowerCase() : 'none')
   return callback(null, false)
 }
 
@@ -98,8 +100,10 @@ app.use((err, _request, response, next) => {
     return next(err)
   }
   cors(corsOptions)(_request, response, () => {
+    const code = err.code || 'server_error'
     response.status(err.status || 500).json({
-      error: err.code || 'server-error',
+      error: code,
+      code,
       message: err.message || 'An unexpected error occurred.',
     })
   })
@@ -108,37 +112,40 @@ app.use((err, _request, response, next) => {
 const httpServer = createServer(app)
 const io = new Server(httpServer, {
   cors: corsOptions,
+  transports: ['polling', 'websocket'],
   connectTimeout: 65_000,
   pingInterval: 25_000,
-  pingTimeout: 20_000,
+  pingTimeout: 60_000,
 })
 
 io.use((socket, next) => {
   const origin = socket.handshake.headers.origin
   if (isAllowedFrontendOrigin(origin)) return next()
-  if (CHAT_DEBUG) console.warn(`[socket.io] Rejected origin in handshake: ${origin}`)
-  return next(new Error('This origin is not allowed to access the chat server.'))
+  logRejectionWarn('origin_not_allowed', 'none', 'none', origin ? origin.trim().replace(/\/+$/, '').toLowerCase() : 'none')
+  const error = new Error('This origin is not allowed to access the chat server.')
+  error.data = { code: 'origin_not_allowed', reason: 'This origin is not allowed to access the chat server.' }
+  return next(error)
 })
 
 io.use(async (socket, next) => {
   const token = socket.handshake.auth?.token
   if (!token || typeof token !== 'string') {
-    if (CHAT_DEBUG) console.warn('[socket.io] Connection without token from', socket.handshake.headers.origin)
+    logRejectionWarn('token_missing', 'none', 'none')
     const error = new Error('A Firebase sign-in token is required.')
-    error.data = { code: 'invalid-token', reason: 'A Firebase sign-in token is required.' }
+    error.data = { code: 'token_missing', reason: 'A Firebase sign-in token is required.' }
     return next(error)
   }
   try {
     const decoded = await auth.verifyIdToken(token)
-    if (CHAT_DEBUG) console.info(`[socket.io] Token verified for uid=${decoded.uid}`)
     socket.data.uid = decoded.uid
     return next()
   } catch (cause) {
-    const code = cause?.code === 'auth/id-token-expired' ? 'token-expired' : 'invalid-token'
-    const reason = code === 'token-expired'
+    const isExpired = cause?.code === 'auth/id-token-expired'
+    const code = isExpired ? 'token_expired' : 'token_invalid'
+    const reason = isExpired
       ? 'Your sign-in expired. Reconnect to refresh your session.'
       : 'Your sign-in token is invalid. Sign in again and retry.'
-    if (CHAT_DEBUG) console.warn(`[socket.io] Token verification failed: ${code} - ${cause?.message}`)
+    logRejectionWarn(code, 'none', 'none')
     const error = new Error(reason)
     error.data = { code, reason }
     return next(error)

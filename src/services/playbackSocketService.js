@@ -15,7 +15,7 @@ function resolvePlaybackServerUrl() {
 
 const PLAYBACK_SERVER_URL = resolvePlaybackServerUrl()
 const JOIN_ACK_TIMEOUT_MS = 30_000
-const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 10_000
+const TEMPORARY_PRESENCE_RETRY_WINDOW_MS = 90_000
 const TEMPORARY_PRESENCE_RETRY_INTERVAL_MS = 1000
 const CLOCK_SYNC_SAMPLES = 5
 const CLOCK_SYNC_SAMPLE_GAP_MS = 120
@@ -90,28 +90,36 @@ function attemptJoin(session) {
   session.callbacks.onState?.('connecting')
   session.socket.timeout(JOIN_ACK_TIMEOUT_MS).emit('playback:join', { roomCode: session.roomCode }, (timeoutError, response) => {
     if (!session.active) return
+    const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
     if (timeoutError) {
       session.joined = false
       session.callbacks.onState?.('connecting')
-      reportError(session, makePlaybackError('network/timeout', 'The playback server is taking longer than expected. Reconnecting…'))
+      console.warn('[playback] playback:join timeout, waking or reconnecting:', { transport })
+      reportError(session, makePlaybackError('network/timeout', 'Connecting to playback server…'))
       if (!session.joinRetryTimer) {
         session.joinRetryTimer = setTimeout(() => {
           session.joinRetryTimer = null
           attemptJoin(session)
-        }, 1000)
+        }, 1500)
       }
       return
     }
     if (!response?.ok) {
-      if (response?.code === 'not-in-room') {
+      const code = response?.code || 'playback-error'
+      console.warn('[playback] playback:join rejected by server:', { code, transport, message: response?.message })
+      const isNotMember = code === 'not_a_member' || code === 'not-in-room'
+      if (isNotMember) {
         if (session.presenceRetryStartedAt == null) session.presenceRetryStartedAt = Date.now()
         if (Date.now() - session.presenceRetryStartedAt < TEMPORARY_PRESENCE_RETRY_WINDOW_MS) {
           session.callbacks.onState?.('connecting')
+          const attemptNum = session.presenceRetryCount || 0
+          session.presenceRetryCount = attemptNum + 1
+          const delay = Math.min(4000, 1000 * Math.pow(1.3, attemptNum))
           if (!session.presenceRetryTimer) {
             session.presenceRetryTimer = setTimeout(() => {
               session.presenceRetryTimer = null
               attemptJoin(session)
-            }, TEMPORARY_PRESENCE_RETRY_INTERVAL_MS)
+            }, delay)
           }
           return
         }
@@ -119,13 +127,14 @@ function attemptJoin(session) {
       session.joined = false
       session.callbacks.onState?.('error')
       reportError(session, makePlaybackError(
-        response?.code || 'playback-error',
+        code,
         response?.message || 'The playback connection could not be established.',
       ))
       return
     }
     clearSessionTimers(session)
     session.presenceRetryStartedAt = null
+    session.presenceRetryCount = 0
     session.joined = true
     session.lastReportedError = null
     session.callbacks.onJoined?.({
@@ -153,17 +162,26 @@ function addSocketListeners(session) {
       attemptJoin(session)
     },
     connectError: (cause) => {
-      if (CHAT_DEBUG) console.warn('[playback] connect_error', cause?.message, cause?.data)
+      const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
+      const code = cause?.data?.code || 'server_reconnecting'
+      console.warn('[playback] connect_error:', { code, message: cause?.message, transport })
       if (!session.active) return
-      const code = cause?.data?.code || 'server-reconnecting'
-      if (code === 'token-expired') {
+      if (code === 'token_expired' || code === 'token-expired') {
         session.forceTokenRefresh = true
         session.callbacks.onState?.('reconnecting')
+        socket.connect()
         return
       }
-      if (code === 'invalid-token') {
+      if (code === 'token_invalid' || code === 'invalid-token') {
+        if (!session.tokenRefreshAttempted) {
+          session.tokenRefreshAttempted = true
+          session.forceTokenRefresh = true
+          session.callbacks.onState?.('reconnecting')
+          socket.connect()
+          return
+        }
         session.callbacks.onState?.('error')
-        reportError(session, makePlaybackError(code, cause?.data?.reason || 'Your sign-in token is invalid.'))
+        reportError(session, makePlaybackError('token_invalid', cause?.data?.reason || 'Your sign-in token is invalid.'))
         return
       }
       session.callbacks.onState?.('connecting')
@@ -258,6 +276,7 @@ export function connectRoomPlayback({
     }
     session.socket = io(PLAYBACK_SERVER_URL || undefined, {
       autoConnect: false,
+      transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,

@@ -1,4 +1,5 @@
 import { AccessToken } from 'livekit-server-sdk'
+import { logRejectionWarn } from './diagnostics.js'
 
 // In-memory sliding window rate limiter: max 15 requests per 60 seconds per key (uid or IP)
 const rateLimitMap = new Map()
@@ -41,18 +42,23 @@ export function createLiveKitTokenHandler({ auth, realtimeDatabase, log = consol
     const apiSecret = process.env.LIVEKIT_API_SECRET
 
     if (!livekitUrl || !apiKey || !apiSecret) {
-      log('[livekit] Error: Missing LIVEKIT_URL, LIVEKIT_API_KEY, or LIVEKIT_API_SECRET environment variables.')
+      logRejectionWarn('server_error', 'none', 'none', 'LiveKit environment variables missing')
       return res.status(500).json({
-        error: 'server-config-error',
+        error: 'server_error',
+        code: 'server_error',
         message: 'LiveKit server configuration is incomplete.',
       })
     }
 
     const authHeader = req.headers.authorization
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : req.body?.idToken
+    const roomCode = String(req.body?.roomCode || '').trim()
+
     if (!token || typeof token !== 'string') {
+      logRejectionWarn('token_missing', roomCode || 'none', 'none')
       return res.status(401).json({
-        error: 'not-logged-in',
+        error: 'token_missing',
+        code: 'token_missing',
         message: 'A valid Firebase sign-in token is required.',
       })
     }
@@ -61,18 +67,21 @@ export function createLiveKitTokenHandler({ auth, realtimeDatabase, log = consol
     try {
       decoded = await auth.verifyIdToken(token)
     } catch (cause) {
-      const code = cause?.code === 'auth/id-token-expired' ? 'token-expired' : 'invalid-token'
-      const reason = code === 'token-expired'
+      const isExpired = cause?.code === 'auth/id-token-expired'
+      const code = isExpired ? 'token_expired' : 'token_invalid'
+      const reason = isExpired
         ? 'Your sign-in expired. Reconnect to refresh your session.'
         : 'Your sign-in token is invalid.'
-      return res.status(401).json({ error: code, message: reason })
+      logRejectionWarn(code, roomCode || 'none', 'none')
+      return res.status(401).json({ error: code, code, message: reason })
     }
 
     const uid = decoded.uid
-    const roomCode = String(req.body?.roomCode || '').trim()
     if (!roomCode) {
+      logRejectionWarn('room_not_found', 'none', uid)
       return res.status(400).json({
-        error: 'invalid-room',
+        error: 'room_not_found',
+        code: 'room_not_found',
         message: 'Room code is required to request a call token.',
       })
     }
@@ -80,16 +89,18 @@ export function createLiveKitTokenHandler({ auth, realtimeDatabase, log = consol
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown'
     const rateLimitKey = `${uid}:${clientIp}`
     if (isRateLimited(rateLimitKey)) {
+      logRejectionWarn('rate_limited', roomCode, uid)
       return res.status(429).json({
-        error: 'rate-limited',
+        error: 'rate_limited',
+        code: 'rate_limited',
         message: 'Too many token requests. Please wait a moment and try again.',
       })
     }
 
     // Verify user is an active member in Realtime Database roomMembers/${roomCode}/${uid}
-    // Retry up to 3 times to account for in-flight presence handshake
-    const PRESENCE_CHECK_RETRIES = 3
-    const PRESENCE_CHECK_DELAY_MS = 600
+    // Retry up to 5 times to account for in-flight presence handshake
+    const PRESENCE_CHECK_RETRIES = 5
+    const PRESENCE_CHECK_DELAY_MS = 1000
     let memberExists = false
 
     try {
@@ -104,16 +115,19 @@ export function createLiveKitTokenHandler({ auth, realtimeDatabase, log = consol
         }
       }
     } catch (dbError) {
-      log(`[livekit] Error verifying room presence for uid=${uid}: ${dbError?.message}`)
+      logRejectionWarn('firebase_admin_error', roomCode, uid, dbError?.message)
       return res.status(500).json({
-        error: 'database-error',
+        error: 'firebase_admin_error',
+        code: 'firebase_admin_error',
         message: 'Unable to verify room presence.',
       })
     }
 
     if (!memberExists) {
+      logRejectionWarn('not_a_member', roomCode, uid)
       return res.status(403).json({
-        error: 'not-in-room',
+        error: 'not_a_member',
+        code: 'not_a_member',
         message: 'Your room presence is not active. Rejoin the room and try again.',
       })
     }
@@ -140,9 +154,10 @@ export function createLiveKitTokenHandler({ auth, realtimeDatabase, log = consol
         url: livekitUrl,
       })
     } catch (genError) {
-      log(`[livekit] Failed to generate AccessToken for uid=${uid}: ${genError?.message}`)
+      logRejectionWarn('server_error', roomCode, uid, genError?.message)
       return res.status(500).json({
-        error: 'server-error',
+        error: 'server_error',
+        code: 'server_error',
         message: 'Could not generate call token.',
       })
     }

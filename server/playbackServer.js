@@ -18,6 +18,8 @@ const ALLOWED_EXTENSIONS = Object.freeze([
 ])
 const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
+import { logRejectionWarn } from './diagnostics.js'
+
 const CHAT_DEBUG = process.env.CHAT_DEBUG === 'true' || process.env.CHAT_DEBUG === '1'
 
 export const PLAYBACK_SERVER_CONSTANTS = Object.freeze({
@@ -41,10 +43,11 @@ function errorPayload(error) {
 }
 
 function normalizeRoomCode(value) {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) {
-    throw createError('invalid-room-code', 'The room code is invalid.')
+  const normalized = String(value || '').trim()
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(normalized)) {
+    throw createError('room_not_found', 'The room code is invalid.')
   }
-  return value
+  return normalized
 }
 
 function cleanFileName(value) {
@@ -341,13 +344,14 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
   io.on('connection', (socket) => {
     socket.on('playback:join', async (payload, acknowledge = () => {}) => {
       let room = null
+      let code = null
+      const uid = socket.data.uid
       try {
-        const uid = socket.data.uid
-        const code = normalizeRoomCode(payload?.roomCode)
+        code = normalizeRoomCode(payload?.roomCode)
         if (socket.data.playbackRoomCode && socket.data.playbackRoomCode !== code) {
           throw createError('already-in-room', 'This connection has already joined another room.')
         }
-        const PRESENCE_CHECK_RETRIES = 3
+        const PRESENCE_CHECK_RETRIES = 5
         const PRESENCE_CHECK_DELAY_MS = 1000
         let memberExists = false
         for (let attempt = 0; attempt < PRESENCE_CHECK_RETRIES; attempt++) {
@@ -361,8 +365,8 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
           }
         }
         if (!memberExists) {
-          if (CHAT_DEBUG) log(`Playback join rejected: roomMembers/${code}/${uid} not found after ${PRESENCE_CHECK_RETRIES} attempts`)
-          throw createError('not-in-room', 'Your room presence is not active. Rejoin the room and try again.')
+          logRejectionWarn('not_a_member', code, uid)
+          throw createError('not_a_member', 'Your room presence is not active. Rejoin the room and try again.')
         }
         room = ensurePlaybackRoom(code)
         const previous = room.socketsByUid.get(uid)
@@ -389,6 +393,12 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
         if (room.file) publishFileState(room)
       } catch (error) {
         if (room) removePlaybackSocket(socket)
+        const reasonCode = error?.code || 'server_error'
+        if (reasonCode === 'room_not_found') {
+          logRejectionWarn('room_not_found', payload?.roomCode || 'none', uid)
+        } else if (reasonCode !== 'not_a_member') {
+          logRejectionWarn('firebase_admin_error', code || payload?.roomCode || 'none', uid, error?.message)
+        }
         acknowledge(errorPayload(error))
       }
     })

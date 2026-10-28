@@ -249,9 +249,25 @@ export default function RoomView() {
   }
 
   const showChatError = useCallback((error) => {
-    const message = isNetworkError(error)
-      ? getNetworkMessage(error)
-      : (error?.message || 'The chat request could not be completed. Please try again.')
+    const code = error?.code || ''
+    let message = ''
+    if (code === 'not_a_member' || code === 'not-in-room') {
+      message = 'You are not recognized as a member of this room yet. Rejoin to retry.'
+    } else if (code === 'token_expired' || code === 'token-expired') {
+      message = 'Your session expired. Reconnecting…'
+    } else if (code === 'token_invalid' || code === 'invalid-token') {
+      message = 'Your sign-in token is invalid. Please sign in again.'
+    } else if (code === 'origin_not_allowed') {
+      message = 'Connection not allowed from this address.'
+    } else if (code === 'room_not_found' || code === 'room-not-found') {
+      message = 'This room could not be found.'
+    } else if (code === 'network/timeout' || code === 'server-reconnecting' || code === 'server_error') {
+      message = 'Connecting to chat server…'
+    } else if (isNetworkError(error)) {
+      message = getNetworkMessage(error)
+    } else {
+      message = error?.message || 'The chat request could not be completed. Please try again.'
+    }
     if (error?.code === 'rate-limit' && Number.isFinite(error.retryAfterMs)) {
       setChatCooldownUntilMs(Date.now() + Math.max(0, error.retryAfterMs))
     }

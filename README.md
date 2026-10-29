@@ -9,9 +9,9 @@ Watch Party is an independent React and Vite learning clone inspired by Hyperbea
 - **Voice & video calls (LiveKit)**: Multi-user audio and video calls inside rooms with microphone, webcam, and screen share controls, voice activity visualizers, audio level meters, signal quality bars, and media permission dialogs.
 - **Friends system**: Search users by username, send friend requests, accept or reject incoming requests, manage pending sent requests, and view friend lists with live presence.
 - **Authentication**: Sign up and sign in using Firebase email/password or Google authentication, featuring automated display names, avatars, and unique username reservations.
-- **Real-time presence & status**: Track online/offline status, room member occupancy, and last-seen timestamps backed by Firebase Realtime Database.
-- **Room customization & management**: Create, join, and edit owned rooms (rename, update room avatars with image cropping, or select preset banners and avatars via Cloudinary unsigned uploads).
-- **User settings**: Manage account profile details, avatar customization, notification preferences, and application settings.
+- **Real-time presence & status**: Track online/offline status and last-seen timestamps, plus room members and online counts, with Firebase Realtime Database.
+- **Room avatars and banners**: New rooms receive randomly selected built-in avatar and banner artwork. Owners can edit room details and upload a custom room avatar using Cloudinary's unsigned upload preset.
+- **User settings**: Edit account profile details and avatars, and manage notification preferences and application settings.
 
 ## Tech Stack
 

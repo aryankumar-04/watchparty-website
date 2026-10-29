@@ -13,8 +13,12 @@ export const SvgPower = ({ className = 'w-4 h-4' }) => (
 export default function RoomControls({
   members = [],
   ownerUid = null,
-  ownerUsername = null,
-  controllers = [],
+  admins = [],
+  viewerUid = null,
+  viewerRole = 'member',
+  onPromoteMember = () => {},
+  onDemoteMember = () => {},
+  onRemoveMember = () => {},
   panelStyle,
 }) {
   const { slots: memberSlots, finishExit } = useRoomMemberTransitions(members)
@@ -121,8 +125,12 @@ export default function RoomControls({
                 <RoomMemberAvatar
                   member={member}
                   ownerUid={ownerUid}
-                  ownerUsername={ownerUsername}
-                  controllers={controllers}
+                  admins={admins}
+                  viewerUid={viewerUid}
+                  viewerRole={viewerRole}
+                  onPromoteMember={onPromoteMember}
+                  onDemoteMember={onDemoteMember}
+                  onRemoveMember={onRemoveMember}
                   isExiting={isExiting}
                 />
               </RoomMemberTransition>

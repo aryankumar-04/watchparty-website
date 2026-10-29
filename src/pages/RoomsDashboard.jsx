@@ -226,13 +226,19 @@ export default function RoomsDashboard() {
           const hasTitleChange = data.roomTitle !== undefined && data.roomTitle !== currentTitle
           const hasAvatarUrlChange = data.roomAvatarUrl !== undefined && data.roomAvatarUrl !== room.roomAvatarUrl
           const hasAvatarFlagChange = data.roomAvatar !== undefined && data.roomAvatar !== room.roomAvatar
-          if (!hasTitleChange && !hasAvatarUrlChange && !hasAvatarFlagChange) return room
+          const hasAdminChange = Array.isArray(data.admins) && (
+            !Array.isArray(room.admins) ||
+            data.admins.length !== room.admins.length ||
+            data.admins.some((adminUid, index) => adminUid !== room.admins[index])
+          )
+          if (!hasTitleChange && !hasAvatarUrlChange && !hasAvatarFlagChange && !hasAdminChange) return room
           hasAnyChange = true
           return {
             ...room,
             ...(data.roomTitle !== undefined ? { roomTitle: data.roomTitle } : {}),
             ...(data.roomAvatar !== undefined ? { roomAvatar: data.roomAvatar } : {}),
             ...(data.roomAvatarUrl !== undefined ? { roomAvatarUrl: data.roomAvatarUrl } : {}),
+            ...(Array.isArray(data.admins) ? { admins: data.admins } : {}),
             roomAvatarResolved: true,
           }
         })
@@ -473,10 +479,11 @@ export default function RoomsDashboard() {
   })
   const onlineRooms = availableRooms.filter((room) => roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
   const offlineRooms = availableRooms.filter((room) => !roomLiveStatuses[room.roomCode || room.roomId || room.id]?.online)
-  const renderRoomCards = (sectionRooms) => sectionRooms.map((room) => (
+  const renderRoomCards = (sectionRooms, isOnline = false) => sectionRooms.map((room) => (
     <RoomCard
       key={room.roomCode || room.roomId || room.id}
       room={room}
+      isOnline={isOnline}
       onClick={() => navigate(`/room/${room.roomCode || room.id}`)}
       onShare={handleShareRoom}
       onEdit={(r) => setRoomToEdit(r)}
@@ -484,7 +491,7 @@ export default function RoomsDashboard() {
       onRemove={handleRemoveRoom}
     />
   ))
-  const renderRoomSection = (title, sectionRooms, showRefresh = false) => (
+  const renderRoomSection = (title, sectionRooms, showRefresh = false, isOnline = false) => (
     <section>
       <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block relative">
         <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2">
@@ -508,7 +515,7 @@ export default function RoomsDashboard() {
         )}
       </div>
       <div className="listingCardsContainer_oAhPv grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-4 pb-0 md:py-3 md:px-6 items-start overflow-x-hidden">
-        {renderRoomCards(sectionRooms)}
+        {renderRoomCards(sectionRooms, isOnline)}
       </div>
     </section>
   )
@@ -657,7 +664,7 @@ export default function RoomsDashboard() {
               </div>
             ) : (
               <>
-                {onlineRooms.length > 0 && renderRoomSection('YOUR ONLINE ROOMS', onlineRooms, true)}
+                {onlineRooms.length > 0 && renderRoomSection('YOUR ONLINE ROOMS', onlineRooms, true, true)}
                 {offlineRooms.length > 0 && renderRoomSection('YOUR OFFLINE ROOMS', offlineRooms, onlineRooms.length === 0)}
               </>
             )}

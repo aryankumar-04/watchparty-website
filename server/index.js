@@ -4,6 +4,7 @@ import express from 'express'
 import { createServer } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { Server } from 'socket.io'
+import { RoomServiceClient } from 'livekit-server-sdk'
 import { initializeFirebaseAdmin, isFirebaseAdminInitialized } from './firebase.js'
 import { createChatServer } from './chatServer.js'
 import { createPlaybackServer } from './playbackServer.js'
@@ -67,6 +68,24 @@ function allowFrontendOrigin(origin, callback) {
 }
 
 const { auth, firestore, realtimeDatabase } = initializeFirebaseAdmin()
+const liveKitUrl = process.env.LIVEKIT_URL
+const liveKitApiKey = process.env.LIVEKIT_API_KEY
+const liveKitApiSecret = process.env.LIVEKIT_API_SECRET
+const liveKitServiceUrl = liveKitUrl?.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/+$/, '')
+const liveKitRoomService = liveKitUrl && liveKitApiKey && liveKitApiSecret
+  ? new RoomServiceClient(liveKitServiceUrl, liveKitApiKey, liveKitApiSecret)
+  : null
+
+async function removeLiveKitParticipant(roomCode, uid) {
+  if (!liveKitRoomService) return
+  try {
+    await liveKitRoomService.removeParticipant(roomCode, uid)
+  } catch (error) {
+    if (Number(error?.status) === 404 || error?.code === 'not_found') return
+    throw error
+  }
+}
+
 const app = express()
 app.disable('x-powered-by')
 const corsOptions = {
@@ -154,22 +173,24 @@ io.use(async (socket, next) => {
   }
 })
 
-const { flushAllRooms, stopPresenceListeners, stopProfileListeners } = createChatServer({
-  io,
-  firestore,
-  realtimeDatabase,
-  log(message, error) {
-    if (error) console.error(`[chat] ${message}`, error)
-    else console.info(`[chat] ${message}`)
-  },
-})
-
-createPlaybackServer({
+const { removePlaybackMember } = createPlaybackServer({
   io,
   realtimeDatabase,
   log(message, error) {
     if (error) console.error(`[playback] ${message}`, error)
     else console.info(`[playback] ${message}`)
+  },
+})
+
+const { flushAllRooms, stopPresenceListeners, stopProfileListeners } = createChatServer({
+  io,
+  firestore,
+  realtimeDatabase,
+  removePlaybackMember,
+  removeLiveKitParticipant,
+  log(message, error) {
+    if (error) console.error(`[chat] ${message}`, error)
+    else console.info(`[chat] ${message}`)
   },
 })
 

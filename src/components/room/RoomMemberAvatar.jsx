@@ -7,24 +7,9 @@ import { useLiveKitCall } from '../../context/LiveKitCallContext'
 import SignalBars from './SignalBars'
 import VoiceVisualizer from './VoiceVisualizer'
 
-function normalizeUsername(value) {
-  return String(value || '').trim().replace(/^@/, '').toLocaleLowerCase()
-}
-
-export function getRoomMemberRole(member, { ownerUid, ownerUsername, controllers = [] } = {}) {
-  const normalizedMemberUsername = normalizeUsername(member?.username)
-  const normalizedOwnerUsername = normalizeUsername(ownerUsername)
-  const isOwner = Boolean(
-    (ownerUid && member?.uid === ownerUid) ||
-    (!ownerUid && normalizedOwnerUsername && normalizedMemberUsername === normalizedOwnerUsername)
-  )
-
-  if (isOwner) return 'owner'
-
-  const isController = normalizedMemberUsername && controllers.some(
-    (username) => normalizeUsername(username) === normalizedMemberUsername
-  )
-  return isController ? 'controller' : 'member'
+export function getRoomMemberRole(member, { ownerUid, admins = [] } = {}) {
+  if (ownerUid && member?.uid === ownerUid) return 'owner'
+  return admins.includes(member?.uid) ? 'admin' : 'member'
 }
 
 export function useRoomMemberTransitions(members = []) {
@@ -217,18 +202,15 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
     if (role === 'owner') {
       return (
         <span className="inline-flex items-center rounded-full border border-black/20 bg-[#a888ff] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-black shadow-sm select-none">
-          admin
+          owner
         </span>
       )
     }
 
-    if (role === 'controller') {
+    if (role === 'admin') {
       return (
-        <span
-          className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-black/20 bg-[#57c95c] font-plein text-[9px] font-bold text-black shadow-sm select-none"
-          aria-label="Controller"
-        >
-          C
+        <span className="inline-flex items-center rounded-full border border-black/20 bg-[#a888ff] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-black shadow-sm select-none" aria-label="Admin">
+          admin
         </span>
       )
     }
@@ -244,20 +226,20 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
           compact ? 'right-0 bottom-0 px-1 py-0.5 text-[8px]' : 'right-0 bottom-0 px-1.5 py-1 text-[9px]'
         }`}
       >
-        admin
+        owner
       </span>
     )
   }
 
-  if (role === 'controller') {
+  if (role === 'admin') {
     return (
       <span
-        className={`absolute z-10 flex items-center justify-center rounded-full border border-[#1e1f25] bg-[#57c95c] ${markerFont} font-bold text-black shadow ${
-          compact ? 'left-0 bottom-0 h-4 w-4 text-[8px]' : 'left-0 bottom-0 h-5 w-5 text-[9px]'
+        className={`absolute z-10 rounded-full border border-[#1e1f25] bg-[#a888ff] ${markerFont} font-semibold leading-none text-black shadow ${
+          compact ? 'left-0 bottom-0 px-1 py-0.5 text-[8px]' : 'left-0 bottom-0 px-1.5 py-1 text-[9px]'
         }`}
-        aria-label="Controller"
+        aria-label="Admin"
       >
-        C
+        admin
       </span>
     )
   }
@@ -268,18 +250,32 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
 export const RoomMemberAvatar = memo(function RoomMemberAvatar({
   member,
   ownerUid,
-  ownerUsername,
-  controllers = [],
+  admins = [],
+  viewerUid = null,
+  viewerRole = 'member',
+  onPromoteMember = () => {},
+  onDemoteMember = () => {},
+  onRemoveMember = () => {},
   isExiting = false,
 }) {
   const tileRef = useRef(null)
+  const actionButtonRef = useRef(null)
+  const actionMenuRef = useRef(null)
   const videoRef = useRef(null)
   const speakingRippleRefs = useRef([null, null])
   const lastPointerTypeRef = useRef(null)
   const [isHovered, setIsHovered] = useState(false)
   const [isTouchActive, setIsTouchActive] = useState(false)
+  const [isActionMenuOpen, setIsActionMenuOpen] = useState(false)
 
-  const role = getRoomMemberRole(member, { ownerUid, ownerUsername, controllers })
+  const role = getRoomMemberRole(member, { ownerUid, admins })
+  const isOwnAvatar = Boolean(viewerUid && member?.uid === viewerUid)
+  const canManageMember = !isOwnAvatar && role !== 'owner' && (
+    viewerRole === 'owner' || (viewerRole === 'admin' && role === 'member')
+  )
+  const canManageActions = canManageMember && (
+    viewerRole !== 'owner' || typeof onPromoteMember === 'function'
+  )
   const name = member?.name || member?.username || 'User'
   const avatarGradient = useAvatarGradient(member?.avatar)
 
@@ -347,8 +343,26 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
     if (isExiting) {
       setIsHovered(false)
       setIsTouchActive(false)
+      setIsActionMenuOpen(false)
     }
   }, [isExiting])
+
+  useEffect(() => {
+    if (!isActionMenuOpen) return undefined
+    const closeIfOutside = (event) => {
+      if (actionMenuRef.current?.contains(event.target) || actionButtonRef.current?.contains(event.target)) return
+      setIsActionMenuOpen(false)
+    }
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setIsActionMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeIfOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeIfOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [isActionMenuOpen])
 
   // Tap outside listener for touch devices (e.g. tablet)
   useEffect(() => {
@@ -369,7 +383,53 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
     }
   }
 
-  const showThreeDot = isHovered || isTouchActive
+  const showThreeDot = (isHovered || isTouchActive) && canManageActions && !isExiting
+
+  const openActionMenu = (event) => {
+    event.stopPropagation()
+    if (!canManageActions) return
+    setIsActionMenuOpen(true)
+  }
+
+  const closeActionMenu = () => setIsActionMenuOpen(false)
+
+  const actionMenu = isActionMenuOpen ? (
+    <div className="pointer-events-none absolute inset-0 z-[60] flex items-center justify-center p-2">
+      <div
+        ref={actionMenuRef}
+        role="menu"
+        className="pointer-events-auto w-full max-w-[156px] overflow-y-auto rounded-lg border border-white/10 bg-[#1a1b20] shadow-2xl animate-fadeIn"
+        style={{ maxHeight: 'calc(100% - 1rem)' }}
+        onClick={(event) => event.stopPropagation()}
+      >
+          {viewerRole === 'owner' && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeActionMenu()
+                if (role === 'admin') onDemoteMember(member)
+                else onPromoteMember(member)
+              }}
+              className="flex w-full cursor-pointer items-center p-1 text-left font-plein text-sm leading-4 font-medium text-white/85 transition-colors hover:bg-white/[0.08]"
+            >
+              {role === 'admin' ? 'Demote to member' : 'Promote to admin'}
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeActionMenu()
+              onRemoveMember(member)
+            }}
+            className="flex w-full cursor-pointer items-center p-1 text-left font-plein text-sm leading-4 font-medium text-[#e66868] transition-colors hover:bg-white/[0.08]"
+          >
+            Remove the user
+          </button>
+      </div>
+    </div>
+  ) : null
 
   const qualityLevel = connectionQuality === ConnectionQuality.Excellent
     ? 3
@@ -425,39 +485,46 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
         />
       )}
 
-      {/* Top Left: Admin / Controller Badge */}
-      <div className="absolute top-2 left-2.5 z-20 pointer-events-none flex items-center">
-        <MemberRoleMarker role={role} inTile />
-      </div>
+      {/* Top Left: Owner / Admin Badge */}
+      {!isActionMenuOpen && (
+        <div className="absolute top-2 left-2.5 z-20 pointer-events-none flex items-center">
+          <MemberRoleMarker role={role} inTile />
+        </div>
+      )}
 
       {/* Top Right: Connection Quality Signal Bars */}
-      <div className="absolute top-2 right-2 z-20 flex items-center pointer-events-none">
-        {hasParticipant && qualityLevel > 0 && (
-          <SignalBars
-            qualityLevel={qualityLevel}
-            connectionQuality={connectionQuality}
-          />
-        )}
-      </div>
+      {!isActionMenuOpen && (
+        <div className="absolute top-2 right-2 z-20 flex items-center pointer-events-none">
+          {hasParticipant && qualityLevel > 0 && (
+            <SignalBars
+              qualityLevel={qualityLevel}
+              connectionQuality={connectionQuality}
+            />
+          )}
+        </div>
+      )}
 
       {/* Center: Three-dot Action Button on Hover / Touch (Over Avatar Circle) */}
       <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation()
-            // Visual click feedback only
-          }}
-          aria-label="Participant options"
-          className={`flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white/90 shadow-md backdrop-blur-xs transition-all duration-200 hover:bg-black/80 hover:text-white hover:scale-105 active:scale-90 cursor-pointer ${
-            showThreeDot
-              ? 'opacity-100 scale-100 pointer-events-auto'
-              : 'opacity-0 scale-90 pointer-events-none'
-          }`}
-        >
-          <MoreVertical className="h-4 w-4 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
-        </button>
+        {canManageActions && (
+          <button
+            ref={actionButtonRef}
+            type="button"
+            onClick={openActionMenu}
+            aria-label="Participant options"
+            aria-haspopup="menu"
+            aria-expanded={isActionMenuOpen}
+            className={`flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white/90 shadow-md backdrop-blur-xs transition-all duration-200 hover:bg-black/80 hover:text-white hover:scale-105 active:scale-90 cursor-pointer ${
+              showThreeDot || isActionMenuOpen
+                ? 'opacity-100 scale-100 pointer-events-auto'
+                : 'opacity-0 scale-90 pointer-events-none'
+            }`}
+          >
+            <MoreVertical className="h-4 w-4 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+          </button>
+        )}
       </div>
+      {actionMenu}
 
       {/* Centered Circular Avatar (Camera OFF) */}
       {(!isCameraOn || !videoTrack) && (

@@ -23,7 +23,7 @@
     },
     "roomMembers": {
       "$code": {
-        ".read": "auth != null && data.child(auth.uid).hasChildren()",
+        ".read": "auth != null && $code.matches(/^[A-Za-z0-9]{10}$/)",
         "$uid": {
           ".write": "auth != null && auth.uid === $uid",
           ".validate": "newData.hasChildren()",
@@ -83,7 +83,7 @@
     "roomShutdown": {
       "$code": {
         ".read": "auth != null && $code.matches(/^[A-Za-z0-9]{10}$/) && root.child('roomMembers').child($code).child(auth.uid).hasChildren()",
-        ".write": "auth != null && $code.matches(/^[A-Za-z0-9]{10}$/) && root.child('roomMembers').child($code).child(auth.uid).hasChildren()",
+        ".write": false,
         ".validate": "newData.isNumber()"
       }
     }

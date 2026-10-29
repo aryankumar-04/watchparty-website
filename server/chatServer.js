@@ -94,10 +94,6 @@ function parseMessageId(messageId) {
   return { batchId, ordinal }
 }
 
-function normalizeUsername(value) {
-  return String(value || '').trim().replace(/^@/, '').toLocaleLowerCase()
-}
-
 function wouldExceedWindow(timestamps, now, limit) {
   while (timestamps.length && now - timestamps[0] >= ACTION_RATE_WINDOW_MS) timestamps.shift()
   return timestamps.length >= limit
@@ -843,7 +839,7 @@ async function classifyPresenceRemoval(room) {
 function forcedLeaveMessage(reason) {
   if (reason === 'taken-over') return 'This room was opened in another tab.'
   if (reason === 'room-deleted') return 'This room was deleted.'
-  return 'You were removed from this room.'
+  return 'You have been removed from the room.'
 }
 
 function presenceTimerKey(uid, connectionId) {
@@ -1009,7 +1005,14 @@ function normalizeRoomCode(value) {
   return normalized
 }
 
-export function createChatServer({ io, firestore, realtimeDatabase, log = console.error }) {
+export function createChatServer({
+  io,
+  firestore,
+  realtimeDatabase,
+  removePlaybackMember = () => false,
+  removeLiveKitParticipant = async () => {},
+  log = console.error,
+}) {
   const rooms = new Map()
   const completedDeleteOperations = new Map()
   let savedBatchMutationWriteDay = new Date().toISOString().slice(0, 10)
@@ -1056,14 +1059,33 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
     return { reference, data: snapshot.data() || {} }
   }
 
-  const roleForUser = async (room, uid, roomData) => {
-    const ownerUid = roomData.uid || roomData.ownerUid
-    if (ownerUid === uid) return { isOwner: true, isModerator: true }
-    const profile = await getRoomProfile(room, uid)
-    const username = normalizeUsername(profile.username)
-    const controllers = Array.isArray(roomData.controllers) ? roomData.controllers : []
-    const isModerator = controllers.some((item) => normalizeUsername(item) === username)
-    return { isOwner: false, isModerator }
+  const getCanonicalRoomDataForAction = async (code) => {
+    const { data: mirrorData } = await getRoomDataForAction(code)
+    const ownerUid = mirrorData.ownerUid || mirrorData.uid
+    const roomId = mirrorData.roomId || mirrorData.id
+    if (!ownerUid || !roomId || (mirrorData.uid && mirrorData.uid !== ownerUid)) {
+      throw createError('room-role-unavailable', 'The room permissions could not be verified.')
+    }
+
+    const reference = firestore.collection('users').doc(ownerUid).collection('rooms').doc(roomId)
+    const snapshot = await reference.get()
+    if (!snapshot.exists) {
+      throw createError('room-role-unavailable', 'The room permissions could not be verified.')
+    }
+    const data = snapshot.data() || {}
+    const storedOwnerUid = data.ownerUid || data.uid
+    if ((storedOwnerUid && storedOwnerUid !== ownerUid) || (data.roomCode && data.roomCode !== code)) {
+      throw createError('room-role-unavailable', 'The room permissions could not be verified.')
+    }
+    return { reference, data: { ...data, ownerUid } }
+  }
+
+  const roleForUser = (uid, roomData) => {
+    const ownerUid = roomData.ownerUid || roomData.uid
+    if (ownerUid === uid) return { isOwner: true, isAdmin: true, isModerator: true }
+    const admins = Array.isArray(roomData.admins) ? roomData.admins : []
+    const isAdmin = admins.includes(uid)
+    return { isOwner: false, isAdmin, isModerator: isAdmin }
   }
 
   const scheduleSavedMutationFlush = (room, pending, delay = SAVED_BATCH_MUTATION_COALESCE_MS) => {
@@ -1657,9 +1679,10 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
     socket.on('chat:slow-mode', async (payload, acknowledge = () => {}) => {
       try {
         const { room, code, uid } = await verifyJoinedSocket(socket)
-        const { reference, data } = await getRoomDataForAction(code)
-        const role = await roleForUser(room, uid, data)
-        if (!role.isModerator) throw createError('not-authorized', 'Only the owner or controllers can change slow mode.')
+        const { reference } = await getRoomDataForAction(code)
+        const { data } = await getCanonicalRoomDataForAction(code)
+        const role = roleForUser(uid, data)
+        if (!role.isModerator) throw createError('not-authorized', 'Only the owner or admins can change slow mode.')
         const intervalSeconds = Number(payload?.intervalSeconds)
         if (!SLOW_MODE_INTERVALS_SECONDS.includes(intervalSeconds)) {
           throw createError('invalid-slow-mode', 'Choose one of the available slow-mode limits.')
@@ -1677,6 +1700,80 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
       }
     })
 
+    socket.on('chat:close-room', async (payload, acknowledge = () => {}) => {
+      try {
+        const { room, code, uid } = await verifyJoinedSocket(socket)
+        const requestedCode = normalizeRoomCode(payload?.roomCode)
+        if (requestedCode !== code) throw createError('invalid-room-code', 'The room code is invalid.')
+        const { data } = await getCanonicalRoomDataForAction(code)
+        const role = roleForUser(uid, data)
+        if (!role.isModerator) throw createError('not-authorized', 'Only the owner or admins can close the room.')
+        await realtimeDatabase.ref(`roomShutdown/${code}`).set(Date.now())
+        acknowledge({ ok: true })
+      } catch (error) {
+        acknowledge(errorPayload(error))
+      }
+    })
+
+    socket.on('room:remove-member', async (payload, acknowledge = () => {}) => {
+      try {
+        const { room, code, uid } = await verifyJoinedSocket(socket)
+        const requestedCode = normalizeRoomCode(payload?.roomCode)
+        if (requestedCode !== code) throw createError('invalid-room-code', 'The room code is invalid.')
+        const targetUid = typeof payload?.targetUid === 'string' ? payload.targetUid.trim() : ''
+        if (!targetUid || targetUid.length > 128) {
+          throw createError('invalid-request', 'Choose a valid room member to remove.')
+        }
+        if (targetUid === uid) throw createError('not-authorized', 'You cannot remove yourself from the room.')
+
+        const { data } = await getCanonicalRoomDataForAction(code)
+        const ownerUid = data.ownerUid
+        const requesterRole = roleForUser(uid, data)
+        if (!requesterRole.isOwner && !requesterRole.isAdmin) {
+          throw createError('not-authorized', 'Only the owner or admins can remove room members.')
+        }
+        if (targetUid === ownerUid) throw createError('not-authorized', 'The room owner cannot be removed.')
+
+        const targetPresenceRef = realtimeDatabase.ref(`roomMembers/${code}/${targetUid}`)
+        const targetPresenceSnapshot = await targetPresenceRef.get()
+        if (!targetPresenceSnapshot.exists()) {
+          throw createError('not-in-room', 'This member is no longer in the room.')
+        }
+        if (!requesterRole.isOwner) {
+          const admins = Array.isArray(data.admins) ? data.admins : []
+          const targetIsAdmin = admins.includes(targetUid)
+          if (targetIsAdmin) throw createError('not-authorized', 'Admins can remove members only.')
+        }
+
+        await removeLiveKitParticipant(code, targetUid)
+        await targetPresenceRef.remove()
+
+        const nextPresence = { ...(room.presenceSnapshot || {}) }
+        delete nextPresence[targetUid]
+        room.presenceSnapshot = nextPresence
+        clearPresenceDisconnectTimers(room, targetUid)
+        room.profileCache.delete(targetUid)
+        room.profilePromises.delete(targetUid)
+
+        try {
+          removePlaybackMember(code, targetUid)
+        } catch (error) {
+          room.log(`Could not immediately clear playback for removed member ${targetUid} in room ${code}.`, error)
+        }
+
+        const targetSocket = room.userSockets.get(targetUid)
+        if (targetSocket) {
+          disconnectUser(room, targetUid, 'removed', targetSocket.id)
+          targetSocket.leave(code)
+          targetSocket.data.chatRoomState = null
+        }
+
+        acknowledge({ ok: true })
+      } catch (error) {
+        acknowledge(errorPayload(error))
+      }
+    })
+
     const handleMutation = async (type, payload, acknowledge) => {
       try {
         if (io.chatShuttingDown) throw createError('server-restarting', 'The chat server is restarting. Reconnect and retry this action.')
@@ -1686,9 +1783,9 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         const operationId = payload?.operationId
         const result = await runMutationOperation(room, uid, operationId, () => withMessageMutationLock(room, payload.messageId, async () => {
           if (room.isDeleting) throw createError('room-deleting', 'This room is being deleted.')
-          const { data: roomData } = await getRoomDataForAction(code)
+          const { data: roomData } = await getCanonicalRoomDataForAction(code)
           if (room.isDeleting) throw createError('room-deleting', 'This room is being deleted.')
-          const role = await roleForUser(room, uid, roomData)
+          const role = roleForUser(uid, roomData)
           let located = findLocalMessage(room, parsed.batchId, payload.messageId)
           if (located?.source === 'queued') {
             if (room.flushPromise) await room.flushPromise
@@ -1841,8 +1938,9 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         while (completedDeleteOperations.size > MAX_DELETE_OPERATION_CACHE_SIZE) {
           completedDeleteOperations.delete(completedDeleteOperations.keys().next().value)
         }
-        const { reference, data } = await getRoomDataForAction(code)
-        if ((data.uid || data.ownerUid) !== uid) throw createError('not-authorized', 'Only the room owner can delete this room.')
+        const { reference } = await getRoomDataForAction(code)
+        const { data } = await getCanonicalRoomDataForAction(code)
+        if (data.ownerUid !== uid) throw createError('not-authorized', 'Only the room owner can delete this room.')
         let room = rooms.get(code)
         if (!room) room = ensureRoom(code)
         if (room.isDeleting) {

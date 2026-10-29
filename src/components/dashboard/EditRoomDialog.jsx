@@ -16,6 +16,7 @@ export default function EditRoomDialog({
   const { user } = useAuth()
 
   const [roomName, setRoomName] = useState('')
+  const [description, setDescription] = useState('')
   const [avatarBlob, setAvatarBlob] = useState(null)
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState(null)
   const [rawImageForCrop, setRawImageForCrop] = useState(null)
@@ -32,6 +33,7 @@ export default function EditRoomDialog({
   useEffect(() => {
     if (isOpen && room) {
       setRoomName(room.roomTitle || room.name || '')
+      setDescription(room.description || '')
       setAvatarBlob(null)
       setAvatarPreviewUrl(null)
       setRawImageForCrop(null)
@@ -142,9 +144,11 @@ export default function EditRoomDialog({
     try {
       const updated = await updateRoom({
         uid: user.uid,
+        ownerUid: room.uid || room.ownerUid,
         roomId: room.roomId || room.id,
         roomCode: room.roomCode,
         roomTitle: trimmed,
+        description: description.trim(),
         roomAvatarBlob: avatarBlob,
       })
 
@@ -267,6 +271,26 @@ export default function EditRoomDialog({
                   </span>
                 )}
               </div>
+            </div>
+            <div className="flex flex-col mt-4">
+              <label
+                htmlFor="edit-room-description-dialog-input"
+                className="text-[13px] font-semibold uppercase tracking-wider text-[hsla(0,0%,100%,0.66)] mb-2 select-none"
+              >
+                Description
+              </label>
+              <textarea
+                id="edit-room-description-dialog-input"
+                value={description}
+                disabled={isSaving}
+                onChange={(e) => {
+                  setDescription(e.target.value)
+                  if (errorMessage) setErrorMessage('')
+                }}
+                placeholder="Room description"
+                rows={3}
+                className="w-full min-h-[84px] resize-y bg-white/[0.08] hover:bg-white/[0.12] text-white text-[14px] rounded-[4px] px-3 py-2 outline-none border border-white/20 focus:border-white transition-colors font-lato disabled:opacity-50"
+              />
             </div>
           </div>
 

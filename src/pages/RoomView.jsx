@@ -15,7 +15,7 @@ import ReplaceVideoDialog from '../components/room/ReplaceVideoDialog'
 import { useLocalPlaybackSync } from '../components/room/useLocalPlaybackSync'
 import PlaybackStatusPill from '../components/common/PlaybackStatusPill'
 import ToastNotice from '../components/common/ToastNotice'
-import { getRoomByCode, subscribeToRoomCode, canUserEnterRoom, cleanupDeletedJoinedRoom, removeJoinedRoom } from '../services/roomService'
+import { getRoomByCode, subscribeToRoomCode, canUserEnterRoom, cleanupDeletedJoinedRoom, removeJoinedRoom, updateRoomControllers } from '../services/roomService'
 import { getNetworkMessage, isNetworkError, READ_WRITE_TIMEOUT_MS } from '../services/networkUtils'
 import {
   ROOM_PRESENCE_MAX_RETRY_ATTEMPTS,
@@ -44,6 +44,8 @@ import {
   sendRoomChatTyping,
   stopRoomChatTyping,
   requestRoomChatProfiles,
+  removeRoomMember,
+  closeRoomForEveryone,
 } from '../services/chatSocketService'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
@@ -221,6 +223,7 @@ export default function RoomView() {
   const [roomToast, setRoomToast] = useState(null)
   const [reactionBatch, setReactionBatch] = useState(null)
   const activeReactionErrorRef = useRef(null)
+  const roleDataReadyRoomRef = useRef(null)
   const [chatMessages, setChatMessages] = useState([])
   const [chatProfiles, setChatProfiles] = useState({})
   const chatProfilesRef = useRef({})
@@ -806,7 +809,7 @@ export default function RoomView() {
           ? { type: 'error', title: 'Room opened in another tab', message: 'This room was opened in another tab.' }
           : reason === 'room-deleted'
             ? { type: 'error', title: 'Room deleted', message: 'This room was deleted.' }
-            : { type: 'error', title: 'Removed from room', message: 'You were removed from this room.' }
+            : { type: 'error', title: 'Removed from room', message: 'You have been removed from the room.' }
         if (reason === 'room-deleted') {
           void cleanupDeletedJoinedRoom(chatHandlersRef.current?.userUid, chatHandlersRef.current?.roomCode).catch(() => {})
         }
@@ -946,7 +949,7 @@ export default function RoomView() {
         setResolvedRoom(data)
         setRoomLookupResolved(true)
         setLoadedRoomKey(roomKey)
-        setRoomToast(null)
+        setRoomToast((currentToast) => currentToast?.type === 'success' ? currentToast : null)
       } catch (error) {
         handleRoomFailure(error)
       }
@@ -987,13 +990,14 @@ export default function RoomView() {
     window.addEventListener('online', handleOnline)
     document.addEventListener('visibilitychange', handleVisibilityChange)
     unsubscribeRoomCode = subscribeToRoomCode(id, {
-      onRoom: (data) => {
+      onRoom: (data, metadata) => {
         if (!active || document.visibilityState === 'hidden' || navigator.onLine === false) return
+        if (!metadata?.fromCache) roleDataReadyRoomRef.current = roomKey
         finishLookup()
         setResolvedRoom(data)
         setRoomLookupResolved(true)
         setLoadedRoomKey(roomKey)
-        setRoomToast(null)
+        setRoomToast((currentToast) => currentToast?.type === 'success' ? currentToast : null)
       },
       onMissing: handleRoomMissing,
       onError: handleRoomFailure,
@@ -1044,7 +1048,7 @@ export default function RoomView() {
           setPresenceReady(true)
           roomPresenceReadyRef.current = true
           setReadyRoomKey(roomKey)
-          setRoomToast(null)
+          setRoomToast((currentToast) => currentToast?.type === 'success' ? currentToast : null)
         },
         onError: ({ message }) => {
           if (active) setRoomToast({ type: 'error', title: 'Room connection issue', message })
@@ -1078,7 +1082,7 @@ export default function RoomView() {
         onClosed: () => redirectWithToast({
           type: 'success',
           title: 'Room closed',
-          message: 'The room was closed by the host or a controller.',
+          message: 'The room was closed by the owner or an admin.',
         }),
       })
       roomPresenceControllerRef.current = controller
@@ -1139,15 +1143,80 @@ export default function RoomView() {
   const ownerName = isOwner
     ? (displayName || 'You')
     : (resolvedRoom?.ownerName || resolvedRoom?.name || 'Owner')
-  const ownerUid = resolvedRoom?.uid || resolvedRoom?.ownerUid || (isOwner ? user?.uid : null)
-  const ownerUsername = resolvedRoom?.ownerUsername || resolvedRoom?.username || (isOwner ? username : null)
-  const controllers = Array.isArray(resolvedRoom?.controllers) ? resolvedRoom.controllers : []
+  const ownerUid = resolvedRoom?.ownerUid || resolvedRoom?.uid || (isOwner ? user?.uid : null)
+  const admins = Array.isArray(resolvedRoom?.admins) ? resolvedRoom.admins : []
   const currentMemberRole = getRoomMemberRole(
-    { uid: user?.uid, username: username || displayName },
-    { ownerUid, ownerUsername, controllers },
+    { uid: user?.uid },
+    { ownerUid, admins },
   )
-  const canCloseRoom = isOwner || currentMemberRole === 'owner' || currentMemberRole === 'controller'
-  const canManageSlowMode = currentMemberRole === 'owner' || currentMemberRole === 'controller'
+  const adminPromotionToastRef = useRef({ key: null, wasAdmin: null })
+  useEffect(() => {
+    if (
+      !user?.uid ||
+      !roomLookupResolved ||
+      loadedRoomKey !== roomKey ||
+      roleDataReadyRoomRef.current !== roomKey
+    ) return
+    const key = `${roomKey}:${user.uid}`
+    const isAdmin = currentMemberRole === 'admin'
+    const previous = adminPromotionToastRef.current
+    if (previous.key !== key) {
+      adminPromotionToastRef.current = { key, wasAdmin: isAdmin }
+      return
+    }
+    if (previous.wasAdmin === false && isAdmin) {
+      setRoomToast({
+        type: 'success',
+        title: 'Promoted to admin',
+        message: 'You are now an admin in this room.',
+      })
+    }
+    if (previous.wasAdmin !== isAdmin) {
+      adminPromotionToastRef.current = { key, wasAdmin: isAdmin }
+    }
+  }, [currentMemberRole, loadedRoomKey, roomKey, roomLookupResolved, user?.uid])
+  const canCloseRoom = isOwner || currentMemberRole === 'owner' || currentMemberRole === 'admin'
+  const canManageSlowMode = currentMemberRole === 'owner' || currentMemberRole === 'admin'
+
+  const updateMemberRole = useCallback(async (member, shouldPromote) => {
+    if (!isOwner || !member?.uid || !user?.uid) return
+    const roomId = resolvedRoom?.roomId || resolvedRoom?.id
+    if (!roomId) {
+      setRoomToast({ type: 'error', title: 'Role update failed', message: 'Room details are unavailable. Please try again.' })
+      return
+    }
+    try {
+      await updateRoomControllers(ownerUid, roomId, id, member.uid, shouldPromote ? 'add' : 'remove')
+      setRoomToast({
+        type: 'success',
+        title: shouldPromote ? 'Admin added' : 'Admin removed',
+        message: shouldPromote ? `${member.name || member.username || 'Member'} is now an admin.` : `${member.name || member.username || 'Member'} is now a member.`,
+      })
+    } catch (error) {
+      setRoomToast({
+        type: 'error',
+        title: 'Role update failed',
+        message: isNetworkError(error) ? getNetworkMessage(error) : (error?.message || 'Please try again.'),
+      })
+    }
+  }, [id, isOwner, ownerUid, resolvedRoom?.id, resolvedRoom?.roomId, user?.uid])
+
+  const handlePromoteMember = useCallback((member) => updateMemberRole(member, true), [updateMemberRole])
+  const handleDemoteMember = useCallback((member) => updateMemberRole(member, false), [updateMemberRole])
+
+  const handleRemoveMember = useCallback(async (member) => {
+    if (!member?.uid || member.uid === user?.uid) return
+    try {
+      await removeRoomMember(id, member.uid)
+      setRoomToast({ type: 'success', title: 'Member removed', message: 'Member removed from the room.' })
+    } catch (error) {
+      setRoomToast({
+        type: 'error',
+        title: 'Could not remove member',
+        message: isNetworkError(error) ? getNetworkMessage(error) : (error?.message || 'Please try again.'),
+      })
+    }
+  }, [id, user?.uid])
 
   const [windowSize, setWindowSize] = useState({
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -1430,8 +1499,7 @@ export default function RoomView() {
   const handleConfirmShutdown = async () => {
     isLeavingRef.current = true
     try {
-      if (!roomPresenceControllerRef.current) throw new Error('The room connection is unavailable. Please try again.')
-      await roomPresenceControllerRef.current.shutdown()
+      await closeRoomForEveryone(id)
       setIsShutdownDialogOpen(false)
       navigate('/rooms', {
         replace: true,
@@ -1444,6 +1512,7 @@ export default function RoomView() {
         },
       })
     } catch (error) {
+      isLeavingRef.current = false
       setRoomToast({
         type: 'error',
         title: 'Could not close room',
@@ -1490,7 +1559,7 @@ export default function RoomView() {
                 type="button"
                 onClick={handleDisconnect}
                 className={`w-8 h-10 flex items-center justify-center rounded-lg transition-colors ${canCloseRoom ? 'cursor-pointer text-[#e66868] hover:bg-white/[0.08] hover:text-[#ea7e7e]' : 'cursor-default text-[#e66868]'}`}
-                title={canCloseRoom ? 'Close room for everyone' : 'Only the owner or controllers can close the room'}
+                title={canCloseRoom ? 'Close room for everyone' : 'Only the owner or admins can close the room'}
                 aria-label="Close room for everyone"
               >
                 <SvgPower className="w-5 h-5 text-[#e66868]" />
@@ -1528,6 +1597,8 @@ export default function RoomView() {
                 activeMobileTab={mobileTab}
                 showMobileTabs
                 isOwner={isOwner}
+                ownerUid={ownerUid}
+                admins={admins}
                 onDeleteRoom={() => setIsDeleteDialogOpen(true)}
                 onRemoveRoom={handleRemoveRoom}
                 onAddUser={() => navigate('/friends')}
@@ -1588,8 +1659,12 @@ export default function RoomView() {
                   ownerName={ownerName}
                   members={roomMembers}
                   ownerUid={ownerUid}
-                  ownerUsername={ownerUsername}
-                  controllers={controllers}
+                  admins={admins}
+                  viewerUid={user?.uid}
+                  viewerRole={currentMemberRole}
+                  onPromoteMember={handlePromoteMember}
+                  onDemoteMember={handleDemoteMember}
+                  onRemoveMember={handleRemoveMember}
                   panelStyle={{ height: '100%', minHeight: 0 }}
                 />
               </div>
@@ -1633,6 +1708,8 @@ export default function RoomView() {
                   <RoomRightPanel
                     room={room}
                     isOwner={isOwner}
+                    ownerUid={ownerUid}
+                    admins={admins}
                     onDeleteRoom={() => setIsDeleteDialogOpen(true)}
                     onRemoveRoom={handleRemoveRoom}
                     onAddUser={() => navigate('/friends')}
@@ -1719,8 +1796,13 @@ export default function RoomView() {
         <RoomMembersSheet
           members={roomMembers}
           ownerUid={ownerUid}
-          ownerUsername={ownerUsername}
-          controllers={controllers}
+          admins={admins}
+          chatProfiles={chatProfiles}
+          viewerUid={user?.uid}
+          viewerRole={currentMemberRole}
+          onPromoteMember={handlePromoteMember}
+          onDemoteMember={handleDemoteMember}
+          onRemoveMember={handleRemoveMember}
           roomFile={playback.roomFile}
           matchStatusByUid={playback.memberMatchStatus}
           onClose={closeMembersSheet}

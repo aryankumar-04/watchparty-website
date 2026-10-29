@@ -1,4 +1,6 @@
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -276,7 +278,7 @@ export async function createRoom({
         roomCode: finalCode,
         bannerIndex,
         ...(avatarIndex ? { avatarIndex } : {}),
-        controllers: creatorUsername ? [creatorUsername] : [],
+        admins: [],
         maxMembers: 10,
         memberCount: 1,
         visibility: normalizedVisibility,
@@ -292,7 +294,7 @@ export async function createRoom({
         ...(avatarIndex ? { avatarIndex } : {}),
         roomAvatar: Boolean(customRoomAvatarUrl),
         ...(customRoomAvatarUrl ? { roomAvatarUrl: customRoomAvatarUrl } : {}),
-        controllers: creatorUsername ? [creatorUsername] : [],
+        admins: [],
         maxMembers: 10,
         visibility: normalizedVisibility,
         ownerName: creatorName,
@@ -317,6 +319,7 @@ export async function createRoom({
         ownerAvatar: resolvedOwnerAvatar,
         roomAvatar: Boolean(customRoomAvatarUrl),
         ...(customRoomAvatarUrl ? { roomAvatarUrl: customRoomAvatarUrl } : {}),
+        admins: [],
         visibility: normalizedVisibility,
         createdAt: new Date().toISOString(),
       };
@@ -391,9 +394,10 @@ async function resolveRoomLookupData(roomCode, lookupData) {
       ownerUsername: lookupData.ownerUsername || lookupData.username || '',
       ownerAvatar: lookupData.ownerAvatar || null,
       roomTitle: lookupData.roomTitle,
+      description: lookupData.description ?? roomFallback?.description ?? '',
       ...appearance,
       roomAvatarResolved: true,
-      controllers: lookupData.controllers || [],
+      admins: Array.isArray(lookupData.admins) ? lookupData.admins : [],
       maxMembers: lookupData.maxMembers || 10,
       visibility: lookupData.visibility || 'public',
       createdAt: lookupData.createdAt,
@@ -838,8 +842,11 @@ export async function joinRoom({ joinerUid, roomCode }) {
         ownerUsername: hasNewFields ? (lookupData.ownerUsername || lookupData.username || '') : (roomData.username || ''),
         ownerAvatar: hasNewFields ? (lookupData.ownerAvatar || null) : null,
         roomTitle: hasNewFields ? lookupData.roomTitle : (roomData.roomTitle || roomData.name || ''),
+        description: lookupData.description ?? roomData.description ?? '',
         ...appearance,
-        controllers: hasNewFields ? (lookupData.controllers || []) : (roomData.controllers || []),
+        admins: hasNewFields
+          ? (Array.isArray(lookupData.admins) ? lookupData.admins : [])
+          : (Array.isArray(roomData.admins) ? roomData.admins : []),
         maxMembers: 10,
         visibility: hasNewFields ? (lookupData.visibility || 'public') : (roomData.visibility || 'public'),
         createdAt: lookupData.createdAt || roomData.createdAt || serverTimestamp(),
@@ -946,7 +953,8 @@ export async function refreshJoinedRooms(uid, cachedJoinedRooms) {
         ownerUsername: lookupData.ownerUsername || lookupData.username || joinedRoom.ownerUsername || '',
         ownerAvatar: lookupData.ownerAvatar || joinedRoom.ownerAvatar || null,
         roomTitle: lookupData.roomTitle || joinedRoom.roomTitle || '',
-        controllers: lookupData.controllers || joinedRoom.controllers || [],
+        description: lookupData.description ?? joinedRoom.description ?? '',
+        admins: Array.isArray(lookupData.admins) ? lookupData.admins : [],
         visibility: lookupData.visibility || joinedRoom.visibility || 'public',
       };
 
@@ -996,12 +1004,20 @@ export async function refreshJoinedRooms(uid, cachedJoinedRooms) {
 }
 
 /**
- * Updates controllers of a room in users/{uid}/rooms/{roomId} and mirror roomCodes/{roomCode}.
+ * Adds or removes a UID from the room admin list and its roomCodes mirror.
  */
-export async function updateRoomControllers(uid, roomId, roomCode, newControllers) {
-  if (!uid || !roomId) return;
-  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+export async function updateRoomControllers(ownerUid, roomId, roomCode, targetUid, action) {
+  if (!ownerUid || !roomId || !targetUid || !['add', 'remove'].includes(action)) return;
+  if (targetUid === ownerUid) {
+    throw new Error('The room owner cannot be changed as an admin.');
+  }
+  if (!auth.currentUser || auth.currentUser.uid !== ownerUid) {
+    throw new Error('Only the room owner can change room admins.');
+  }
+
+  const roomRef = doc(db, 'users', ownerUid, 'rooms', roomId);
   const lookupRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
+  const updateAdmins = action === 'add' ? arrayUnion(targetUid) : arrayRemove(targetUid);
 
   await withNetworkWrite(async (guard) => {
     guard.assertActive();
@@ -1013,13 +1029,10 @@ export async function updateRoomControllers(uid, roomId, roomCode, newController
       }
       guard.assertActive();
 
-      tx.update(roomRef, { controllers: newControllers || [] });
+      tx.update(roomRef, { admins: updateAdmins });
 
       if (lookupSnap && lookupSnap.exists()) {
-        const data = lookupSnap.data();
-        if (data && (data.controllers !== undefined || data.roomTitle !== undefined)) {
-          tx.update(lookupRef, { controllers: newControllers || [] });
-        }
+        tx.update(lookupRef, { admins: updateAdmins });
       }
     });
   });
@@ -1027,7 +1040,11 @@ export async function updateRoomControllers(uid, roomId, roomCode, newController
   if (roomCode) {
     const cached = getCachedRoom(roomCode);
     if (cached) {
-      setCachedRoom(roomCode, { ...cached, controllers: newControllers || [] });
+      const currentAdmins = Array.isArray(cached.admins) ? cached.admins : [];
+      const admins = action === 'add'
+        ? (currentAdmins.includes(targetUid) ? currentAdmins : [...currentAdmins, targetUid])
+        : currentAdmins.filter((adminUid) => adminUid !== targetUid);
+      setCachedRoom(roomCode, { ...cached, admins });
     }
   }
 }
@@ -1071,18 +1088,21 @@ export async function updateRoomVisibility(uid, roomId, roomCode, newVisibility)
 }
 
 /**
- * Updates an owned room's details (roomTitle and/or roomAvatar).
- * Atomically updates users/{uid}/rooms/{roomId} and mirror roomCodes/{roomCode}.
+ * Updates room details for the signed-in owner or an authorized room admin.
+ * Atomically updates users/{ownerUid}/rooms/{roomId} and mirror roomCodes/{roomCode}.
  */
 export async function updateRoom({
   uid,
+  ownerUid = uid,
   roomId,
   roomCode,
   roomTitle,
+  description,
   roomAvatarBlob = null,
   roomAvatarUrl = null,
 }) {
   if (!uid) throw new Error('User UID is required.');
+  if (!ownerUid) throw new Error('Room owner UID is required.');
   if (!roomId) throw new Error('Room ID is required.');
   if (!roomTitle || !roomTitle.trim()) throw new Error('Room name is required.');
 
@@ -1096,14 +1116,14 @@ export async function updateRoom({
   await probeConnection();
 
   // Validate room name uniqueness among this user's rooms (excluding this room)
-  await checkRoomNameUnique(uid, trimmedTitle, roomId);
+  await checkRoomNameUnique(ownerUid, trimmedTitle, roomId);
 
   let customRoomAvatarUrl = roomAvatarUrl
     ? getCustomRoomAvatarUrl({ roomAvatar: true, roomAvatarUrl })
     : null;
 
   if (!customRoomAvatarUrl && roomAvatarBlob) {
-    const uidPrefix = String(uid).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const uidPrefix = String(ownerUid).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
     const randomId = typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID().replace(/-/g, '')
       : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
@@ -1118,7 +1138,7 @@ export async function updateRoom({
     }
   }
 
-  const roomRef = doc(db, 'users', uid, 'rooms', roomId);
+  const roomRef = doc(db, 'users', ownerUid, 'rooms', roomId);
   const lookupRef = roomCode ? doc(db, 'roomCodes', roomCode) : null;
 
   const result = await withNetworkWrite(async (guard) => {
@@ -1132,8 +1152,8 @@ export async function updateRoom({
       }
 
       const existingRoom = roomSnap.data();
-      const ownerUid = existingRoom.uid || uid;
-      if (ownerUid !== auth.currentUser?.uid) {
+      const storedOwnerUid = existingRoom.uid || existingRoom.ownerUid || ownerUid;
+      if (storedOwnerUid !== ownerUid) {
         throw new Error('You do not have permission to edit this room.');
       }
 
@@ -1150,6 +1170,9 @@ export async function updateRoom({
       const updates = {
         roomTitle: trimmedTitle,
       };
+      if (description !== undefined) {
+        updates.description = description;
+      }
       if (customRoomAvatarUrl) {
         updates.roomAvatar = true;
         updates.roomAvatarUrl = customRoomAvatarUrl;
@@ -1174,7 +1197,7 @@ export async function updateRoom({
   });
 
   // Update browser caches directly
-  updateRoomInUserCache(uid, result);
+  updateRoomInUserCache(ownerUid, result);
   if (roomCode) {
     setCachedRoom(roomCode, result);
   }

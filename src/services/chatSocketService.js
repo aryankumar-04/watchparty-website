@@ -603,6 +603,14 @@ export function setRoomChatSlowMode(intervalSeconds) {
   return requestJoinedRoomEvent('chat:slow-mode', { intervalSeconds })
 }
 
+export function removeRoomMember(roomCode, targetUid) {
+  return requestJoinedRoomEvent('room:remove-member', { roomCode, targetUid })
+}
+
+export function closeRoomForEveryone(roomCode) {
+  return requestJoinedRoomEvent('chat:close-room', { roomCode })
+}
+
 export function getChatSocketConnectionStatus() {
   const session = sharedSession
   const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false

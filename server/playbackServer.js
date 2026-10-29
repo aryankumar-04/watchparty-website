@@ -609,5 +609,16 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     socket.on('disconnect', () => removePlaybackSocket(socket))
   })
 
-  return { rooms }
+  const removePlaybackMember = (code, uid) => {
+    const socket = rooms.get(code)?.socketsByUid.get(uid)
+    if (!socket) return false
+    socket.emit('playback:forced-leave', {
+      message: 'You have been removed from the room.',
+    })
+    removePlaybackSocket(socket)
+    setTimeout(() => socket.disconnect(true), 50).unref?.()
+    return true
+  }
+
+  return { rooms, removePlaybackMember }
 }

@@ -1,10 +1,9 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, X } from 'lucide-react'
+import { ArrowLeft, MoreVertical, Users, X } from 'lucide-react'
 import Avatar from '../common/Avatar'
 import {
   getRoomMemberRole,
-  MemberRoleMarker,
   RoomMemberTransition,
   useRoomMemberTransitions,
 } from './RoomMemberAvatar'
@@ -17,56 +16,86 @@ const MEMBER_SYNC_STATUS_META = {
 
 const MemberListRow = memo(function MemberListRow({
   member,
+  avatar,
   role,
+  canManage = false,
+  isSelected = false,
   syncStatus = null,
   showSyncStatus = false,
   isExiting,
   exitId,
   onExitEnd,
+  onSelect,
+  onManage,
 }) {
   const name = member?.name || member?.username || 'User'
   const username = member?.username ? `@${member.username.replace(/^@/, '')}` : 'Username unavailable'
-  const roleLabel = role === 'owner' ? 'Owner / Admin' : role === 'controller' ? 'Controller' : null
+  const roleLabel = role === 'owner' ? 'Owner' : role === 'admin' ? 'Admin' : null
   const syncMeta = showSyncStatus ? MEMBER_SYNC_STATUS_META[syncStatus] || MEMBER_SYNC_STATUS_META.pending : null
 
   return (
-    <li className="rounded-lg transition-colors hover:bg-white/[0.05]">
+    <li
+      className={`rounded-xl border transition-colors ${isSelected
+        ? 'border-[#a888ff] bg-[#a888ff]/[0.08]'
+        : 'border-white/[0.08] bg-white/[0.025] hover:border-white/[0.16] hover:bg-white/[0.045]'}`}
+    >
       <RoomMemberTransition
         isExiting={isExiting}
         exitId={exitId}
         onExitEnd={onExitEnd}
-        className="flex items-center gap-3 px-3 py-2.5"
+        className="w-full rounded-xl"
       >
-        <span className="relative h-11 w-11 shrink-0 overflow-visible">
-          <span className="block h-11 w-11 overflow-hidden rounded-full border border-white/10">
-            <Avatar
-              src={member?.avatar}
-              alt={name}
-              className="h-full w-full rounded-full object-cover"
-            />
-          </span>
-          <MemberRoleMarker role={role} compact />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate font-lato text-sm font-semibold text-white">{name}</span>
-            {roleLabel && (
-              <span className={`rounded-full border px-2 py-0.5 font-lato text-[10px] font-semibold leading-none ${
-                role === 'owner'
-                  ? 'border-[#a888ff]/40 bg-[#a888ff] text-black'
-                  : 'border-[#57c95c]/40 bg-[#57c95c]/10 text-[#57c95c]'
-              }`}>
-                {roleLabel}
+        <div className="flex min-h-[104px] w-full min-w-0 flex-nowrap items-center gap-2.5 rounded-xl px-3 py-3">
+          <button
+            type="button"
+            onClick={() => onSelect?.(member)}
+            aria-pressed={isSelected}
+            aria-label={`Select ${name}`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch text-left"
+          >
+            <span className={`h-[52px] w-[52px] shrink-0 rounded-full border-2 p-[2px] transition-colors ${isSelected ? 'border-[#a888ff]' : 'border-white/15'}`}>
+              {avatar ? (
+                <Avatar
+                  src={avatar}
+                  alt={name}
+                  className="h-full w-full rounded-full object-cover"
+                  measureLayoutWidth
+                />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center rounded-full bg-[#30323b] font-lato text-lg font-semibold text-white/80" aria-hidden="true">
+                  {name.trim().slice(0, 1).toUpperCase() || '?'}
+                </span>
+              )}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col items-start justify-center self-stretch">
+              <span className="max-w-full truncate font-lato text-base font-semibold text-white">{name}</span>
+              <span className="max-w-full truncate font-lato text-sm text-white/55">{username}</span>
+              <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+                {roleLabel && (
+                  <span className="rounded-full border border-[#a888ff]/40 bg-[#a888ff] px-2 py-0.5 font-lato text-[10px] font-semibold leading-none text-black">
+                    {roleLabel}
+                  </span>
+                )}
+                {syncMeta && (
+                  <span className={`rounded-full border px-2 py-0.5 font-lato text-[10px] font-semibold leading-none ${syncMeta.className}`}>
+                    {syncMeta.label}
+                  </span>
+                )}
               </span>
-            )}
-            {syncMeta && (
-              <span className={`rounded-full border px-2 py-0.5 font-lato text-[10px] font-semibold leading-none ${syncMeta.className}`}>
-                {syncMeta.label}
-              </span>
-            )}
-          </span>
-          <span className="truncate font-lato text-xs text-white/55">{username}</span>
-        </span>
+            </span>
+          </button>
+          {canManage && !isExiting && (
+            <button
+              type="button"
+              onClick={(event) => onManage?.(member, event.currentTarget)}
+              className="ml-auto flex h-9 w-9 shrink-0 self-center cursor-pointer items-center justify-center rounded-full bg-white/[0.045] text-white/75 transition-colors hover:bg-white/[0.1] hover:text-white"
+              aria-label={`Manage ${name}`}
+              title={`Manage ${name}`}
+            >
+              <MoreVertical className="h-5 w-5" />
+            </button>
+          )}
+        </div>
       </RoomMemberTransition>
     </li>
   )
@@ -316,36 +345,104 @@ export function RoomSettingsSheet({
 export function RoomMembersSheet({
   members = [],
   ownerUid,
-  ownerUsername,
-  controllers = [],
+  admins = [],
+  chatProfiles = {},
+  viewerUid = null,
+  viewerRole = 'member',
+  onPromoteMember = () => {},
+  onDemoteMember = () => {},
+  onRemoveMember = () => {},
   roomFile = null,
   matchStatusByUid = {},
   onClose,
 }) {
   const { slots: memberSlots, finishExit } = useRoomMemberTransitions(members)
+  const [selectedUid, setSelectedUid] = useState(null)
+  const [selectedMember, setSelectedMember] = useState(null)
+  const [menuPosition, setMenuPosition] = useState(null)
+  const membersPanelRef = useRef(null)
+  const menuAnchorRef = useRef(null)
+  const menuRef = useRef(null)
   const orderedMembers = useMemo(() => memberSlots
     .map(({ member, isExiting, exitId }) => ({
       member,
       isExiting,
       exitId,
-      role: getRoomMemberRole(member, { ownerUid, ownerUsername, controllers }),
+      role: getRoomMemberRole(member, { ownerUid, admins }),
     }))
     .sort((left, right) => {
-      const roleOrder = { owner: 0, controller: 1, member: 2 }
+      const roleOrder = { owner: 0, admin: 1, member: 2 }
       const orderDifference = roleOrder[left.role] - roleOrder[right.role]
       if (orderDifference !== 0) return orderDifference
       const joinedDifference = (Number(left.member?.joinedAt) || 0) - (Number(right.member?.joinedAt) || 0)
       if (joinedDifference !== 0) return joinedDifference
       return 0
-    }), [memberSlots, ownerUid, ownerUsername, controllers])
+    }), [memberSlots, ownerUid, admins])
 
   useEffect(() => {
-    const closeOnEscape = (event) => {
-      if (event.key === 'Escape') onClose()
+    const closeOnOutsidePress = (event) => {
+      if (menuRef.current?.contains(event.target) || menuAnchorRef.current?.contains(event.target)) return
+      setSelectedMember(null)
     }
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return
+      if (selectedMember) setSelectedMember(null)
+      else onClose()
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePress)
     document.addEventListener('keydown', closeOnEscape)
-    return () => document.removeEventListener('keydown', closeOnEscape)
-  }, [onClose])
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePress)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [onClose, selectedMember])
+
+  useLayoutEffect(() => {
+    if (!selectedMember || !menuAnchorRef.current || !menuRef.current || !membersPanelRef.current) {
+      setMenuPosition(null)
+      return undefined
+    }
+
+    const positionMenu = () => {
+      const anchorRect = menuAnchorRef.current?.getBoundingClientRect()
+      const menuRect = menuRef.current?.getBoundingClientRect()
+      const panelRect = membersPanelRef.current?.getBoundingClientRect()
+      if (!anchorRect || !menuRect || !panelRect) return
+
+      const menuWidth = menuRect.width || 176
+      const menuHeight = menuRect.height || 72
+      const minLeft = Math.max(8, panelRect.left + 8)
+      const maxLeft = Math.max(minLeft, Math.min(window.innerWidth - 8, panelRect.right - 8) - menuWidth)
+      const leftOfButton = anchorRect.left - menuWidth - 8
+      const rightOfButton = anchorRect.right + 8
+      const left = leftOfButton >= minLeft
+        ? leftOfButton
+        : rightOfButton <= maxLeft
+          ? rightOfButton
+          : maxLeft
+
+      const minTop = Math.max(8, panelRect.top + 8)
+      const maxTop = Math.max(minTop, Math.min(window.innerHeight - 8, panelRect.bottom - 8) - menuHeight)
+      const centeredTop = anchorRect.top + (anchorRect.height - menuHeight) / 2
+      const top = Math.max(minTop, Math.min(centeredTop, maxTop))
+      setMenuPosition({ left, top })
+    }
+
+    positionMenu()
+    window.addEventListener('resize', positionMenu)
+    window.addEventListener('scroll', positionMenu, true)
+    return () => {
+      window.removeEventListener('resize', positionMenu)
+      window.removeEventListener('scroll', positionMenu, true)
+    }
+  }, [selectedMember, viewerRole])
+
+  const canManageMember = (member) => {
+    if (!member?.uid || member.uid === viewerUid) return false
+    const role = getRoomMemberRole(member, { ownerUid, admins })
+    if (role === 'owner') return false
+    return viewerRole === 'owner' || (viewerRole === 'admin' && role === 'member')
+  }
 
   if (typeof document === 'undefined') return null
 
@@ -361,6 +458,7 @@ export function RoomMembersSheet({
       onClick={onClose}
     >
       <section
+        ref={membersPanelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="room-members-title"
@@ -368,10 +466,16 @@ export function RoomMembersSheet({
         style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem)' }}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-4 py-3">
-          <h2 id="room-members-title" className="font-lato text-base font-semibold text-white">
-            Members ({members.length})
-          </h2>
+        <header className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            <Users className="h-5 w-5 shrink-0 text-[#a888ff]" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 id="room-members-title" className="font-lato text-base font-semibold text-white">
+                Members ({members.length})
+              </h2>
+              <p className="font-plein text-xs text-white/50">People in this room</p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -382,17 +486,29 @@ export function RoomMembersSheet({
             <X className="h-5 w-5" />
           </button>
         </header>
-        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
+        <ul className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-3">
           {orderedMembers.map(({ member, role, isExiting, exitId }) => (
             <MemberListRow
               key={member.uid}
               member={member}
+              avatar={member?.avatar || chatProfiles[member?.uid]?.avatar}
               role={role}
+              canManage={canManageMember(member) && !isExiting}
+              isSelected={selectedUid === member?.uid}
               syncStatus={matchStatusByUid[member.uid]}
               showSyncStatus={Boolean(roomFile)}
               isExiting={isExiting}
               exitId={exitId}
               onExitEnd={finishExit}
+              onSelect={(target) => setSelectedUid(target?.uid || null)}
+              onManage={(target, button) => {
+                if (selectedMember?.uid === target?.uid) {
+                  setSelectedMember(null)
+                  return
+                }
+                menuAnchorRef.current = button
+                setSelectedMember(target)
+              }}
             />
           ))}
           {orderedMembers.length === 0 && (
@@ -400,6 +516,48 @@ export function RoomMembersSheet({
           )}
         </ul>
       </section>
+      {selectedMember && canManageMember(selectedMember) && (
+        <div
+          ref={menuRef}
+          role="menu"
+          className="fixed z-[1300] w-44 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-white/10 bg-[#1e1f25] p-1 shadow-2xl animate-fadeIn"
+          style={{
+            left: menuPosition?.left ?? 0,
+            top: menuPosition?.top ?? 0,
+            visibility: menuPosition ? 'visible' : 'hidden',
+          }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {viewerRole === 'owner' && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const role = getRoomMemberRole(selectedMember, { ownerUid, admins })
+                if (role === 'admin') onDemoteMember(selectedMember)
+                else onPromoteMember(selectedMember)
+                setSelectedMember(null)
+              }}
+              className="w-full rounded-lg px-3 py-2 text-left font-plein text-sm font-medium text-white/85 transition-colors hover:bg-white/[0.08]"
+            >
+              {getRoomMemberRole(selectedMember, { ownerUid, admins }) === 'admin'
+                ? 'Demote to member'
+                : 'Promote to admin'}
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onRemoveMember(selectedMember)
+              setSelectedMember(null)
+            }}
+            className="w-full rounded-lg px-3 py-2 text-left font-plein text-sm font-medium text-[#e66868] transition-colors hover:bg-white/[0.08]"
+          >
+            Remove the user
+          </button>
+        </div>
+      )}
     </div>,
     document.body
   )

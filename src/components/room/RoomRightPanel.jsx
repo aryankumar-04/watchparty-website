@@ -10,6 +10,7 @@ import {
 } from '../../services/roomCache'
 import { SlowModeSlider } from './RoomMembersSheet'
 import { SvgPower } from './RoomControls'
+import { getRoomMemberRole } from './RoomMemberAvatar'
 import { REACTION_CLIENT_CONFIG, getDeviceReactionCap } from './reactionConfig'
 import { fetchKlipyGifs, getCachedTrendingGifs } from '../../services/klipyGifService'
 import { DEFAULT_AVATAR_URL } from '../../services/avatar'
@@ -388,6 +389,8 @@ export default function RoomRightPanel({
   onMobileTabChange = () => {},
   showMobileTabs = false,
   isOwner = false,
+  ownerUid = null,
+  admins = [],
   messages = [],
   chatProfiles = {},
   currentUid = '',
@@ -459,6 +462,9 @@ export default function RoomRightPanel({
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isRoomSettingsOpen, setIsRoomSettingsOpen] = useState(false)
   const [activeMessageMenu, setActiveMessageMenu] = useState(null)
+  const [fullscreenPortalTarget, setFullscreenPortalTarget] = useState(() =>
+    typeof document !== 'undefined' ? document.fullscreenElement : null
+  )
   const [canHoverMessages, setCanHoverMessages] = useState(false)
   const [editingMessageId, setEditingMessageId] = useState(null)
   const [editDraft, setEditDraft] = useState('')
@@ -487,6 +493,8 @@ export default function RoomRightPanel({
   const lastFeedScrollRef = useRef({ top: 0, time: 0 })
   const menuRef = useRef(null)
   const messageActionMenuRef = useRef(null)
+  const fullscreenPortalTargetRef = useRef(fullscreenPortalTarget)
+  const fullscreenResizePendingRef = useRef(false)
   const touchLongPressTimerRef = useRef(null)
   const touchLongPressOriginRef = useRef(null)
   const touchLongPressHandledRef = useRef(null)
@@ -582,8 +590,30 @@ export default function RoomRightPanel({
   }, [isMenuOpen])
 
   useEffect(() => {
+    const syncFullscreenPortalTarget = () => {
+      const nextTarget = document.fullscreenElement
+      fullscreenPortalTargetRef.current = nextTarget
+      fullscreenResizePendingRef.current = true
+      setFullscreenPortalTarget(nextTarget)
+      window.requestAnimationFrame(() => {
+        fullscreenResizePendingRef.current = false
+      })
+    }
+    document.addEventListener('fullscreenchange', syncFullscreenPortalTarget)
+    return () => document.removeEventListener('fullscreenchange', syncFullscreenPortalTarget)
+  }, [])
+
+  useEffect(() => {
     if (!activeMessageMenu) return undefined
     const closeMessageMenu = (event) => {
+      if (event?.type === 'resize') {
+        const currentTarget = document.fullscreenElement
+        if (fullscreenResizePendingRef.current || currentTarget !== fullscreenPortalTargetRef.current) {
+          fullscreenPortalTargetRef.current = currentTarget
+          setFullscreenPortalTarget(currentTarget)
+          return
+        }
+      }
       if (event?.target?.closest?.('[data-message-action-trigger]')) return
       if (messageActionMenuRef.current?.contains(event?.target)) return
       setActiveMessageMenu(null)
@@ -621,7 +651,7 @@ export default function RoomRightPanel({
     const maxTop = Math.max(margin, window.innerHeight - bounds.height - margin)
     menu.style.left = `${Math.max(margin, Math.min(activeMessageMenu.left, maxLeft))}px`
     menu.style.top = `${Math.max(margin, Math.min(activeMessageMenu.top, maxTop))}px`
-  }, [activeMessageMenu])
+  }, [activeMessageMenu, fullscreenPortalTarget])
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -1527,6 +1557,17 @@ export default function RoomRightPanel({
                 const senderName = hasStoredProfile ? msg.name : (profile?.name || (isOwnMessage ? 'You' : 'Deleted user'))
                 const senderAvatar = hasStoredProfile ? msg.avatar : (profile?.avatar || DEFAULT_AVATAR_URL)
                 const senderUsername = hasStoredProfile ? msg.username : (profile?.username || '')
+                const senderRole = getRoomMemberRole({ uid: msg.senderUid }, { ownerUid, admins })
+                const senderNameHeading = (
+                  <div className="flex min-w-0 items-center gap-1.5 pr-7 text-base font-semibold text-[#a888ff]">
+                    <span className="truncate">{senderName}</span>
+                    {senderRole !== 'member' && (
+                      <span className="shrink-0 rounded-full border border-black/15 bg-[#a888ff] px-1.5 py-0.5 font-lato text-[9px] font-bold uppercase leading-none text-black">
+                        {senderRole}
+                      </span>
+                    )}
+                  </div>
+                )
                 const messageStatus = isOwnMessage ? (msg.deliveryStatus || 'sent') : null
                 const isConfirmedMessage = !String(msg.id).startsWith('pending:') &&
                   (!isOwnMessage || messageStatus === 'sent' || messageStatus === 'delivered')
@@ -1585,7 +1626,7 @@ export default function RoomRightPanel({
                         {canEdit && <button type="button" role="menuitem" onClick={() => { setEditDraft(msg.text); setEditingMessageId(msg.id); setEditFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-white/85 hover:bg-white/[0.08]"><Pencil className="h-3.5 w-3.5" /><span>Edit Message</span></button>}
                         {canDelete && <button type="button" role="menuitem" onClick={() => { setDeleteConfirmId(msg.id); setDeleteFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#e66868] hover:bg-white/[0.08]"><Trash2 className="h-3.5 w-3.5" /><span>Delete Message</span></button>}
                       </div>,
-                      document.body,
+                      fullscreenPortalTarget || document.body,
                       'chat-message-actions',
                     )}
                   </>
@@ -1611,7 +1652,7 @@ export default function RoomRightPanel({
                       </div>
                     ) : msg.type === 'gif' ? (
                       <>
-                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{senderName}</div>
+                        {senderNameHeading}
                         <div className="mt-1 flex max-w-full justify-start">
                           <ChatGifImage src={msg.gifUrl} alt={`${senderName || 'A room member'} shared a GIF`} />
                         </div>
@@ -1619,7 +1660,7 @@ export default function RoomRightPanel({
                       </>
                     ) : (
                       <>
-                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{senderName}</div>
+                        {senderNameHeading}
                         <p className="mt-0.5 break-words whitespace-pre-wrap text-left text-base leading-relaxed text-white/90">{msg.text}{messageMeta}</p>
                       </>
                     )}

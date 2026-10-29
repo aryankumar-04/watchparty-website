@@ -8,8 +8,10 @@ import {
   resolveRoomAvatarSource,
 } from '../../services/roomCache'
 import Avatar from '../common/Avatar'
+import { getRoomMemberRole } from '../room/RoomMemberAvatar'
+import RoomPresence from './RoomPresence'
 
-export default function RoomCard({ room, onClick, onShare = () => {}, onEdit = () => {}, onDelete = () => {}, onRemove = () => {} }) {
+export default function RoomCard({ room, isOnline = false, onClick, onShare = () => {}, onEdit = () => {}, onDelete = () => {}, onRemove = () => {} }) {
   const { displayName, avatarSrc, user } = useSettings()
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -45,6 +47,11 @@ export default function RoomCard({ room, onClick, onShare = () => {}, onEdit = (
   const isOwner = !isJoined && Boolean(
     user?.uid && (!ownerUid || ownerUid === user.uid)
   )
+  const currentRole = getRoomMemberRole(
+    { uid: user?.uid },
+    { ownerUid, admins: Array.isArray(room.admins) ? room.admins : [] }
+  )
+  const isAdmin = !isOwner && currentRole === 'admin'
 
   let displayAvatar = avatarSrc
   let displayOwnerName = displayName || 'User'
@@ -150,7 +157,7 @@ export default function RoomCard({ room, onClick, onShare = () => {}, onEdit = (
                   <path d="M18 16.08c-.76 0-1.44.3-1.96.77l-7.12-4.15a3.27 3.27 0 0 0 0-1.4l7.05-4.11A3 3 0 1 0 15 5c0 .24.03.47.08.69L8.03 9.8a3 3 0 1 0 0 4.4l7.12 4.16c-.05.2-.07.42-.07.64a2.92 2.92 0 1 0 2.92-2.92z" />
                 </svg>
               </button>
-              {isOwner && (
+              {(isOwner || isAdmin) && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -188,6 +195,12 @@ export default function RoomCard({ room, onClick, onShare = () => {}, onEdit = (
           )}
         </div>
       </div>
+
+      {isOnline && (
+        <div className="h-12 md:h-14 w-full shrink-0 px-4 bg-[#17181c] flex items-center">
+          <RoomPresence roomId={room.roomCode || room.roomId || room.id} />
+        </div>
+      )}
     </div>
   )
 }

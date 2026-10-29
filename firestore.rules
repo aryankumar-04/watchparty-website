@@ -111,6 +111,33 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(uid)/$(collectionName)/$(documentId);
     }
 
+    // Room admins are identified by UID in the admins list.
+    function isRoomAdmin(roomData) {
+      return isAuthenticated() &&
+        roomData.admins is list &&
+        roomData.admins.hasAny([request.auth.uid]);
+    }
+
+    function isRoomAdminFromCanonicalRecord(roomCodeData) {
+      let ownerUid = ('ownerUid' in roomCodeData) ? roomCodeData.ownerUid : roomCodeData.uid;
+      let canonicalRoomPath = /databases/$(database)/documents/users/$(ownerUid)/rooms/$(roomCodeData.roomId);
+      let canonicalRoomData = get(canonicalRoomPath).data;
+      return isAuthenticated() &&
+        ownerUid is string &&
+        roomCodeData.roomId is string &&
+        (!('uid' in roomCodeData) || roomCodeData.uid == ownerUid) &&
+        exists(canonicalRoomPath) &&
+        (!('uid' in canonicalRoomData) || canonicalRoomData.uid == ownerUid) &&
+        (!('ownerUid' in canonicalRoomData) || canonicalRoomData.ownerUid == ownerUid) &&
+        isRoomAdmin(canonicalRoomData);
+    }
+
+    function changesOnlyRoomDetails() {
+      let changedKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return changedKeys.hasOnly(['roomTitle', 'description', 'roomAvatarUrl', 'roomAvatar']) &&
+        (!changedKeys.hasAny(['roomAvatar']) || changedKeys.hasAny(['roomAvatarUrl']));
+    }
+
     // Incoming requests are authored by the signed-in sender, so validate their
     // card against only their own profile/account documents and Auth claims.
     function matchesOwnProfileCard(uid, username, name, avatar) {
@@ -304,6 +331,9 @@ service cloud.firestore {
         allow create, delete: if isOwner(uid);
         allow update: if isOwner(uid) || (
           isAuthenticated() &&
+          isRoomAdmin(resource.data) && changesOnlyRoomDetails()
+        ) || (
+          isAuthenticated() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
           request.resource.data.memberCount == (('memberCount' in resource.data) ? resource.data.memberCount + 1 : 2) &&
           request.resource.data.memberCount <= (('maxMembers' in resource.data) ? resource.data.maxMembers : 10)
@@ -448,10 +478,15 @@ service cloud.firestore {
       allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
       allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
       allow update: if isAuthenticated() &&
-        resource.data.uid == request.auth.uid &&
-        request.resource.data.uid == resource.data.uid &&
-        request.resource.data.roomId == resource.data.roomId &&
-        (!('roomCode' in resource.data) || request.resource.data.roomCode == resource.data.roomCode);
+        ((resource.data.uid == request.auth.uid &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.roomId == resource.data.roomId &&
+          (!('roomCode' in resource.data) || request.resource.data.roomCode == resource.data.roomCode)) ||
+         (isRoomAdminFromCanonicalRecord(resource.data) &&
+          request.resource.data.uid == resource.data.uid &&
+          request.resource.data.roomId == resource.data.roomId &&
+          (!('roomCode' in resource.data) || request.resource.data.roomCode == resource.data.roomCode) &&
+          changesOnlyRoomDetails()));
 
       // Chat batches are private to the verified chat server. Admin SDK access
       // bypasses rules; browser clients must never read or write this subcollection.

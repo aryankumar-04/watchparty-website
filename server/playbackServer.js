@@ -17,6 +17,7 @@ const ALLOWED_EXTENSIONS = Object.freeze([
   'mp4', 'm4v', 'webm', 'ogg', 'ogv', 'mov', 'mkv', 'avi', 'mpg', 'mpeg', '3gp', 'ts', 'wmv', 'flv',
 ])
 const ROOM_MEMORY_CLEANUP_DELAY_MS = 30_000
+const PRESENCE_GRACE_PERIOD_MS = 10_000
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/g
 import { logRejectionWarn } from './diagnostics.js'
 
@@ -109,6 +110,25 @@ function hasMember(snapshot, uid) {
   return Boolean(snapshot && typeof snapshot === 'object' && Object.prototype.hasOwnProperty.call(snapshot, uid))
 }
 
+function presenceTimerKey(uid, connectionId) {
+  return JSON.stringify([uid, connectionId])
+}
+
+function clearPresenceDisconnectTimers(room, uid, connectionId = null) {
+  for (const [key, entry] of room.presenceDisconnectTimers) {
+    if (entry.uid !== uid || (connectionId && entry.connectionId !== connectionId)) continue
+    clearTimeout(entry.timer)
+    room.presenceDisconnectTimers.delete(key)
+  }
+}
+
+function hasPresenceDisconnectTimer(room, uid) {
+  for (const entry of room.presenceDisconnectTimers.values()) {
+    if (entry.uid === uid) return true
+  }
+  return false
+}
+
 function memberNameOf(snapshot, uid) {
   const entry = snapshot?.[uid]
   if (!entry || typeof entry !== 'object') return 'Someone'
@@ -156,6 +176,7 @@ function createPlaybackRoom(code, realtimeDatabase, io, log) {
     io,
     log,
     socketsByUid: new Map(),
+    presenceDisconnectTimers: new Map(),
     memberSnapshot: null,
     membersUnsubscribe: null,
     file: null,
@@ -188,15 +209,49 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     const onValue = (snapshot) => {
       room.memberSnapshot = snapshot.val() || {}
       for (const [uid, memberSocket] of room.socketsByUid) {
-        if (hasMember(room.memberSnapshot, uid)) continue
-        memberSocket.emit('playback:forced-leave', {
-          message: 'Your room presence is no longer active.',
-        })
-        removePlaybackSocket(memberSocket)
+        if (hasMember(room.memberSnapshot, uid)) {
+          clearPresenceDisconnectTimers(room, uid)
+          continue
+        }
+        const connectionId = memberSocket.id
+        const key = presenceTimerKey(uid, connectionId)
+        if (room.presenceDisconnectTimers.has(key)) continue
+        const entry = { uid, connectionId, timer: null }
+        entry.timer = setTimeout(async () => {
+          try {
+            if (room.presenceDisconnectTimers.get(key) !== entry) return
+            room.presenceDisconnectTimers.delete(key)
+            if (hasMember(room.memberSnapshot, uid)) return
+            const current = room.socketsByUid.get(uid)
+            if (!current || current.id !== connectionId) return
+            const currentMember = await realtimeDatabase.ref(`roomMembers/${room.code}/${uid}`).get()
+            if (currentMember.exists()) {
+              room.memberSnapshot = { ...(room.memberSnapshot || {}), [uid]: currentMember.val() }
+              return
+            }
+            if (hasMember(room.memberSnapshot, uid)) return
+            const latestMember = await realtimeDatabase.ref(`roomMembers/${room.code}/${uid}`).get()
+            if (latestMember.exists()) {
+              room.memberSnapshot = { ...(room.memberSnapshot || {}), [uid]: latestMember.val() }
+              return
+            }
+            const latestSocket = room.socketsByUid.get(uid)
+            if (!latestSocket || latestSocket.id !== connectionId) return
+            latestSocket.emit('playback:forced-leave', {
+              message: 'Your room presence is no longer active.',
+            })
+            removePlaybackSocket(latestSocket)
+          } catch (error) {
+            room.log(`Could not complete the presence grace check for ${uid} in playback room ${room.code}.`, error)
+          }
+        }, PRESENCE_GRACE_PERIOD_MS)
+        entry.timer.unref?.()
+        room.presenceDisconnectTimers.set(key, entry)
       }
       let stale = false
       for (const uid of room.matchStatusByUid.keys()) {
         if (hasMember(room.memberSnapshot, uid)) continue
+        if (hasPresenceDisconnectTimer(room, uid)) continue
         room.matchStatusByUid.delete(uid)
         stale = true
       }
@@ -236,9 +291,11 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     if (room.cleanupTimer) clearTimeout(room.cleanupTimer)
     room.cleanupTimer = setTimeout(() => {
       room.cleanupTimer = null
-      if (room.socketsByUid.size > 0) return
+      if (room.socketsByUid.size > 0 || Object.keys(room.memberSnapshot || {}).length > 0) return
       room.membersUnsubscribe?.()
       room.membersUnsubscribe = null
+      for (const entry of room.presenceDisconnectTimers.values()) clearTimeout(entry.timer)
+      room.presenceDisconnectTimers.clear()
       rooms.delete(room.code)
       log(`Cleared inactive playback room ${room.code}.`)
     }, ROOM_MEMORY_CLEANUP_DELAY_MS)
@@ -251,6 +308,7 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     const uid = socket.data.uid
     socket.data.playbackRoomState = null
     socket.data.playbackRoomCode = null
+    clearPresenceDisconnectTimers(room, uid, socket.id)
     socket.leave(channelOf(room.code))
     if (room.socketsByUid.get(uid)?.id === socket.id) {
       room.socketsByUid.delete(uid)
@@ -354,10 +412,12 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
         const PRESENCE_CHECK_RETRIES = 5
         const PRESENCE_CHECK_DELAY_MS = 1000
         let memberExists = false
+        let verifiedMember = null
         for (let attempt = 0; attempt < PRESENCE_CHECK_RETRIES; attempt++) {
           const memberSnapshot = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
           if (memberSnapshot.exists()) {
             memberExists = true
+            verifiedMember = memberSnapshot.val()
             break
           }
           if (attempt < PRESENCE_CHECK_RETRIES - 1) {
@@ -369,6 +429,11 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
           throw createError('not_a_member', 'Your room presence is not active. Rejoin the room and try again.')
         }
         room = ensurePlaybackRoom(code)
+        room.memberSnapshot = {
+          ...(room.memberSnapshot || {}),
+          [uid]: verifiedMember || true,
+        }
+        clearPresenceDisconnectTimers(room, uid)
         const previous = room.socketsByUid.get(uid)
         if (previous && previous.id !== socket.id) {
           removePlaybackSocket(previous)

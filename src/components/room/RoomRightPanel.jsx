@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleAlert, Clock3, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
+import Avatar from '../common/Avatar'
 import {
   DEFAULT_ROOM_AVATAR_URL,
   getRoomAvatarKey,
@@ -11,6 +12,7 @@ import { SlowModeSlider } from './RoomMembersSheet'
 import { SvgPower } from './RoomControls'
 import { REACTION_CLIENT_CONFIG, getDeviceReactionCap } from './reactionConfig'
 import { fetchKlipyGifs, getCachedTrendingGifs } from '../../services/klipyGifService'
+import { DEFAULT_AVATAR_URL } from '../../services/avatar'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
 const SvgAddUser = ({ className = 'w-6 h-6' }) => (
@@ -56,6 +58,103 @@ const SvgEmoji = ({ className = 'w-5 h-5' }) => (
 )
 
 const ROOM_TABS = ['chat', 'queue', 'history']
+const EMPTY_TYPING_USERS = Object.freeze([])
+
+function getTypingLabel(typingUsers) {
+  const names = typingUsers.map((user) => user.name || 'Someone')
+  if (names.length === 1) return `${names[0]} is typing`
+  if (names.length === 2) return `${names[0]} and ${names[1]} are typing`
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]} are typing`
+  if (names.length > 3) return `${names[0]}, ${names[1]} and ${names.length - 2} others are typing`
+  return ''
+}
+
+function RoomChatTypingIndicator({ typingUsers = EMPTY_TYPING_USERS }) {
+  const [displayUsers, setDisplayUsers] = useState(typingUsers)
+  const displayUsersRef = useRef(typingUsers)
+  const exitTimersRef = useRef(new Map())
+
+  useEffect(() => {
+    const previousUsers = displayUsersRef.current
+    const currentByUid = new Map(typingUsers.map((user) => [user.uid, user]))
+    const previouslyActiveUids = new Set(previousUsers.filter((user) => !user.isLeaving).map((user) => user.uid))
+    const nextUsers = previousUsers.flatMap((user) => {
+      const currentUser = currentByUid.get(user.uid)
+      if (user.isLeaving) return currentUser ? [] : [user]
+      if (!currentUser) return [{ ...user, isLeaving: true }]
+      return [{ ...currentUser, isLeaving: false }]
+    })
+    nextUsers.push(...typingUsers
+      .filter((user) => !previouslyActiveUids.has(user.uid))
+      .map((user) => ({ ...user, isLeaving: false })))
+
+    for (const user of typingUsers) {
+      const timer = exitTimersRef.current.get(user.uid)
+      if (timer) window.clearTimeout(timer)
+      exitTimersRef.current.delete(user.uid)
+    }
+
+    previousUsers.forEach((user) => {
+      if (currentByUid.has(user.uid) || user.isLeaving) return
+      const timer = window.setTimeout(() => {
+        const next = displayUsersRef.current.filter((entry) => entry.uid !== user.uid || !entry.isLeaving)
+        displayUsersRef.current = next
+        setDisplayUsers(next)
+        exitTimersRef.current.delete(user.uid)
+      }, 180)
+      exitTimersRef.current.set(user.uid, timer)
+    })
+
+    displayUsersRef.current = nextUsers
+    setDisplayUsers(nextUsers)
+  }, [typingUsers])
+
+  useEffect(() => () => {
+    exitTimersRef.current.forEach((timer) => window.clearTimeout(timer))
+    exitTimersRef.current.clear()
+  }, [])
+
+  const visibleUsers = displayUsers.slice(0, 3)
+  const label = getTypingLabel(typingUsers)
+  const hasTypingUsers = typingUsers.length > 0
+
+  return (
+    <div
+      className={`room-chat-typing-row min-h-0 flex-shrink-0 overflow-hidden bg-[#25272f] transition-[max-height] duration-200 ease-out ${hasTypingUsers ? 'max-h-8' : 'max-h-0'}`}
+      aria-hidden={!hasTypingUsers}
+    >
+      <div className="flex h-8 items-center gap-2 px-4">
+        <div className="flex flex-shrink-0 items-center -space-x-2" aria-hidden="true">
+          {visibleUsers.map((user) => (
+            <span
+              key={user.uid}
+              className={`room-typing-avatar-wrap relative block h-6 w-6 flex-shrink-0 overflow-hidden rounded-full border-2 border-[#17181c] bg-[#30323b] ${user.isLeaving ? 'room-typing-avatar-wrap--leaving' : ''}`}
+            >
+              <Avatar src={user.avatar || undefined} alt={user.name || 'Member'} className="h-full w-full rounded-full object-cover" />
+            </span>
+          ))}
+          {hasTypingUsers && typingUsers.length > 3 && (
+            <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border-2 border-[#17181c] bg-[#30323b] font-sans text-xs font-semibold text-white/80">
+              +{typingUsers.length - 3}
+            </span>
+          )}
+        </div>
+        {hasTypingUsers && (
+          <>
+            <span className="min-w-0 flex-1 truncate whitespace-nowrap font-sans text-xs text-white/60" title={label}>
+              {label}
+            </span>
+            <span className="room-typing-dots flex flex-shrink-0 items-center gap-0.5" aria-hidden="true">
+              <span className="room-typing-dot h-1 w-1 rounded-full bg-[#a888ff]" />
+              <span className="room-typing-dot h-1 w-1 rounded-full bg-[#a888ff]" />
+              <span className="room-typing-dot h-1 w-1 rounded-full bg-[#a888ff]" />
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export function RoomTabBar({ activeTab, onChange, className = '', mobile = false }) {
   const activeIndex = Math.max(ROOM_TABS.indexOf(activeTab), 0)
@@ -290,6 +389,7 @@ export default function RoomRightPanel({
   showMobileTabs = false,
   isOwner = false,
   messages = [],
+  chatProfiles = {},
   currentUid = '',
   chatStatus = 'connecting',
   cooldownUntilMs = 0,
@@ -314,6 +414,9 @@ export default function RoomRightPanel({
   onReactionError = () => {},
   onSendGifMessage = () => {},
   onGifError = () => {},
+  typingUsers = EMPTY_TYPING_USERS,
+  onChatTypingChange = () => {},
+  onChatTypingStop = () => {},
 }) {
   const [failedRoomAvatar, setFailedRoomAvatar] = useState({ key: '', sources: [] })
   const roomAvatarKey = getRoomAvatarKey(room)
@@ -328,6 +431,8 @@ export default function RoomRightPanel({
 
   const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'queue' | 'history'
   const [inputText, setInputText] = useState('')
+  const onChatTypingStopRef = useRef(onChatTypingStop)
+  onChatTypingStopRef.current = onChatTypingStop
   const [cooldownRemainingMs, setCooldownRemainingMs] = useState(0)
   const [isReactionStripOpen, setIsReactionStripOpen] = useState(false)
   const [floatingReactions, setFloatingReactions] = useState([])
@@ -389,6 +494,15 @@ export default function RoomRightPanel({
   const effectiveTabRef = useRef(effectiveTab)
   effectiveTabRef.current = effectiveTab
 
+  const stopChatTyping = useCallback(() => {
+    onChatTypingStopRef.current?.()
+  }, [])
+
+  useEffect(() => () => stopChatTyping(), [stopChatTyping])
+  useEffect(() => {
+    if (effectiveTab !== 'chat') stopChatTyping()
+  }, [effectiveTab, stopChatTyping])
+
   useEffect(() => {
     const media = window.matchMedia?.('(hover: hover)')
     if (!media) return undefined
@@ -415,6 +529,16 @@ export default function RoomRightPanel({
     }
     renderedMessageCountRef.current = messages.length
   }, [messages, effectiveTab])
+
+  useLayoutEffect(() => {
+    const feed = feedRef.current
+    if (!feed || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => {
+      if (feedAtBottomRef.current) feed.scrollTop = feed.scrollHeight
+    })
+    observer.observe(feed)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (!cooldownUntilMs) {
@@ -606,6 +730,7 @@ export default function RoomRightPanel({
   const handleSendMessage = (e) => {
     if (e) e.preventDefault()
     if (!inputText.trim() || chatStatus !== 'joined' || cooldownRemainingMs > 0) return
+    stopChatTyping()
     shouldRestoreInputFocusRef.current = true
     setGifCooldownSource('text')
     onSendMessage(inputText)
@@ -622,6 +747,13 @@ export default function RoomRightPanel({
     if (usesTouchKeyboard) return
     event.preventDefault()
     handleSendMessage()
+  }
+
+  const handleChatInputChange = (event) => {
+    const value = event.target.value
+    setInputText(value)
+    if (value.length > 0) onChatTypingChange(value)
+    else stopChatTyping()
   }
 
   // Grow the composer with its content, capped at three lines (then it scrolls
@@ -962,6 +1094,7 @@ export default function RoomRightPanel({
       return
     }
     setGifCooldownSource('gif')
+    stopChatTyping()
     onSendGifMessage(gif.url)
   }
 
@@ -1389,6 +1522,11 @@ export default function RoomRightPanel({
             <div className="flex flex-col gap-2 pb-4">
               {messages.map((msg) => {
                 const isOwnMessage = msg.senderUid === currentUid
+                const profile = (msg.senderUid && chatProfiles[msg.senderUid]) || null
+                const hasStoredProfile = Boolean(msg.name || msg.username || msg.avatar)
+                const senderName = hasStoredProfile ? msg.name : (profile?.name || (isOwnMessage ? 'You' : 'Deleted user'))
+                const senderAvatar = hasStoredProfile ? msg.avatar : (profile?.avatar || DEFAULT_AVATAR_URL)
+                const senderUsername = hasStoredProfile ? msg.username : (profile?.username || '')
                 const messageStatus = isOwnMessage ? (msg.deliveryStatus || 'sent') : null
                 const isConfirmedMessage = !String(msg.id).startsWith('pending:') &&
                   (!isOwnMessage || messageStatus === 'sent' || messageStatus === 'delivered')
@@ -1473,15 +1611,15 @@ export default function RoomRightPanel({
                       </div>
                     ) : msg.type === 'gif' ? (
                       <>
-                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{msg.name}</div>
+                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{senderName}</div>
                         <div className="mt-1 flex max-w-full justify-start">
-                          <ChatGifImage src={msg.gifUrl} alt={`${msg.name || 'A room member'} shared a GIF`} />
+                          <ChatGifImage src={msg.gifUrl} alt={`${senderName || 'A room member'} shared a GIF`} />
                         </div>
                         <div className="mt-1 flex justify-end">{messageMeta}</div>
                       </>
                     ) : (
                       <>
-                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{msg.name}</div>
+                        <div className="truncate pr-7 text-base font-semibold text-[#a888ff]">{senderName}</div>
                         <p className="mt-0.5 break-words whitespace-pre-wrap text-left text-base leading-relaxed text-white/90">{msg.text}{messageMeta}</p>
                       </>
                     )}
@@ -1492,11 +1630,11 @@ export default function RoomRightPanel({
                     {isOwnMessage ? (
                       <>
                         <div className="flex min-w-0 flex-1 justify-end">{messageBubble}</div>
-                        <img src={msg.avatar} alt={msg.name || 'Your avatar'} className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-full object-cover" />
+                        <img src={senderAvatar} onError={(e) => { if (e.currentTarget.src !== DEFAULT_AVATAR_URL) e.currentTarget.src = DEFAULT_AVATAR_URL }} alt={senderName || 'Your avatar'} className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-full object-cover" />
                       </>
                     ) : (
                       <>
-                        <img src={msg.avatar} alt={msg.name || 'Member avatar'} className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-full object-cover" />
+                        <img src={senderAvatar} onError={(e) => { if (e.currentTarget.src !== DEFAULT_AVATAR_URL) e.currentTarget.src = DEFAULT_AVATAR_URL }} alt={senderName || 'Member avatar'} className="mt-0.5 h-10 w-10 flex-shrink-0 rounded-full object-cover" />
                         <div className="flex min-w-0 flex-1 justify-start">{messageBubble}</div>
                       </>
                     )}
@@ -1677,6 +1815,7 @@ export default function RoomRightPanel({
             </div>
           )}
 
+          <RoomChatTypingIndicator typingUsers={typingUsers} />
           <form
             onSubmit={handleSendMessage}
             className="min-h-16 px-4 flex items-center justify-between"
@@ -1686,7 +1825,8 @@ export default function RoomRightPanel({
               rows={1}
               placeholder={inputPlaceholder}
               value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
+              onChange={handleChatInputChange}
+              onBlur={stopChatTyping}
               onKeyDown={handleInputKeyDown}
               disabled={isInputDisabled}
               title="Type a message"

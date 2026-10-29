@@ -110,6 +110,8 @@ app.use((err, _request, response, next) => {
 })
 
 const httpServer = createServer(app)
+httpServer.keepAliveTimeout = 120_000
+httpServer.headersTimeout = 125_000
 const io = new Server(httpServer, {
   cors: corsOptions,
   transports: ['polling', 'websocket'],
@@ -152,7 +154,7 @@ io.use(async (socket, next) => {
   }
 })
 
-const { flushAllRooms, stopPresenceListeners } = createChatServer({
+const { flushAllRooms, stopPresenceListeners, stopProfileListeners } = createChatServer({
   io,
   firestore,
   realtimeDatabase,
@@ -209,3 +211,10 @@ async function shutdown(signal) {
 
 process.once('SIGTERM', () => void shutdown('SIGTERM'))
 process.once('SIGINT', () => void shutdown('SIGINT'))
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[process] Unhandled promise rejection:', reason)
+})
+process.on('uncaughtException', (error) => {
+  console.error('[process] Uncaught exception:', error)
+})

@@ -30,7 +30,8 @@ import {
 import DeleteRoomDialog from '../components/dashboard/DeleteRoomDialog'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
-import { resolveAvatarSource } from '../services/avatar'
+import { resolveAvatarSource, DEFAULT_AVATAR_URL } from '../services/avatar'
+import { PRESENCE_HIDDEN_DELAY_MS } from '../services/presenceService'
 import {
   connectRoomChat,
   createClientTempId,
@@ -40,6 +41,9 @@ import {
   sendRoomChatMessage,
   sendRoomReaction,
   setRoomChatSlowMode,
+  sendRoomChatTyping,
+  stopRoomChatTyping,
+  requestRoomChatProfiles,
 } from '../services/chatSocketService'
 
 // Exact Hyperbeam vector SVGs extracted from original app.js
@@ -218,7 +222,21 @@ export default function RoomView() {
   const [reactionBatch, setReactionBatch] = useState(null)
   const activeReactionErrorRef = useRef(null)
   const [chatMessages, setChatMessages] = useState([])
+  const [chatProfiles, setChatProfiles] = useState({})
+  const chatProfilesRef = useRef({})
+  chatProfilesRef.current = chatProfiles
+  const pendingProfileRequestsRef = useRef(new Set())
   const [chatStatus, setChatStatus] = useState('connecting')
+  const [chatTypingUsers, setChatTypingUsers] = useState([])
+  const chatTypingUserTimersRef = useRef(new Map())
+  const roomToastRef = useRef(roomToast)
+  const chatStatusRef = useRef(chatStatus)
+  const chatReconnectToastTimerRef = useRef(null)
+  const chatResumeToastSuppressedRef = useRef(false)
+  const userRef = useRef(user)
+  roomToastRef.current = roomToast
+  chatStatusRef.current = chatStatus
+  userRef.current = user
   const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState(0)
   const [chatSlowModeIntervalSeconds, setChatSlowModeIntervalSeconds] = useState(2)
   const [hasOlderChatHistory, setHasOlderChatHistory] = useState(false)
@@ -230,6 +248,7 @@ export default function RoomView() {
   const closeMembersSheet = useCallback(() => setIsMembersSheetOpen(false), [])
   const closeRoomSettingsSheet = useCallback(() => setIsRoomSettingsSheetOpen(false), [])
   const roomKey = `${user?.uid || ''}:${id || ''}`
+  const isLeavingRef = useRef(false)
   const memberProfileRef = useRef(null)
   const roomPresenceControllerRef = useRef(null)
   const roomPresenceReadyRef = useRef(false)
@@ -248,8 +267,94 @@ export default function RoomView() {
     avatar: avatarSrc,
   }
 
+  const clearChatTypingUsers = useCallback(() => {
+    for (const timer of chatTypingUserTimersRef.current.values()) clearTimeout(timer)
+    chatTypingUserTimersRef.current.clear()
+    setChatTypingUsers([])
+  }, [])
+
+  const upsertChatTypingUser = useCallback((payload) => {
+    const uid = typeof payload?.uid === 'string' ? payload.uid : ''
+    if (!uid || uid === userRef.current?.uid) return
+    const typingUser = {
+      uid,
+      name: typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : 'Someone',
+      avatar: typeof payload.avatar === 'string' ? payload.avatar : '',
+    }
+    const existingTimer = chatTypingUserTimersRef.current.get(uid)
+    if (existingTimer) clearTimeout(existingTimer)
+    const timer = setTimeout(() => {
+      if (chatTypingUserTimersRef.current.get(uid) !== timer) return
+      chatTypingUserTimersRef.current.delete(uid)
+      setChatTypingUsers((previous) => previous.filter((user) => user.uid !== uid))
+    }, 3000)
+    chatTypingUserTimersRef.current.set(uid, timer)
+    setChatTypingUsers((previous) => {
+      const index = previous.findIndex((user) => user.uid === uid)
+      if (index >= 0) return previous.map((user, userIndex) => userIndex === index ? typingUser : user)
+      return previous.length >= 10 ? previous : [...previous, typingUser]
+    })
+  }, [])
+
+  const removeChatTypingUser = useCallback((uid) => {
+    if (typeof uid !== 'string' || !uid) return
+    const timer = chatTypingUserTimersRef.current.get(uid)
+    if (timer) clearTimeout(timer)
+    chatTypingUserTimersRef.current.delete(uid)
+    setChatTypingUsers((previous) => previous.filter((user) => user.uid !== uid))
+  }, [])
+
+  const handleChatTypingChange = useCallback((value) => {
+    if (typeof value === 'string' && value.trim()) sendRoomChatTyping(id)
+    else stopRoomChatTyping(id)
+  }, [id])
+
+  const handleChatTypingStop = useCallback(() => stopRoomChatTyping(id), [id])
+
+  const clearChatReconnectToastTimer = useCallback(() => {
+    if (chatReconnectToastTimerRef.current !== null) {
+      clearTimeout(chatReconnectToastTimerRef.current)
+      chatReconnectToastTimerRef.current = null
+    }
+  }, [])
+
+  const scheduleChatReconnectToast = useCallback(() => {
+    if (chatResumeToastSuppressedRef.current || chatReconnectToastTimerRef.current !== null) return
+    chatReconnectToastTimerRef.current = setTimeout(() => {
+      chatReconnectToastTimerRef.current = null
+      if (
+        chatResumeToastSuppressedRef.current ||
+        (chatStatusRef.current !== 'connecting' && chatStatusRef.current !== 'reconnecting')
+      ) return
+      const currentToast = roomToastRef.current
+      if (currentToast?.title === 'Chat issue' && currentToast?.message === 'Connecting to chat server…') return
+      setRoomToast({ type: 'error', title: 'Chat issue', message: 'Connecting to chat server…' })
+    }, 8000)
+  }, [])
+
+  const handleChatState = useCallback((status) => {
+    chatStatusRef.current = status
+    setChatStatus(status)
+    if (status === 'joined') {
+      clearChatReconnectToastTimer()
+      chatResumeToastSuppressedRef.current = false
+      setRoomToast((currentToast) => (
+        currentToast?.title === 'Chat issue' && currentToast?.message === 'Connecting to chat server…'
+          ? null
+          : currentToast
+      ))
+      return
+    }
+    if (status === 'connecting' || status === 'reconnecting') scheduleChatReconnectToast()
+    else clearChatReconnectToastTimer()
+  }, [clearChatReconnectToastTimer, scheduleChatReconnectToast])
+
   const showChatError = useCallback((error) => {
     const code = error?.code || ''
+    if (code === 'network/timeout' || code === 'server-reconnecting') {
+      scheduleChatReconnectToast()
+      return
+    }
     let message = ''
     if (code === 'not_a_member' || code === 'not-in-room') {
       message = 'You are not recognized as a member of this room yet. Rejoin to retry.'
@@ -261,8 +366,6 @@ export default function RoomView() {
       message = 'Connection not allowed from this address.'
     } else if (code === 'room_not_found' || code === 'room-not-found') {
       message = 'This room could not be found.'
-    } else if (code === 'network/timeout' || code === 'server-reconnecting' || code === 'server_error') {
-      message = 'Connecting to chat server…'
     } else if (isNetworkError(error)) {
       message = getNetworkMessage(error)
     } else {
@@ -272,18 +375,18 @@ export default function RoomView() {
       setChatCooldownUntilMs(Date.now() + Math.max(0, error.retryAfterMs))
     }
     setRoomToast({ type: 'error', title: 'Chat issue', message })
-  }, [])
+  }, [scheduleChatReconnectToast])
 
   const showReactionError = useCallback((error) => {
     const message = isNetworkError(error)
       ? getNetworkMessage(error)
       : (error?.message || 'The reaction could not be sent. Please try again.')
-    if (activeReactionErrorRef.current === message && roomToast?.type === 'error' && roomToast?.message === message) {
+    if (activeReactionErrorRef.current === message && roomToastRef.current?.type === 'error' && roomToastRef.current?.message === message) {
       return
     }
     activeReactionErrorRef.current = message
     setRoomToast({ type: 'error', title: 'Reaction issue', message })
-  }, [roomToast])
+  }, [])
 
   const showGifError = useCallback((error, retry) => {
     const offline = error?.code === 'network/offline' || (typeof navigator !== 'undefined' && navigator.onLine === false)
@@ -375,6 +478,63 @@ export default function RoomView() {
     })
   }, [user?.uid])
 
+  useEffect(() => {
+    if (!user?.uid) return
+    const ownName = displayName || user.displayName || username || 'You'
+    const ownAvatar = resolveAvatarSource(avatarSrc) || DEFAULT_AVATAR_URL
+    setChatProfiles((prev) => {
+      const existing = prev[user.uid]
+      if (existing && existing.name === ownName && existing.avatar === ownAvatar && existing.username === (username || '')) {
+        return prev
+      }
+      return {
+        ...prev,
+        [user.uid]: {
+          name: ownName,
+          username: username || '',
+          avatar: ownAvatar,
+        },
+      }
+    })
+  }, [user?.uid, user?.displayName, displayName, username, avatarSrc])
+
+  const requestMissingProfiles = useCallback((messagesToScan) => {
+    if (!Array.isArray(messagesToScan) || messagesToScan.length === 0) return
+    const currentProfiles = chatProfilesRef.current
+    const pending = pendingProfileRequestsRef.current
+    const missingUids = []
+
+    for (const msg of messagesToScan) {
+      const uid = msg?.senderUid
+      if (!uid) continue
+      if (msg.name && msg.avatar) continue
+      if (!currentProfiles[uid] && !pending.has(uid)) {
+        pending.add(uid)
+        missingUids.push(uid)
+      }
+    }
+
+    if (missingUids.length === 0) return
+
+    void requestRoomChatProfiles(missingUids)
+      .then((response) => {
+        if (response?.ok && response?.profiles) {
+          setChatProfiles((previous) => ({
+            ...previous,
+            ...response.profiles,
+          }))
+        }
+      })
+      .catch((err) => {
+        console.warn('[chat] Failed to fetch profiles for uids:', missingUids, err)
+      })
+      .finally(() => {
+        for (const u of missingUids) {
+          pending.delete(u)
+        }
+      })
+  }, [])
+
   const submitChatMessage = useCallback((text, existingTempId = null, messageOptions = {}) => {
     if (!user?.uid) return null
     const sendRoomKey = roomKey
@@ -384,9 +544,6 @@ export default function RoomView() {
     const pendingMessage = {
       id: `pending:${clientTempId}`,
       senderUid: user.uid,
-      name: displayName || user.displayName || username || 'You',
-      username: username || displayName || 'User',
-      avatar: resolveAvatarSource(avatarSrc),
       text: messageType === 'gif' ? '' : String(text),
       ...(messageType === 'gif' ? { type: 'gif', gifUrl: messageOptions.gifUrl } : {}),
       serverTimeMs: Date.now(),
@@ -478,6 +635,7 @@ export default function RoomView() {
       historyCursorRef.current = page.cursor || null
       setHasOlderChatHistory(Boolean(page.hasOlder))
       const olderMessages = Array.isArray(page.messages) ? page.messages : []
+      requestMissingProfiles(olderMessages)
       setChatMessages((previous) => {
         const combined = new Map(previous.map((message) => [message.id, message]))
         for (const message of olderMessages) {
@@ -494,7 +652,7 @@ export default function RoomView() {
     } finally {
       historyLoadingRef.current = false
     }
-  }, [hasOlderChatHistory, showChatError, user?.uid])
+  }, [hasOlderChatHistory, requestMissingProfiles, showChatError, user?.uid])
 
   const changeChatSlowMode = useCallback(async (intervalSeconds) => {
     try {
@@ -508,7 +666,11 @@ export default function RoomView() {
   }, [showChatError])
 
   useEffect(() => {
+    clearChatTypingUsers()
     setChatMessages([])
+    setChatProfiles({})
+    pendingProfileRequestsRef.current.clear()
+    chatStatusRef.current = 'connecting'
     setChatStatus('connecting')
     setChatCooldownUntilMs(0)
     setChatSlowModeIntervalSeconds(2)
@@ -519,28 +681,99 @@ export default function RoomView() {
     lastOwnChatMessageTimeRef.current = 0
     chatTempIdPrefixRef.current = 'message'
     pendingChatSendsRef.current.clear()
-  }, [roomKey])
+  }, [roomKey, clearChatTypingUsers])
+
+  useEffect(() => {
+    let hiddenSince = document.visibilityState === 'hidden' ? Date.now() : null
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (hiddenSince === null) hiddenSince = Date.now()
+        return
+      }
+
+      if (hiddenSince === null) return
+      const hiddenForMs = Date.now() - hiddenSince
+      hiddenSince = null
+      if (hiddenForMs >= PRESENCE_HIDDEN_DELAY_MS) {
+        chatResumeToastSuppressedRef.current = true
+        clearChatReconnectToastTimer()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      clearChatReconnectToastTimer()
+      chatResumeToastSuppressedRef.current = false
+    }
+  }, [id, user?.uid, clearChatReconnectToastTimer])
+
+  const chatHandlersRef = useRef(null)
+  const chatSocketOwnerRef = useRef({})
+  chatHandlersRef.current = {
+    replaceChatHistory,
+    mergeChatMessage,
+    showChatError,
+    showReactionError,
+    upsertChatTypingUser,
+    removeChatTypingUser,
+    clearChatTypingUsers,
+    navigate,
+    userUid: user?.uid,
+    roomCode: id,
+    requestMissingProfiles,
+    updateProfiles: (profiles) => {
+      if (!profiles || typeof profiles !== 'object') return
+      setChatProfiles((previous) => ({ ...previous, ...profiles }))
+    },
+    updateSingleProfile: (payload) => {
+      if (!payload?.uid) return
+      setChatProfiles((previous) => ({
+        ...previous,
+        [payload.uid]: {
+          name: payload.name,
+          username: payload.username,
+          avatar: payload.avatar,
+        },
+      }))
+    },
+  }
 
   useEffect(() => {
     if (!id || !user?.uid || !presenceReady || readyRoomKey !== roomKey) return undefined
-    setChatStatus('connecting')
+    handleChatState('connecting')
     const disconnect = connectRoomChat({
-      user,
+      user: userRef.current,
       roomCode: id,
-      onState: setChatStatus,
+      sessionOwner: chatSocketOwnerRef.current,
+      isPresenceReady: () => roomPresenceReadyRef.current,
+      onState: handleChatState,
+      onProfiles: (profiles) => {
+        chatHandlersRef.current?.updateProfiles(profiles)
+      },
+      onProfileUpdated: (payload) => {
+        chatHandlersRef.current?.updateSingleProfile(payload)
+      },
       onHistory: (history, metadata) => {
-        replaceChatHistory(history, metadata)
+        chatHandlersRef.current?.replaceChatHistory(history, metadata)
+        chatHandlersRef.current?.requestMissingProfiles(history)
         const cooldownRemainingMs = Number(metadata?.cooldownRemainingMs) || 0
         setChatCooldownUntilMs(cooldownRemainingMs > 0 ? Date.now() + cooldownRemainingMs : 0)
       },
       onClientTempIdPrefix: (prefix) => {
         if (typeof prefix === 'string' && prefix) chatTempIdPrefixRef.current = prefix
       },
-      onMessage: (message) => mergeChatMessage(
-        message,
-        message.senderUid === user.uid ? 'sent' : undefined,
-      ),
-      onMessageEdited: (message) => mergeChatMessage(message),
+      onMessage: (message) => {
+        chatHandlersRef.current?.mergeChatMessage(
+          message,
+          message.senderUid === chatHandlersRef.current?.userUid ? 'sent' : undefined,
+        )
+        chatHandlersRef.current?.requestMissingProfiles([message])
+      },
+      onMessageEdited: (message) => {
+        chatHandlersRef.current?.mergeChatMessage(message)
+        chatHandlersRef.current?.requestMissingProfiles([message])
+      },
       onMessageDeleted: (messageId) => {
         deletedChatMessageIdsRef.current.add(messageId)
         setChatMessages((previous) => previous.filter((message) => message.id !== messageId))
@@ -558,25 +791,40 @@ export default function RoomView() {
           : 0
         setChatCooldownUntilMs(remainingMs > 0 ? Date.now() + remainingMs : 0)
       },
-      onError: showChatError,
+      onError: (error) => chatHandlersRef.current?.showChatError(error),
       onReactionBatch: (batch) => setReactionBatch(batch),
-      onReactionError: (err) => showReactionError(err),
+      onReactionError: (err) => chatHandlersRef.current?.showReactionError(err),
+      onTyping: (payload) => chatHandlersRef.current?.upsertChatTypingUser(payload),
+      onTypingStopped: (uid) => chatHandlersRef.current?.removeChatTypingUser(uid),
+      onTypingReset: () => chatHandlersRef.current?.clearChatTypingUsers(),
       onForcedLeave: (payload) => {
-        void roomPresenceControllerRef.current?.stop()
+        if (isLeavingRef.current) return
         const reason = payload?.reason
+        if (!['removed', 'room-deleted', 'taken-over'].includes(reason)) return
+        void roomPresenceControllerRef.current?.stop()
         const toast = reason === 'taken-over'
           ? { type: 'error', title: 'Room opened in another tab', message: 'This room was opened in another tab.' }
           : reason === 'room-deleted'
             ? { type: 'error', title: 'Room deleted', message: 'This room was deleted.' }
             : { type: 'error', title: 'Removed from room', message: 'You were removed from this room.' }
         if (reason === 'room-deleted') {
-          void cleanupDeletedJoinedRoom(user.uid, id).catch(() => {})
+          void cleanupDeletedJoinedRoom(chatHandlersRef.current?.userUid, chatHandlersRef.current?.roomCode).catch(() => {})
         }
-        navigate('/rooms', { replace: true, state: { toast } })
+        chatHandlersRef.current?.navigate('/rooms', { replace: true, state: { toast } })
       },
     })
-    return disconnect
-  }, [id, user?.uid, presenceReady, readyRoomKey, roomKey, replaceChatHistory, mergeChatMessage, showChatError, showReactionError, navigate, user])
+    return () => {
+      clearChatReconnectToastTimer()
+      stopRoomChatTyping(id)
+      clearChatTypingUsers()
+      disconnect()
+      setChatMessages([])
+      setChatProfiles({})
+      setHasOlderChatHistory(false)
+      setChatStatus('connecting')
+      deletedChatMessageIdsRef.current = new Set()
+    }
+  }, [id, user?.uid, presenceReady, readyRoomKey, roomKey, handleChatState, clearChatReconnectToastTimer, clearChatTypingUsers])
 
   useEffect(() => {
     if (!id) return
@@ -763,6 +1011,7 @@ export default function RoomView() {
   }, [id, user?.uid, navigate, roomKey])
 
   useEffect(() => {
+    isLeavingRef.current = false
     setPresenceReady(false)
     roomPresenceReadyRef.current = false
     setReadyRoomKey(null)
@@ -845,6 +1094,7 @@ export default function RoomView() {
 
     return () => {
       active = false
+      isLeavingRef.current = true
       unsubscribeMembers?.()
       if (roomPresenceControllerRef.current === controller) roomPresenceControllerRef.current = null
       void controller?.stop()
@@ -875,7 +1125,7 @@ export default function RoomView() {
   const handleRemoveRoom = async () => {
     const roomCode = resolvedRoom?.roomCode || id
     if (!user?.uid || !roomCode) return
-
+    isLeavingRef.current = true
     try {
       await removeJoinedRoom(user.uid, roomCode)
       navigate('/rooms', { replace: true })
@@ -1178,6 +1428,7 @@ export default function RoomView() {
   }
 
   const handleConfirmShutdown = async () => {
+    isLeavingRef.current = true
     try {
       if (!roomPresenceControllerRef.current) throw new Error('The room connection is unavailable. Please try again.')
       await roomPresenceControllerRef.current.shutdown()
@@ -1282,6 +1533,10 @@ export default function RoomView() {
                 onAddUser={() => navigate('/friends')}
                 onInvite={() => setIsInviteDialogOpen(true)}
                 messages={chatMessages}
+                chatProfiles={chatProfiles}
+                typingUsers={chatTypingUsers}
+                onChatTypingChange={handleChatTypingChange}
+                onChatTypingStop={handleChatTypingStop}
                 currentUid={user?.uid}
                 chatStatus={chatStatus}
                 cooldownUntilMs={chatCooldownUntilMs}
@@ -1357,9 +1612,7 @@ export default function RoomView() {
           <div
             className="room-right-panel-slot relative flex h-full flex-shrink-0 z-10 shadow-lg"
             style={{
-              width: isRightPanelOpen
-                ? (isRoomFullscreen ? 'clamp(14rem, 21vw, 24rem)' : rightPanelWidth + 6)
-                : 0,
+              width: isRightPanelOpen ? rightPanelWidth + 6 : 0,
               minWidth: 0,
               height: isRoomFullscreen ? '100%' : (rightPanelHeight || '100%'),
               alignSelf: 'flex-end',
@@ -1386,6 +1639,10 @@ export default function RoomView() {
                     onInvite={() => setIsInviteDialogOpen(true)}
                     onDisconnect={handleDisconnect}
                     messages={chatMessages}
+                    chatProfiles={chatProfiles}
+                    typingUsers={chatTypingUsers}
+                    onChatTypingChange={handleChatTypingChange}
+                    onChatTypingStop={handleChatTypingStop}
                     currentUid={user?.uid}
                     chatStatus={chatStatus}
                     cooldownUntilMs={chatCooldownUntilMs}

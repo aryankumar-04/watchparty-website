@@ -20,6 +20,7 @@ const TEMPORARY_PRESENCE_RETRY_INTERVAL_MS = 1000
 const TOKEN_REFRESH_RETRY_INTERVAL_MS = 5000
 const DELETE_CLEANUP_TIMEOUT_MS = 130_000
 const DELIVERY_ACK_BATCH_WINDOW_MS = 100
+const CHAT_TYPING_THROTTLE_MS = 2000
 
 let sharedSession = null
 let pendingDisconnectTimer = null
@@ -28,13 +29,31 @@ function makeChatError(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra })
 }
 
+function connectImmediately(socket) {
+  if (socket.io?._reconnecting) socket.io.disconnect()
+  socket.connect()
+}
+
 function clearSessionTimers(session) {
   if (session.joinRetryTimer) clearTimeout(session.joinRetryTimer)
   if (session.presenceRetryTimer) clearTimeout(session.presenceRetryTimer)
   if (session.tokenRetryTimer) clearTimeout(session.tokenRetryTimer)
+  if (session.deliveryAckTimer) clearTimeout(session.deliveryAckTimer)
   session.joinRetryTimer = null
   session.presenceRetryTimer = null
   session.tokenRetryTimer = null
+  session.deliveryAckTimer = null
+  session.presenceRetryStartedAt = null
+  session.presenceRetryCount = 0
+}
+
+function stopTypingForSession(session) {
+  if (!session) return
+  if (session.typingActive && session.active && session.joined && session.socket.connected) {
+    session.socket.emit('stop-typing', { roomId: session.roomCode })
+  }
+  session.typingActive = false
+  session.lastTypingAt = 0
 }
 
 function reportError(session, error) {
@@ -56,19 +75,39 @@ function settleJoinFailure(session, payload) {
 
 function receiveForcedLeave(session, payload) {
   if (!session.active || session.permanentLeave) return
+  if (!['removed', 'room-deleted', 'taken-over'].includes(payload?.reason)) return
+  if (payload.reason === 'removed' && !session.joined && !payload.fromServer) return
   session.permanentLeave = true
   session.joined = false
+  stopTypingForSession(session)
+  try { session.callbacks.onTypingReset?.() } catch { /* Keep consumer callbacks isolated. */ }
   clearSessionTimers(session)
   session.callbacks.onState?.('error')
-  try { session.callbacks.onForcedLeave?.(payload || { reason: 'removed' }) } catch { /* Navigation is owned by the page. */ }
+  try { session.callbacks.onForcedLeave?.(payload) } catch { /* Navigation is owned by the page. */ }
   session.socket.disconnect()
 }
 
 function attemptJoin(session) {
-  if (!session.active || !session.socket.connected || session.permanentLeave) return
+  if (
+    !session.active ||
+    !session.socket.connected ||
+    session.permanentLeave ||
+    session.joined ||
+    session.joinInProgress
+  ) return
+  if (session.callbacks.isPresenceReady && !session.callbacks.isPresenceReady()) return
+  if (session.joinRetryTimer) clearTimeout(session.joinRetryTimer)
+  if (session.presenceRetryTimer) clearTimeout(session.presenceRetryTimer)
+  session.joinRetryTimer = null
+  session.presenceRetryTimer = null
+  const attemptGeneration = session.generation
+  const joinAttemptId = ++session.joinAttemptId
+  session.joinInProgress = true
   session.callbacks.onState?.('connecting')
   session.socket.timeout(JOIN_ACK_TIMEOUT_MS).emit('chat:join', { roomCode: session.roomCode }, (timeoutError, response) => {
-    if (!session.active || session.permanentLeave) return
+    if (joinAttemptId !== session.joinAttemptId || session.generation !== attemptGeneration) return
+    session.joinInProgress = false
+    if (!session.active || session.permanentLeave || !session.socket.connected) return
     const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
     if (timeoutError) {
       session.joined = false
@@ -78,6 +117,7 @@ function attemptJoin(session) {
       if (!session.joinRetryTimer) {
         session.joinRetryTimer = setTimeout(() => {
           session.joinRetryTimer = null
+          if (!session.active || session.permanentLeave || session.generation !== attemptGeneration) return
           attemptJoin(session)
         }, 1500)
       }
@@ -97,16 +137,17 @@ function attemptJoin(session) {
           if (!session.presenceRetryTimer) {
             session.presenceRetryTimer = setTimeout(() => {
               session.presenceRetryTimer = null
+              if (!session.active || session.permanentLeave || session.generation !== attemptGeneration) return
               attemptJoin(session)
             }, delay)
           }
           return
         }
-        receiveForcedLeave(session, { reason: 'removed', message: 'You are not recognized as a member of this room.' })
+        settleJoinFailure(session, response)
         return
       }
       if (code === 'room_not_found' || code === 'room-not-found') {
-        receiveForcedLeave(session, { reason: 'room-deleted', message: response.message || 'This room could not be found.' })
+        receiveForcedLeave(session, { reason: 'room-deleted', message: response.message || 'This room could not be found.', fromServer: true })
         return
       }
       settleJoinFailure(session, response)
@@ -114,8 +155,8 @@ function attemptJoin(session) {
     }
 
     clearSessionTimers(session)
-    session.presenceRetryStartedAt = null
-    session.presenceRetryCount = 0
+    stopTypingForSession(session)
+    try { session.callbacks.onTypingReset?.() } catch { /* Keep consumer callbacks isolated. */ }
     session.joined = true
     session.clientTempIdPrefix = response.clientTempIdPrefix || 'message'
     session.lastReportedError = null
@@ -127,6 +168,9 @@ function attemptJoin(session) {
         ? Math.max(0, response.cooldownRemainingMs)
         : 0,
     })
+    if (response.profiles && typeof response.profiles === 'object') {
+      try { session.callbacks.onProfiles?.(response.profiles) } catch { /* Keep consumer callbacks isolated. */ }
+    }
     session.callbacks.onSlowMode?.(response.slowModeIntervalSeconds || 2)
     const nextDeliveryStreamId = response.deliveryStreamId || null
     if (session.deliveryStreamId !== nextDeliveryStreamId) {
@@ -150,12 +194,17 @@ function addSocketListeners(session) {
         return
       }
       session.joined = false
+      session.joinInProgress = false
+      session.joinAttemptId += 1
       session.lastReportedError = null
+      stopTypingForSession(session)
+      try { session.callbacks.onTypingReset?.() } catch { /* Keep consumer callbacks isolated. */ }
       attemptJoin(session)
     },
     connectError: (cause) => {
       const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
       const code = cause?.data?.code || 'server_reconnecting'
+      console.debug('[chat] connect_error reason:', cause?.data?.reason || cause?.message || 'unknown')
       console.warn('[chat] connect_error:', { code, message: cause?.message, transport })
       if (!session.active || session.permanentLeave) return
       if (session.authRefreshFailed) {
@@ -198,15 +247,17 @@ function addSocketListeners(session) {
       }
     },
     disconnect: (reason) => {
+      console.debug('[chat] disconnect reason:', reason || 'unknown')
       if (CHAT_DEBUG) console.info('[chat] disconnected, reason:', reason)
       session.joined = false
+      session.joinInProgress = false
+      session.joinAttemptId += 1
+      stopTypingForSession(session)
+      try { session.callbacks.onTypingReset?.() } catch { /* Keep consumer callbacks isolated. */ }
       if (!session.active || session.permanentLeave) return
       session.callbacks.onState?.('reconnecting')
       if (reason === 'io server disconnect') {
-        receiveForcedLeave(session, {
-          reason: 'removed',
-          message: 'This chat connection was ended by the server.',
-        })
+        connectImmediately(socket)
       }
     },
     message: (message) => {
@@ -230,7 +281,15 @@ function addSocketListeners(session) {
         }
       }
     },
-    forcedLeave: (payload) => receiveForcedLeave(session, payload),
+    forcedLeave: (payload) => receiveForcedLeave(session, { ...payload, fromServer: true }),
+    typing: (payload) => {
+      if (!session.active || !session.joined || !payload?.uid) return
+      try { session.callbacks.onTyping?.(payload) } catch { /* Consumer errors do not affect the socket. */ }
+    },
+    typingStopped: (payload) => {
+      if (!session.active || !session.joined || !payload?.uid) return
+      try { session.callbacks.onTypingStopped?.(payload.uid) } catch { /* Consumer errors do not affect the socket. */ }
+    },
     messageEdited: ({ message }) => {
       if (!session.active || !message) return
       try { session.callbacks.onMessageEdited?.(message) } catch { /* Keep transport listeners isolated. */ }
@@ -259,12 +318,22 @@ function addSocketListeners(session) {
       if (!session.active || !payload?.message) return
       try { session.callbacks.onReactionError?.(payload) } catch { /* Ignore listener errors */ }
     },
+    profiles: (profiles) => {
+      if (!session.active || !profiles) return
+      try { session.callbacks.onProfiles?.(profiles) } catch { /* Ignore listener errors */ }
+    },
+    profileUpdated: (payload) => {
+      if (!session.active || !payload?.uid) return
+      try { session.callbacks.onProfileUpdated?.(payload) } catch { /* Ignore listener errors */ }
+    },
   }
   socket.on('connect', session.handlers.connect)
   socket.on('connect_error', session.handlers.connectError)
   socket.on('disconnect', session.handlers.disconnect)
   socket.on('chat:message', session.handlers.message)
   socket.on('chat:forced-leave', session.handlers.forcedLeave)
+  socket.on('user-typing', session.handlers.typing)
+  socket.on('user-stopped-typing', session.handlers.typingStopped)
   socket.on('chat:message-edited', session.handlers.messageEdited)
   socket.on('chat:message-deleted', session.handlers.messageDeleted)
   socket.on('chat:delivered', session.handlers.delivered)
@@ -272,12 +341,27 @@ function addSocketListeners(session) {
   socket.on('chat:error', session.handlers.error)
   socket.on('reaction:batch', session.handlers.reactionBatch)
   socket.on('reaction:error', session.handlers.reactionError)
+  socket.on('chat:profiles', session.handlers.profiles)
+  socket.on('chat:profile-updated', session.handlers.profileUpdated)
+  session.onVisibilityChange = () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'hidden') return
+    if (!session.active || session.permanentLeave) return
+    if (!socket.connected) connectImmediately(socket)
+    else attemptJoin(session)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', session.onVisibilityChange)
+  }
 }
 
 function destroySession(session) {
   if (!session) return
+  stopTypingForSession(session)
+  try { session.callbacks.onTypingReset?.() } catch { /* Keep consumer callbacks isolated. */ }
   session.active = false
   session.joined = false
+  session.joinInProgress = false
+  session.joinAttemptId += 1
   clearSessionTimers(session)
   const { socket, handlers } = session
   if (handlers) {
@@ -286,6 +370,8 @@ function destroySession(session) {
     socket.off('disconnect', handlers.disconnect)
     socket.off('chat:message', handlers.message)
     socket.off('chat:forced-leave', handlers.forcedLeave)
+    socket.off('user-typing', handlers.typing)
+    socket.off('user-stopped-typing', handlers.typingStopped)
     socket.off('chat:message-edited', handlers.messageEdited)
     socket.off('chat:message-deleted', handlers.messageDeleted)
     socket.off('chat:delivered', handlers.delivered)
@@ -293,20 +379,25 @@ function destroySession(session) {
     socket.off('chat:error', handlers.error)
     socket.off('reaction:batch', handlers.reactionBatch)
     socket.off('reaction:error', handlers.reactionError)
+    socket.off('chat:profiles', handlers.profiles)
+    socket.off('chat:profile-updated', handlers.profileUpdated)
   }
   if (session.deliveryAckTimer) clearTimeout(session.deliveryAckTimer)
+  if (session.onVisibilityChange && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', session.onVisibilityChange)
+  }
   socket.disconnect()
   if (sharedSession === session) sharedSession = null
 }
 
-export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave, onReactionBatch, onReactionError }) {
+export function connectRoomChat({ user, roomCode, sessionOwner, onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave, onReactionBatch, onReactionError, onTyping, onTypingStopped, onTypingReset, onProfiles, onProfileUpdated, isPresenceReady }) {
   if (!user?.uid || !roomCode) return () => {}
   if (pendingDisconnectTimer) {
     clearTimeout(pendingDisconnectTimer)
     pendingDisconnectTimer = null
   }
 
-  const canReuse = sharedSession && sharedSession.uid === user.uid && sharedSession.roomCode === roomCode
+  const canReuse = sharedSession && sharedSession.uid === user.uid && sharedSession.roomCode === roomCode && sharedSession.sessionOwner === sessionOwner
   if (!canReuse && sharedSession) destroySession(sharedSession)
 
   let session = sharedSession
@@ -314,9 +405,13 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
     session = {
       uid: user.uid,
       roomCode,
+      sessionOwner,
       user,
       active: false,
       joined: false,
+      joinInProgress: false,
+      joinAttemptId: 0,
+      generation: 0,
       permanentLeave: false,
       callbacks: {},
       joinRetryTimer: null,
@@ -329,7 +424,10 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
       lastReportedError: null,
       socket: null,
       handlers: null,
+      onVisibilityChange: null,
       leaseId: 0,
+      lastTypingAt: 0,
+      typingActive: false,
     }
     session.socket = io(CHAT_SERVER_URL || undefined, {
       autoConnect: false,
@@ -370,10 +468,12 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
   }
 
   session.user = user
-  session.callbacks = { onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave, onReactionBatch, onReactionError }
+  session.sessionOwner = sessionOwner
+  session.callbacks = { onState, onHistory, onClientTempIdPrefix, onMessage, onMessageEdited, onMessageDeleted, onDelivered, onSlowMode, onError, onForcedLeave, onReactionBatch, onReactionError, onTyping, onTypingStopped, onTypingReset, onProfiles, onProfileUpdated, isPresenceReady }
   session.active = true
   session.permanentLeave = false
   session.leaseId += 1
+  session.generation = (session.generation || 0) + 1
   const leaseId = session.leaseId
   session.callbacks.onState?.(session.joined ? 'joined' : 'connecting')
   if (!session.socket.connected && !session.socket.active) session.socket.connect()
@@ -383,13 +483,43 @@ export function connectRoomChat({ user, roomCode, onState, onHistory, onClientTe
     if (session.leaseId !== leaseId || sharedSession !== session) return
     session.active = false
     session.joined = false
+    session.joinInProgress = false
+    session.joinAttemptId += 1
+    session.generation = (session.generation || 0) + 1
     clearSessionTimers(session)
+    stopTypingForSession(session)
+    try { session.callbacks.onTypingReset?.() } catch { /* Keep consumer callbacks isolated. */ }
+    if (session.socket?.connected) {
+      try { session.socket.emit('chat:leave') } catch {}
+    }
     pendingDisconnectTimer = setTimeout(() => {
       pendingDisconnectTimer = null
       if (session.active || session.leaseId !== leaseId) return
       destroySession(session)
     }, 0)
   }
+}
+
+export function sendRoomChatTyping(roomId) {
+  const session = sharedSession
+  if (
+    !session?.active || !session.joined || !session.socket.connected ||
+    typeof roomId !== 'string' || roomId !== session.roomCode
+  ) return false
+  const now = Date.now()
+  if (session.lastTypingAt && now - session.lastTypingAt < CHAT_TYPING_THROTTLE_MS) return false
+  session.socket.emit('typing', { roomId })
+  session.lastTypingAt = now
+  session.typingActive = true
+  return true
+}
+
+export function stopRoomChatTyping(roomId) {
+  const session = sharedSession
+  if (!session || typeof roomId !== 'string' || roomId !== session.roomCode) return false
+  const wasTyping = session.typingActive
+  stopTypingForSession(session)
+  return wasTyping
 }
 
 export function createClientTempId(prefix = 'message') {
@@ -409,6 +539,7 @@ export function sendRoomChatMessage(text, clientTempId, messageOptions = {}) {
     ))
   }
 
+  stopTypingForSession(session)
   return new Promise((resolve, reject) => {
     const payload = messageOptions.type === 'gif'
       ? { type: 'gif', gifUrl: messageOptions.gifUrl, text: '', clientTempId }
@@ -461,6 +592,11 @@ export function deleteRoomChatMessage(messageId, operationId) {
 
 export function loadOlderRoomChat(cursor) {
   return requestJoinedRoomEvent('chat:history-older', { cursor })
+}
+
+export function requestRoomChatProfiles(uids) {
+  if (!Array.isArray(uids) || !uids.length) return Promise.resolve({ ok: true, profiles: {} })
+  return requestJoinedRoomEvent('chat:get-profiles', { uids })
 }
 
 export function setRoomChatSlowMode(intervalSeconds) {

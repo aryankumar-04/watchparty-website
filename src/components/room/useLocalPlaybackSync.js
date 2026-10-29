@@ -56,6 +56,7 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
   const [tapToJoin, setTapToJoin] = useState(false)
 
   const videoRef = useRef(null)
+  const playbackSocketOwnerRef = useRef({})
   const stageRef = useRef(null)
   const serverStateRef = useRef(null)
   const roomFileRef = useRef(null)
@@ -260,6 +261,7 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
     return connectRoomPlayback({
       user,
       roomCode,
+      sessionOwner: playbackSocketOwnerRef.current,
       onState: (state) => {
         if (state === 'reconnecting' && hadSyncRef.current) setVideoStatus('reconnecting')
       },

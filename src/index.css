@@ -116,6 +116,49 @@ body {
   border-radius: 0.5rem;
 }
 
+.room-typing-avatar-wrap {
+  animation: room-typing-avatar-in 180ms ease-out both;
+}
+
+.room-typing-avatar-wrap--leaving {
+  animation: room-typing-avatar-out 180ms ease-in both;
+}
+
+.room-typing-dot {
+  animation: room-typing-dot-wave 900ms ease-in-out infinite;
+}
+
+.room-typing-dot:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.room-typing-dot:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+@keyframes room-typing-avatar-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes room-typing-avatar-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.9); }
+}
+
+@keyframes room-typing-dot-wave {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-25%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-typing-avatar-wrap,
+  .room-typing-avatar-wrap--leaving,
+  .room-typing-dot {
+    animation: none;
+  }
+}
+
 .klipy-gif-picker--opening {
   animation: klipy-gif-picker-in 200ms ease-out both;
 }

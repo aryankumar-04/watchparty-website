@@ -33,7 +33,7 @@ function notifyConnectionSubscriber(subscriber, session, type, error = null) {
       database: session?.database || null,
       connected: Boolean(session?.connected),
       browserOnline: Boolean(session?.browserOnline),
-      hidden: Boolean(session && (session.hiddenAt !== null || (typeof document !== 'undefined' && document.visibilityState === 'hidden'))),
+      hidden: Boolean(session && (session.hiddenSince !== null || (typeof document !== 'undefined' && document.visibilityState === 'hidden'))),
       generation: session?.connectionGeneration ?? 0,
       error,
     })
@@ -440,14 +440,33 @@ async function pausePresence(session, reason = 'hidden tab') {
 
 function scheduleHiddenPause(session) {
   if (session.hiddenTimer !== null) return
-  if (session.hiddenAt === null) session.hiddenAt = Date.now()
+  if (session.hiddenSince === null) session.hiddenSince = Date.now()
 
-  session.hiddenTimer = setTimeout(() => {
+  const checkHiddenPause = () => {
     session.hiddenTimer = null
-    if (document.visibilityState === 'hidden' || session.pageLifecycleHidden) {
-      void pausePresence(session)
+    if (
+      activeSession !== session ||
+      session.stopping ||
+      document.visibilityState !== 'hidden' ||
+      session.hiddenSince === null
+    ) {
+      return
     }
-  }, PRESENCE_HIDDEN_DELAY_MS)
+
+    const remainingMs = PRESENCE_HIDDEN_DELAY_MS - (Date.now() - session.hiddenSince)
+    if (remainingMs > 0) {
+      session.hiddenTimer = setTimeout(checkHiddenPause, remainingMs)
+      return
+    }
+
+    if (session.pausedByHidden) return
+    session.pausedByHidden = true
+    void pausePresence(session).catch((error) => {
+      logPresence(session, 'Could not pause presence for a hidden tab.', error)
+    })
+  }
+
+  session.hiddenTimer = setTimeout(checkHiddenPause, PRESENCE_HIDDEN_DELAY_MS)
 }
 
 function startReconnectCountdown(session) {
@@ -465,49 +484,23 @@ function startReconnectCountdown(session) {
   void runReconnectAttempts(session, { banner: true })
 }
 
-function markPageHidden(session, lifecycleSignal = false) {
-  if (session.hiddenAt === null) {
-    session.hiddenAt = Date.now()
-    notifyConnectionSubscribers(session, 'hidden')
-  }
-  if (lifecycleSignal) session.pageLifecycleHidden = true
-  session.reconnectGeneration += 1
-  session.connectionGeneration += 1
-  cancelReconnectCountdown(session)
-  cancelRetryDelay(session)
-  setReadyWaiters(session, new Error('Presence retry paused while hidden'))
-  scheduleHiddenPause(session)
-}
-
 async function handleVisibleReturn(session) {
-  if (activeSession !== session || session.stopping || document.visibilityState === 'hidden') return
+  if (
+    activeSession !== session ||
+    session.stopping ||
+    document.visibilityState === 'hidden' ||
+    !session.pausedByHidden
+  ) return
   if (session.returnPromise) return session.returnPromise
 
   const returnPromise = (async () => {
-    const hiddenAt = session.hiddenAt
-    const elapsedHiddenMs = hiddenAt === null ? 0 : Date.now() - hiddenAt
-    session.hiddenAt = null
-    clearHiddenTimer(session)
-    if (hiddenAt !== null || session.pageLifecycleHidden) {
-      notifyConnectionSubscribers(session, 'visible')
-    }
-
-    if (elapsedHiddenMs >= PRESENCE_HIDDEN_DELAY_MS) {
-      await pausePresence(session, 'background return')
-    } else if (!session.connected && session.hasConnected) {
-      // Mobile operating systems can drop the socket while JavaScript is
-      // suspended, without allowing the hidden timer to run.
-      await pausePresence(session, 'connection lost while backgrounded')
-    }
+    await session.pausePromise
 
     if (activeSession !== session || session.stopping) return
+    notifyConnectionSubscribers(session, 'visible')
     if (session.paused) {
       startReconnectCountdown(session)
-    } else if (session.hasConnected && !session.connected && !session.reconnectPromise) {
-      session.paused = true
-      session.intentionalOffline = true
-      startReconnectCountdown(session)
-    } else if (session.hasConnected && !session.published && !session.reconnectPromise && session.browserOnline) {
+    } else if (!session.published && !session.reconnectPromise && session.browserOnline) {
       void runReconnectAttempts(session, { banner: true })
     }
   })()
@@ -515,6 +508,8 @@ async function handleVisibleReturn(session) {
   session.returnPromise = returnPromise
   try {
     await returnPromise
+  } catch (error) {
+    logPresence(session, 'Could not resume presence after a hidden-tab pause.', error)
   } finally {
     if (session.returnPromise === returnPromise) session.returnPromise = null
   }
@@ -526,31 +521,33 @@ function installVisibilityHandling(session) {
 
   const onVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
-      markPageHidden(session)
+      if (session.hiddenSince === null) {
+        session.hiddenSince = Date.now()
+        notifyConnectionSubscribers(session, 'hidden')
+      }
+      scheduleHiddenPause(session)
       return
     }
 
-    session.pageLifecycleHidden = false
-    void handleVisibleReturn(session)
+    const hiddenSince = session.hiddenSince
+    const hiddenForMs = hiddenSince === null ? 0 : Date.now() - hiddenSince
+    clearHiddenTimer(session)
+    session.hiddenSince = null
+
+    if (!session.pausedByHidden && hiddenForMs >= PRESENCE_HIDDEN_DELAY_MS) {
+      // A throttled background timer may not run until the tab is restored.
+      session.pausedByHidden = true
+      void pausePresence(session, 'background return')
+        .then(() => handleVisibleReturn(session))
+        .catch((error) => logPresence(session, 'Could not pause presence after a long hidden interval.', error))
+      return
+    }
+
+    if (session.pausedByHidden) void handleVisibleReturn(session)
   }
 
   session.onVisibilityChange = onVisibilityChange
   document.addEventListener('visibilitychange', onVisibilityChange)
-
-  session.onPageHide = () => markPageHidden(session, true)
-  session.onFreeze = () => markPageHidden(session, true)
-  session.onPageShow = () => {
-    session.pageLifecycleHidden = false
-    void handleVisibleReturn(session)
-  }
-  session.onResume = () => {
-    session.pageLifecycleHidden = false
-    void handleVisibleReturn(session)
-  }
-  window.addEventListener('pagehide', session.onPageHide)
-  window.addEventListener('pageshow', session.onPageShow)
-  document.addEventListener('freeze', session.onFreeze)
-  document.addEventListener('resume', session.onResume)
 
   session.onBrowserOffline = () => {
     session.browserOnline = false
@@ -566,12 +563,9 @@ function installVisibilityHandling(session) {
     notifyConnectionSubscribers(session, 'online')
     notifyAllStatusEntries()
     if (document.visibilityState === 'hidden') {
-      if (session.hiddenAt !== null && Date.now() - session.hiddenAt >= PRESENCE_HIDDEN_DELAY_MS) {
-        void pausePresence(session, 'background connection loss')
-      }
       return
     }
-    if (session.hiddenAt !== null || (!session.connected && session.hasConnected)) {
+    if (session.pausedByHidden) {
       void handleVisibleReturn(session)
       return
     }
@@ -582,7 +576,7 @@ function installVisibilityHandling(session) {
   window.addEventListener('offline', session.onBrowserOffline)
   window.addEventListener('online', session.onBrowserOnline)
 
-  if (document.visibilityState === 'hidden') markPageHidden(session)
+  if (document.visibilityState === 'hidden') onVisibilityChange()
 }
 
 async function registerCurrentConnection(session) {
@@ -787,6 +781,7 @@ async function runReconnectAttempts(session, { banner = true } = {}) {
         await waitForPublishedPresence(session)
         if (!isCurrentRun() || !session.published) return false
         session.paused = false
+        session.pausedByHidden = false
         session.intentionalOffline = false
         if (bannerId !== null) {
           completePresenceReconnect(bannerId)
@@ -887,20 +882,16 @@ function createSession(uid) {
     reconnectGeneration: 0,
     pausePromise: null,
     returnPromise: null,
-    pageLifecycleHidden: false,
     visibilityInstalled: false,
     readyWaiters: new Set(),
     hiddenTimer: null,
-    hiddenAt: null,
+    hiddenSince: null,
+    pausedByHidden: false,
     countdownTimer: null,
     reconnectUiId: null,
     cancelRetryDelay: null,
     connectedUnsubscribe: null,
     onVisibilityChange: null,
-    onPageHide: null,
-    onPageShow: null,
-    onFreeze: null,
-    onResume: null,
   }
 }
 
@@ -944,6 +935,9 @@ export function stopPresence(uid) {
 
   session.stopping = true
   session.intentionalOffline = true
+  session.paused = false
+  session.pausedByHidden = false
+  session.hiddenSince = null
   notifyConnectionSubscribers(session, 'stopped')
   activeSession = null
   setReadyWaiters(session, new Error('Presence session stopped'))
@@ -953,10 +947,6 @@ export function stopPresence(uid) {
   if (session.onVisibilityChange) {
     document.removeEventListener('visibilitychange', session.onVisibilityChange)
   }
-  if (session.onPageHide) window.removeEventListener('pagehide', session.onPageHide)
-  if (session.onPageShow) window.removeEventListener('pageshow', session.onPageShow)
-  if (session.onFreeze) document.removeEventListener('freeze', session.onFreeze)
-  if (session.onResume) document.removeEventListener('resume', session.onResume)
   if (session.onBrowserOffline) window.removeEventListener('offline', session.onBrowserOffline)
   if (session.onBrowserOnline) window.removeEventListener('online', session.onBrowserOnline)
   clearPresenceReconnect()

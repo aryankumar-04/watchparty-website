@@ -551,34 +551,247 @@ function findLocalMessage(room, batchId, messageId) {
   return message ? { ...localBatch, message } : null
 }
 
-async function getRoomProfile(room, uid) {
-  const cached = room.profileCache.get(uid)
-  if (cached) return cached
-  if (!room.profilePromises.has(uid)) {
-    const request = (async () => {
-      const snapshot = await room.firestore.collection('usernames').where('uid', '==', uid).limit(1).get()
-      if (snapshot.empty) {
-        throw createError('profile-unavailable', 'Your chat profile could not be loaded. Please try again.')
-      }
-      const data = snapshot.docs[0].data()
-      const username = String(data.username || data.usernameLower || '').trim()
-      const name = String(data.publicName || data.displayName || username.split('#')[0] || '').trim()
-      if (!username || !name) {
-        throw createError('profile-unavailable', 'Your chat profile is incomplete. Update your account and try again.')
-      }
-      const profile = {
+const globalProfileCache = new Map()
+const profileFetchPromises = new Map()
+const profileListeners = new Map()
+const activeSocketsByUid = new Map()
+
+function parseProfileDoc(data) {
+  if (!data) return null
+  const username = String(data.username || data.usernameLower || '').trim()
+  const name = String(data.publicName || data.displayName || (username ? username.split('#')[0] : '') || '').trim() || 'Deleted user'
+  const avatar = typeof data.photoURL === 'string' && data.photoURL.trim()
+    ? data.photoURL.slice(0, 2048)
+    : DEFAULT_AVATAR
+  return {
+    name: name.slice(0, 100),
+    username: username.slice(0, 64),
+    avatar,
+  }
+}
+
+async function fetchUserProfile(firestore, uid, log = console.error) {
+  if (!uid || typeof uid !== 'string') return null
+  try {
+    const snapshot = await firestore.collection('usernames').where('uid', '==', uid).limit(1).get()
+    if (!snapshot.empty) {
+      return parseProfileDoc(snapshot.docs[0].data())
+    }
+  } catch (err) {
+    if (CHAT_DEBUG) log(`[chat] Failed to fetch username doc for ${uid}: ${err.message}`)
+  }
+
+  try {
+    const [profileSnap, accountSnap] = await Promise.all([
+      firestore.collection('users').doc(uid).collection('loginDetails').doc('profile').get(),
+      firestore.collection('users').doc(uid).collection('settings').doc('account').get(),
+    ])
+    if (profileSnap.exists || accountSnap.exists) {
+      const pData = profileSnap.exists ? profileSnap.data() : {}
+      const aData = accountSnap.exists ? accountSnap.data() : {}
+      const username = String(aData.username || aData.usernameLower || '').trim()
+      const name = String(pData.displayName || (username ? username.split('#')[0] : '') || '').trim() || 'Deleted user'
+      const avatar = typeof pData.photoURL === 'string' && pData.photoURL.trim()
+        ? pData.photoURL.slice(0, 2048)
+        : DEFAULT_AVATAR
+      return {
         name: name.slice(0, 100),
         username: username.slice(0, 64),
-        avatar: typeof data.photoURL === 'string' && data.photoURL.trim()
-          ? data.photoURL.slice(0, 2048)
-          : DEFAULT_AVATAR,
+        avatar,
       }
-      room.profileCache.set(uid, profile)
-      return profile
-    })().finally(() => room.profilePromises.delete(uid))
-    room.profilePromises.set(uid, request)
+    }
+  } catch (err) {
+    if (CHAT_DEBUG) log(`[chat] Failed to fetch users doc for ${uid}: ${err.message}`)
   }
-  return room.profilePromises.get(uid)
+
+  return {
+    name: 'Deleted user',
+    username: '',
+    avatar: DEFAULT_AVATAR,
+  }
+}
+
+async function getUserProfile(firestore, uid, log = console.error) {
+  if (!uid || typeof uid !== 'string') return null
+
+  // A uid with a live listener has its cache kept fresh by Firestore snapshots —
+  // serve it directly with no read.
+  if (profileListeners.has(uid)) {
+    const cached = globalProfileCache.get(uid)
+    if (cached) return { name: cached.name, username: cached.username, avatar: cached.avatar }
+    // Listener attached but cache not populated yet — fall through to fetch below.
+  }
+
+  // No live listener: never trust a stale cached entry.  Deduplicate concurrent
+  // callers (e.g. simultaneous joiners) so only one Firestore read fires per uid.
+  if (profileFetchPromises.has(uid)) {
+    return profileFetchPromises.get(uid)
+  }
+
+  const promise = (async () => {
+    const profile = await fetchUserProfile(firestore, uid, log)
+    // Store in the global cache so that the live-listener path and
+    // onProfileUpdatedFromFirestore can still populate socket.data.profile.
+    // We intentionally do NOT set a long expiresAt here: without a listener the
+    // entry will be bypassed next time anyway (we always re-fetch non-live uids).
+    globalProfileCache.set(uid, { ...profile })
+    return profile
+  })().finally(() => {
+    profileFetchPromises.delete(uid)
+  })
+
+  profileFetchPromises.set(uid, promise)
+  return promise
+}
+
+function attachProfileListener(firestore, uid, io, rooms, log = console.error) {
+  if (!uid || profileListeners.has(uid)) return
+  try {
+    const unsubscribe = firestore
+      .collection('usernames')
+      .where('uid', '==', uid)
+      .limit(1)
+      .onSnapshot(
+        (snapshot) => {
+          try {
+            if (!snapshot.empty) {
+              const updated = parseProfileDoc(snapshot.docs[0].data())
+              onProfileUpdatedFromFirestore(uid, updated, io, rooms, log)
+            } else {
+              fetchUserProfile(firestore, uid, log).then((fallback) => {
+                if (fallback && (fallback.username || fallback.name !== 'Deleted user')) {
+                  onProfileUpdatedFromFirestore(uid, fallback, io, rooms, log)
+                }
+              }).catch(() => {})
+            }
+          } catch (err) {
+            log(`[chat] Error in profile onSnapshot for ${uid}: ${err.message}`)
+          }
+        },
+        (error) => {
+          log(`[chat] Profile listener error for ${uid}: ${error.message}`)
+        }
+      )
+
+    profileListeners.set(uid, { unsubscribe })
+  } catch (err) {
+    log(`[chat] Failed to attach profile listener for ${uid}: ${err.message}`)
+  }
+}
+
+function detachProfileListener(uid, log = console.error) {
+  const listener = profileListeners.get(uid)
+  if (!listener) return
+  try {
+    listener.unsubscribe()
+  } catch (err) {
+    if (CHAT_DEBUG) log(`[chat] Error detaching profile listener for ${uid}: ${err.message}`)
+  }
+  profileListeners.delete(uid)
+  // Remove the cached entry so that any future caller (e.g. a joining user who
+  // reads history messages from this uid) always gets a fresh Firestore read
+  // instead of a potentially stale snapshot that was current only while the
+  // listener was alive.
+  globalProfileCache.delete(uid)
+}
+
+function onProfileUpdatedFromFirestore(uid, newProfile, io, rooms, log = console.error) {
+  if (!newProfile) return
+  const current = globalProfileCache.get(uid)
+  if (
+    current &&
+    current.name === newProfile.name &&
+    current.username === newProfile.username &&
+    current.avatar === newProfile.avatar
+  ) {
+    return
+  }
+
+  globalProfileCache.set(uid, {
+    ...newProfile,
+    expiresAt: profileListeners.has(uid) ? undefined : Date.now() + 10 * 60_000,
+  })
+
+  const sockets = activeSocketsByUid.get(uid)
+  const roomCodes = new Set()
+  if (sockets) {
+    for (const socket of sockets) {
+      if (socket.data) {
+        socket.data.profile = newProfile
+      }
+      const room = socket.data?.chatRoomState
+      if (room?.profileCache) {
+        room.profileCache.set(uid, newProfile)
+      }
+      if (socket.data?.chatRoomCode) {
+        roomCodes.add(socket.data.chatRoomCode)
+      }
+    }
+  }
+
+  if (rooms) {
+    for (const room of rooms.values()) {
+      if (room.userSockets?.has(uid)) {
+        room.profileCache.set(uid, newProfile)
+        roomCodes.add(room.code)
+      }
+    }
+  }
+
+  for (const code of roomCodes) {
+    try {
+      io.to(code).emit('chat:profile-updated', {
+        uid,
+        name: newProfile.name,
+        username: newProfile.username,
+        avatar: newProfile.avatar,
+      })
+    } catch (err) {
+      log(`[chat] Failed to broadcast chat:profile-updated for ${uid} in ${code}: ${err.message}`)
+    }
+  }
+}
+
+function trackSocketJoined(uid, socket, firestore, io, rooms, log) {
+  let sockets = activeSocketsByUid.get(uid)
+  if (!sockets) {
+    sockets = new Set()
+    activeSocketsByUid.set(uid, sockets)
+  }
+  const wasEmpty = sockets.size === 0
+  sockets.add(socket)
+  if (wasEmpty) {
+    attachProfileListener(firestore, uid, io, rooms, log)
+  }
+}
+
+function trackSocketLeft(uid, socket, log) {
+  const sockets = activeSocketsByUid.get(uid)
+  if (!sockets) return
+  sockets.delete(socket)
+  if (sockets.size === 0) {
+    activeSocketsByUid.delete(uid)
+    detachProfileListener(uid, log)
+  }
+}
+
+function stopProfileListeners() {
+  for (const listener of profileListeners.values()) {
+    try {
+      listener.unsubscribe()
+    } catch { /* ignore */ }
+  }
+  profileListeners.clear()
+  activeSocketsByUid.clear()
+}
+
+async function getRoomProfile(room, uid) {
+  const profile = await getUserProfile(room.firestore, uid, room.log)
+  if (!profile || (profile.name === 'Deleted user' && !profile.username)) {
+    throw createError('profile-unavailable', 'Your chat profile could not be loaded. Please try again.')
+  }
+  room.profileCache.set(uid, profile)
+  return profile
 }
 
 async function verifyRoomAccess(firestore, uid, code) {
@@ -633,13 +846,49 @@ function forcedLeaveMessage(reason) {
   return 'You were removed from this room.'
 }
 
-function disconnectUser(room, uid, reason) {
+function presenceTimerKey(uid, connectionId) {
+  return JSON.stringify([uid, connectionId])
+}
+
+function clearPresenceDisconnectTimers(room, uid, connectionId = null) {
+  for (const [key, entry] of room.presenceDisconnectTimers) {
+    if (entry.uid !== uid || (connectionId && entry.connectionId !== connectionId)) continue
+    clearTimeout(entry.timer)
+    room.presenceDisconnectTimers.delete(key)
+  }
+}
+
+function getJoinedChatSocket(socket, roomId) {
+  const room = socket.data.chatRoomState
+  const code = socket.data.chatRoomCode
+  const uid = socket.data.uid
+  if (
+    !room ||
+    !code ||
+    code !== room.code ||
+    room.userSockets.get(uid)?.id !== socket.id ||
+    typeof roomId !== 'string' ||
+    roomId !== code
+  ) return null
+  return { room, code, uid }
+}
+
+function broadcastTypingStopped(room, socket, uid) {
+  if (!room || !socket || !uid || room.userSockets.get(uid)?.id !== socket.id) return
+  try {
+    socket.to(room.code).emit('user-stopped-typing', { uid })
+  } catch { /* Typing state is ephemeral; cleanup must not affect chat. */ }
+}
+
+function disconnectUser(room, uid, reason, expectedSocketId) {
   const socket = room.userSockets.get(uid)
-  if (!socket) return
+  if (!socket || socket.id !== expectedSocketId) return
+  broadcastTypingStopped(room, socket, uid)
   socket.emit('chat:forced-leave', { reason, message: forcedLeaveMessage(reason) })
   room.userSockets.delete(uid)
   socket.data.chatRoomCode = null
   socket.data.chatForcedLeave = true
+  trackSocketLeft(uid, socket, room.log)
   room.profileCache.delete(uid)
   room.profilePromises.delete(uid)
   setTimeout(() => socket.disconnect(true), 50).unref?.()
@@ -648,25 +897,41 @@ function disconnectUser(room, uid, reason) {
 
 function handlePresenceUpdate(room, value) {
   room.presenceSnapshot = value || {}
-  for (const uid of room.userSockets.keys()) {
-    const existingTimer = room.presenceDisconnectTimers.get(uid)
+  for (const [uid, socket] of room.userSockets) {
     if (Object.prototype.hasOwnProperty.call(room.presenceSnapshot, uid)) {
-      if (existingTimer) clearTimeout(existingTimer)
-      room.presenceDisconnectTimers.delete(uid)
+      clearPresenceDisconnectTimers(room, uid)
       continue
     }
-    if (existingTimer) continue
-    const timer = setTimeout(async () => {
-      room.presenceDisconnectTimers.delete(uid)
-      if (Object.prototype.hasOwnProperty.call(room.presenceSnapshot || {}, uid)) return
-      const current = room.userSockets.get(uid)
-      if (!current) return
-      const reason = await classifyPresenceRemoval(room)
-      if (Object.prototype.hasOwnProperty.call(room.presenceSnapshot || {}, uid)) return
-      disconnectUser(room, uid, reason)
+    const connectionId = socket.id
+    const key = presenceTimerKey(uid, connectionId)
+    if (room.presenceDisconnectTimers.has(key)) continue
+    const entry = { uid, connectionId, timer: null }
+    entry.timer = setTimeout(async () => {
+      try {
+        if (room.presenceDisconnectTimers.get(key) !== entry) return
+        room.presenceDisconnectTimers.delete(key)
+        if (Object.prototype.hasOwnProperty.call(room.presenceSnapshot || {}, uid)) return
+        const current = room.userSockets.get(uid)
+        if (!current || current.id !== connectionId) return
+        const currentMember = await room.realtimeDatabase.ref(`roomMembers/${room.code}/${uid}`).get()
+        if (currentMember.exists()) {
+          room.presenceSnapshot = { ...(room.presenceSnapshot || {}), [uid]: currentMember.val() }
+          return
+        }
+        const reason = await classifyPresenceRemoval(room)
+        if (Object.prototype.hasOwnProperty.call(room.presenceSnapshot || {}, uid)) return
+        const latestMember = await room.realtimeDatabase.ref(`roomMembers/${room.code}/${uid}`).get()
+        if (latestMember.exists()) {
+          room.presenceSnapshot = { ...(room.presenceSnapshot || {}), [uid]: latestMember.val() }
+          return
+        }
+        disconnectUser(room, uid, reason, connectionId)
+      } catch (error) {
+        room.log(`Could not complete the presence grace check for ${uid} in room ${room.code}.`, error)
+      }
     }, PRESENCE_GRACE_PERIOD_MS)
-    timer.unref?.()
-    room.presenceDisconnectTimers.set(uid, timer)
+    entry.timer.unref?.()
+    room.presenceDisconnectTimers.set(key, entry)
   }
 }
 
@@ -683,22 +948,27 @@ function scheduleRoomCleanup(room, rooms, log) {
   if (room.cleanupTimer) clearTimeout(room.cleanupTimer)
   room.cleanupTimer = setTimeout(async () => {
     room.cleanupTimer = null
-    if (room.userSockets.size > 0) return
-    await flushRoom(room)
-    if (room.userSockets.size > 0) return
-    if (room.buffer?.messages.length || room.queuedBatches.length > 0 || room.queuedBatchDeletes.length > 0 || room.flushPromise || room.pendingSavedMutations.size > 0) {
-      scheduleRoomCleanup(room, rooms, log)
-      return
+    try {
+      if (room.userSockets.size > 0 || Object.keys(room.presenceSnapshot || {}).length > 0) return
+      await flushRoom(room)
+      if (room.userSockets.size > 0 || Object.keys(room.presenceSnapshot || {}).length > 0) return
+      if (room.buffer?.messages.length || room.queuedBatches.length > 0 || room.queuedBatchDeletes.length > 0 || room.flushPromise || room.pendingSavedMutations.size > 0) {
+        scheduleRoomCleanup(room, rooms, log)
+        return
+      }
+      if (room.retryTimer) clearTimeout(room.retryTimer)
+      if (room.flushTimer) clearTimeout(room.flushTimer)
+      for (const entry of room.presenceDisconnectTimers.values()) clearTimeout(entry.timer)
+      room.presenceDisconnectTimers.clear()
+      room.presenceUnsubscribe?.()
+      room.presenceUnsubscribe = null
+      room.io?.reactionServer?.cleanupRoom(room.code)
+      rooms.delete(room.code)
+      log(`Cleared inactive chat room ${room.code}.`)
+    } catch (error) {
+      log(`Could not clean inactive chat room ${room.code}.`, error)
+      if (room.userSockets.size === 0 && Object.keys(room.presenceSnapshot || {}).length === 0) scheduleRoomCleanup(room, rooms, log)
     }
-    if (room.retryTimer) clearTimeout(room.retryTimer)
-    if (room.flushTimer) clearTimeout(room.flushTimer)
-    for (const timer of room.presenceDisconnectTimers.values()) clearTimeout(timer)
-    room.presenceDisconnectTimers.clear()
-    room.presenceUnsubscribe?.()
-    room.presenceUnsubscribe = null
-    room.io?.reactionServer?.cleanupRoom(room.code)
-    rooms.delete(room.code)
-    log(`Cleared inactive chat room ${room.code}.`)
   }, ROOM_MEMORY_CLEANUP_DELAY_MS)
   room.cleanupTimer.unref?.()
 }
@@ -707,7 +977,7 @@ function handleLastMemberLeft(room) {
   if (room.userSockets.size > 0 || room.isDeleting) return
   if (room.cleanupTimer) clearTimeout(room.cleanupTimer)
   room.cleanupTimer = null
-  void flushRoom(room)
+  void flushRoom(room).catch((error) => room.log(`Could not flush chat room ${room.code} after its last member left.`, error))
   scheduleRoomCleanup(room, room.io.chatRooms, room.log)
 }
 
@@ -716,10 +986,13 @@ function removeSocketFromRoom(socket, { suppressLastLeave = false } = {}) {
   const code = socket.data.chatRoomCode
   if (!code) return
   const room = socket.data.chatRoomState
+  const uid = socket.data.uid
+  if (room) broadcastTypingStopped(room, socket, uid)
   socket.data.chatRoomCode = null
   socket.leave(code)
+  if (uid) trackSocketLeft(uid, socket, room?.log)
   if (!room) return
-  const uid = socket.data.uid
+  clearPresenceDisconnectTimers(room, uid, socket.id)
   if (room.userSockets.get(uid)?.id === socket.id) {
     room.userSockets.delete(uid)
     room.profileCache.delete(uid)
@@ -757,16 +1030,22 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
     return room
   }
 
-  const verifyJoinedSocket = async (socket) => {
+  const verifyJoinedSocket = (socket) => {
     const room = socket.data.chatRoomState
     const code = socket.data.chatRoomCode
     const uid = socket.data.uid
-    if (!code || !room || room.userSockets.get(uid)?.id !== socket.id) {
+    if (
+      !code ||
+      !room ||
+      room.userSockets.get(uid)?.id !== socket.id ||
+      socket.data.chatRoomState !== room
+    ) {
       throw createError('not-joined', 'Join this room before using chat.')
     }
     if (room.isDeleting) throw createError('room-deleting', 'This room is being deleted.')
-    const member = await realtimeDatabase.ref(`roomMembers/${code}/${uid}`).get()
-    if (!member.exists()) throw createError('not-in-room', 'Your room presence is no longer active.')
+    if (!Object.prototype.hasOwnProperty.call(room.presenceSnapshot || {}, uid)) {
+      throw createError('not-in-room', 'Your room presence is no longer active.')
+    }
     return { room, code, uid }
   }
 
@@ -1026,13 +1305,23 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           throw createError('not_a_member', 'Your room presence is not active. Rejoin the room and try again.')
         }
         const membersSnapshot = await realtimeDatabase.ref(`roomMembers/${code}`).get()
-        const presentMemberCount = Object.keys(membersSnapshot.val() || {}).length
+        const currentMembers = membersSnapshot.val() || {}
+        if (!Object.prototype.hasOwnProperty.call(currentMembers, uid)) {
+          logRejectionWarn('not_a_member', code, uid)
+          throw createError('not_a_member', 'Your room presence is no longer active.')
+        }
+        const presentMemberCount = Object.keys(currentMembers).length
         if (presentMemberCount > (Number(roomData.maxMembers) || 10)) {
           throw createError('room-full', 'This room has reached its member limit.')
         }
 
         const room = ensureRoom(code)
         if (room.isDeleting) throw createError('room-deleting', 'This room is being deleted.')
+        room.presenceSnapshot = {
+          ...(room.presenceSnapshot || {}),
+          [uid]: currentMembers[uid],
+        }
+        clearPresenceDisconnectTimers(room, uid)
         const configuredIntervalSeconds = roomData[SLOW_MODE_SECONDS_FIELD]
         room.slowModeIntervalSeconds = configuredIntervalSeconds !== undefined && configuredIntervalSeconds !== null
           ? normalizeSlowModeSeconds(configuredIntervalSeconds)
@@ -1040,9 +1329,8 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         joiningRoom = room
         const existing = room.userSockets.get(uid)
         if (existing && existing.id !== socket.id) {
-          const timer = room.presenceDisconnectTimers.get(uid)
-          if (timer) clearTimeout(timer)
-          room.presenceDisconnectTimers.delete(uid)
+          clearPresenceDisconnectTimers(room, uid)
+          broadcastTypingStopped(room, existing, uid)
           existing.emit('chat:forced-leave', {
             reason: 'taken-over',
             message: forcedLeaveMessage('taken-over'),
@@ -1051,6 +1339,7 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           existing.data.chatRoomCode = null
           existing.leave(code)
           room.userSockets.delete(uid)
+          trackSocketLeft(uid, existing, log)
           setTimeout(() => existing.disconnect(true), 50).unref?.()
         }
 
@@ -1063,7 +1352,42 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         if (room.userSockets.get(uid)?.id !== socket.id) {
           throw createError('taken-over', 'This room was opened in another tab.')
         }
+        socket.data.profile = profile
+        trackSocketJoined(uid, socket, firestore, io, rooms, log)
         room.profileCache.set(uid, profile)
+
+        const neededUids = new Set()
+        for (const msg of history) {
+          if (msg.senderUid && (!msg.name || !msg.avatar || !msg.username)) {
+            neededUids.add(msg.senderUid)
+          }
+        }
+        for (const memberUid of room.userSockets.keys()) {
+          neededUids.add(memberUid)
+        }
+        neededUids.add(uid)
+
+        const profiles = {}
+        await Promise.all(
+          Array.from(neededUids).map(async (targetUid) => {
+            try {
+              const p = await getUserProfile(firestore, targetUid, log)
+              if (p) profiles[targetUid] = p
+            } catch (err) {
+              if (CHAT_DEBUG) log(`[chat] Failed to resolve profile for ${targetUid}: ${err?.message || err}`)
+            }
+          })
+        )
+
+        if (!socket.data.knownProfileUids) {
+          socket.data.knownProfileUids = new Set()
+        }
+        for (const u of Object.keys(profiles)) {
+          socket.data.knownProfileUids.add(u)
+        }
+
+        socket.emit('chat:profiles', profiles)
+
         const lastSentAt = room.lastSentAtByUser.get(uid) || 0
         const cooldownRemainingMs = lastSentAt
           ? Math.max(0, room.slowModeIntervalSeconds * 1000 - (Date.now() - lastSentAt))
@@ -1078,9 +1402,19 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           deliveryStreamId: room.deliveryStreamId,
           room: { code },
           clientTempIdPrefix: room.clientTempIdPrefix,
+          profiles,
         })
         for (const receipt of room.deliveryReceipts.values()) {
           if (receipt.recipientUids.has(uid) && !receipt.ackedUids.has(uid)) {
+            if (receipt.senderUid && !socket.data.knownProfileUids.has(receipt.senderUid)) {
+              try {
+                const sp = await getUserProfile(firestore, receipt.senderUid, log)
+                if (sp) {
+                  socket.emit('chat:profiles', { [receipt.senderUid]: sp })
+                  socket.data.knownProfileUids.add(receipt.senderUid)
+                }
+              } catch {}
+            }
             socket.emit('chat:message', {
               message: receipt.message,
               sequence: receipt.sequence,
@@ -1180,9 +1514,6 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         const message = {
           id: `${buffer.id}:${ordinal}`,
           senderUid: uid,
-          name: profile.name,
-          username: profile.username,
-          avatar: profile.avatar,
           text,
           serverTimeMs: now,
           clientTempId,
@@ -1227,6 +1558,18 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           }
         }
         acknowledge({ ok: true, message, sequence, cooldownUntilMs: now + room.slowModeIntervalSeconds * 1000 })
+
+        const senderProfile = { name: profile.name, username: profile.username, avatar: profile.avatar }
+        for (const memberSocket of room.userSockets.values()) {
+          if (!memberSocket.data.knownProfileUids) {
+            memberSocket.data.knownProfileUids = new Set()
+          }
+          if (!memberSocket.data.knownProfileUids.has(uid)) {
+            memberSocket.emit('chat:profiles', { [uid]: senderProfile })
+            memberSocket.data.knownProfileUids.add(uid)
+          }
+        }
+
         io.to(code).emit('chat:message', { message, sequence, streamId: room.deliveryStreamId })
 
         if (buffer.messages.length >= BATCH_MESSAGE_LIMIT || buffer.estimatedBytes >= BATCH_ESTIMATED_BYTE_LIMIT) {
@@ -1268,6 +1611,44 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
         const { room } = await verifyJoinedSocket(socket)
         const page = await loadOlderBatch(room, payload?.cursor)
         acknowledge({ ok: true, ...page })
+      } catch (error) {
+        acknowledge(errorPayload(error))
+      }
+    })
+
+    socket.on('chat:get-profiles', async (payload, acknowledge = () => {}) => {
+      try {
+        await verifyJoinedSocket(socket)
+        const rawUids = payload?.uids
+        if (!Array.isArray(rawUids)) {
+          acknowledge({ ok: false, code: 'invalid-request', message: 'uids must be an array.' })
+          return
+        }
+        const uids = rawUids
+          .filter((u) => typeof u === 'string' && u.length > 0 && u.length <= 128)
+          .slice(0, 100)
+
+        const profiles = {}
+        await Promise.all(
+          uids.map(async (targetUid) => {
+            try {
+              const prof = await getUserProfile(firestore, targetUid, log)
+              if (prof) profiles[targetUid] = prof
+            } catch (err) {
+              if (CHAT_DEBUG) log(`[chat] Failed to resolve profile for ${targetUid}: ${err?.message || err}`)
+            }
+          })
+        )
+
+        if (!socket.data.knownProfileUids) {
+          socket.data.knownProfileUids = new Set()
+        }
+        for (const u of Object.keys(profiles)) {
+          socket.data.knownProfileUids.add(u)
+        }
+
+        socket.emit('chat:profiles', profiles)
+        acknowledge({ ok: true, profiles })
       } catch (error) {
         acknowledge(errorPayload(error))
       }
@@ -1500,17 +1881,19 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
           }
           await realtimeDatabase.ref(`roomMembers/${code}`).remove()
           for (const [memberUid, memberSocket] of room.userSockets) {
+            broadcastTypingStopped(room, memberSocket, memberUid)
             memberSocket.emit('chat:forced-leave', { reason: 'room-deleted', message: forcedLeaveMessage('room-deleted') })
             memberSocket.data.chatRoomCode = null
             memberSocket.data.chatForcedLeave = true
             memberSocket.leave(code)
+            trackSocketLeft(memberUid, memberSocket, log)
             if (memberSocket === requestingMemberSocket) {
               memberSocket.data.chatRoomState = null
               setTimeout(() => memberSocket.disconnect(true), 15_000).unref?.()
             } else setTimeout(() => memberSocket.disconnect(true), 50).unref?.()
             room.userSockets.delete(memberUid)
           }
-          for (const timer of room.presenceDisconnectTimers.values()) clearTimeout(timer)
+          for (const entry of room.presenceDisconnectTimers.values()) clearTimeout(entry.timer)
           room.presenceDisconnectTimers.clear()
           room.presenceUnsubscribe?.()
           room.presenceUnsubscribe = null
@@ -1553,6 +1936,28 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
       reactionServer.handleReactionSend(socket, payload)
     })
 
+    socket.on('typing', (payload) => {
+      try {
+        const joined = getJoinedChatSocket(socket, payload?.roomId)
+        if (!joined) return
+        const profile = socket.data?.profile || joined.room.profileCache.get(joined.uid) || globalProfileCache.get(joined.uid)
+        if (!profile) return
+        socket.to(joined.code).emit('user-typing', {
+          uid: joined.uid,
+          name: profile.name,
+          avatar: profile.avatar,
+        })
+      } catch { /* Typing notifications must not interrupt other chat traffic. */ }
+    })
+
+    socket.on('stop-typing', (payload) => {
+      try {
+        const joined = getJoinedChatSocket(socket, payload?.roomId)
+        if (!joined) return
+        broadcastTypingStopped(joined.room, socket, joined.uid)
+      } catch { /* Typing notifications must not interrupt other chat traffic. */ }
+    })
+
     socket.on('chat:leave', () => removeSocketFromRoom(socket))
     socket.on('disconnect', () => removeSocketFromRoom(socket))
   })
@@ -1583,15 +1988,16 @@ export function createChatServer({ io, firestore, realtimeDatabase, log = consol
     for (const room of rooms.values()) {
       room.presenceUnsubscribe?.()
       room.presenceUnsubscribe = null
-      for (const timer of room.presenceDisconnectTimers.values()) clearTimeout(timer)
+      for (const entry of room.presenceDisconnectTimers.values()) clearTimeout(entry.timer)
       room.presenceDisconnectTimers.clear()
       if (room.cleanupTimer) clearTimeout(room.cleanupTimer)
       room.cleanupTimer = null
     }
+    stopProfileListeners()
     reactionServer.destroy()
   }
 
-  return { rooms, flushAllRooms, stopPresenceListeners }
+  return { rooms, flushAllRooms, stopPresenceListeners, stopProfileListeners }
 }
 
 export const CHAT_SERVER_CONSTANTS = Object.freeze({

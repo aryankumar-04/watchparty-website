@@ -34,6 +34,11 @@ function makePlaybackError(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra })
 }
 
+function connectImmediately(socket) {
+  if (socket.io?._reconnecting) socket.io.disconnect()
+  socket.connect()
+}
+
 function clearSessionTimers(session) {
   if (session.joinRetryTimer) clearTimeout(session.joinRetryTimer)
   if (session.presenceRetryTimer) clearTimeout(session.presenceRetryTimer)
@@ -41,6 +46,8 @@ function clearSessionTimers(session) {
   session.joinRetryTimer = null
   session.presenceRetryTimer = null
   session.clockSyncTimer = null
+  session.presenceRetryStartedAt = null
+  session.presenceRetryCount = 0
 }
 
 function reportError(session, error) {
@@ -86,10 +93,19 @@ async function runClockSync(session) {
 }
 
 function attemptJoin(session) {
-  if (!session.active || !session.socket.connected) return
+  if (!session.active || !session.socket.connected || session.joined || session.joinInProgress) return
+  if (session.joinRetryTimer) clearTimeout(session.joinRetryTimer)
+  if (session.presenceRetryTimer) clearTimeout(session.presenceRetryTimer)
+  session.joinRetryTimer = null
+  session.presenceRetryTimer = null
+  const attemptGeneration = session.generation
+  const joinAttemptId = ++session.joinAttemptId
+  session.joinInProgress = true
   session.callbacks.onState?.('connecting')
   session.socket.timeout(JOIN_ACK_TIMEOUT_MS).emit('playback:join', { roomCode: session.roomCode }, (timeoutError, response) => {
-    if (!session.active) return
+    if (joinAttemptId !== session.joinAttemptId || session.generation !== attemptGeneration) return
+    session.joinInProgress = false
+    if (!session.active || !session.socket.connected) return
     const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
     if (timeoutError) {
       session.joined = false
@@ -99,6 +115,7 @@ function attemptJoin(session) {
       if (!session.joinRetryTimer) {
         session.joinRetryTimer = setTimeout(() => {
           session.joinRetryTimer = null
+          if (!session.active || session.generation !== attemptGeneration) return
           attemptJoin(session)
         }, 1500)
       }
@@ -118,6 +135,7 @@ function attemptJoin(session) {
           if (!session.presenceRetryTimer) {
             session.presenceRetryTimer = setTimeout(() => {
               session.presenceRetryTimer = null
+              if (!session.active || session.generation !== attemptGeneration) return
               attemptJoin(session)
             }, delay)
           }
@@ -158,12 +176,15 @@ function addSocketListeners(session) {
         return
       }
       session.joined = false
+      session.joinInProgress = false
+      session.joinAttemptId += 1
       session.lastReportedError = null
       attemptJoin(session)
     },
     connectError: (cause) => {
       const transport = session.socket?.io?.engine?.transport?.name || 'unknown'
       const code = cause?.data?.code || 'server_reconnecting'
+      console.debug('[playback] connect_error reason:', cause?.data?.reason || cause?.message || 'unknown')
       console.warn('[playback] connect_error:', { code, message: cause?.message, transport })
       if (!session.active) return
       if (code === 'token_expired' || code === 'token-expired') {
@@ -187,8 +208,11 @@ function addSocketListeners(session) {
       session.callbacks.onState?.('connecting')
     },
     disconnect: (reason) => {
+      console.debug('[playback] disconnect reason:', reason || 'unknown')
       if (CHAT_DEBUG) console.info('[playback] disconnected, reason:', reason)
       session.joined = false
+      session.joinInProgress = false
+      session.joinAttemptId += 1
       if (!session.active) return
       session.callbacks.onState?.('reconnecting')
     },
@@ -213,12 +237,23 @@ function addSocketListeners(session) {
   socket.on('file:state', session.handlers.fileState)
   socket.on('playback:state', session.handlers.playbackState)
   socket.on('playback:forced-leave', session.handlers.forcedLeave)
+  session.onVisibilityChange = () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'hidden') return
+    if (!session.active) return
+    if (!socket.connected) connectImmediately(socket)
+    else attemptJoin(session)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', session.onVisibilityChange)
+  }
 }
 
 function destroySession(session) {
   if (!session) return
   session.active = false
   session.joined = false
+  session.joinInProgress = false
+  session.joinAttemptId += 1
   clearSessionTimers(session)
   const { socket, handlers } = session
   if (handlers) {
@@ -229,6 +264,9 @@ function destroySession(session) {
     socket.off('playback:state', handlers.playbackState)
     socket.off('playback:forced-leave', handlers.forcedLeave)
   }
+  if (session.onVisibilityChange && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', session.onVisibilityChange)
+  }
   socket.disconnect()
   if (sharedSession === session) sharedSession = null
 }
@@ -236,6 +274,7 @@ function destroySession(session) {
 export function connectRoomPlayback({
   user,
   roomCode,
+  sessionOwner,
   onState,
   onJoined,
   onFileState,
@@ -250,7 +289,7 @@ export function connectRoomPlayback({
     pendingDisconnectTimer = null
   }
 
-  const canReuse = sharedSession && sharedSession.uid === user.uid && sharedSession.roomCode === roomCode
+  const canReuse = sharedSession && sharedSession.uid === user.uid && sharedSession.roomCode === roomCode && sharedSession.sessionOwner === sessionOwner
   if (!canReuse && sharedSession) destroySession(sharedSession)
 
   let session = sharedSession
@@ -258,9 +297,13 @@ export function connectRoomPlayback({
     session = {
       uid: user.uid,
       roomCode,
+      sessionOwner,
       user,
       active: false,
       joined: false,
+      joinInProgress: false,
+      joinAttemptId: 0,
+      generation: 0,
       forceTokenRefresh: false,
       clockOffsetMs: 0,
       clockReady: false,
@@ -269,9 +312,11 @@ export function connectRoomPlayback({
       joinRetryTimer: null,
       presenceRetryTimer: null,
       presenceRetryStartedAt: null,
+      presenceRetryCount: 0,
       clockSyncTimer: null,
       socket: null,
       handlers: null,
+      onVisibilityChange: null,
       leaseId: 0,
     }
     session.socket = io(PLAYBACK_SERVER_URL || undefined, {
@@ -300,9 +345,11 @@ export function connectRoomPlayback({
   }
 
   session.user = user
+  session.sessionOwner = sessionOwner
   session.callbacks = { onState, onJoined, onFileState, onPlaybackState, onClockSynced, onError, onForcedLeave }
   session.active = true
   session.leaseId += 1
+  session.generation = (session.generation || 0) + 1
   const leaseId = session.leaseId
   session.callbacks.onState?.(session.joined ? 'joined' : 'connecting')
   if (!session.socket.connected && !session.socket.active) session.socket.connect()
@@ -312,7 +359,13 @@ export function connectRoomPlayback({
     if (session.leaseId !== leaseId || sharedSession !== session) return
     session.active = false
     session.joined = false
+    session.joinInProgress = false
+    session.joinAttemptId += 1
+    session.generation = (session.generation || 0) + 1
     clearSessionTimers(session)
+    if (session.socket?.connected) {
+      try { session.socket.emit('playback:leave') } catch {}
+    }
     pendingDisconnectTimer = setTimeout(() => {
       pendingDisconnectTimer = null
       if (session.active || session.leaseId !== leaseId) return

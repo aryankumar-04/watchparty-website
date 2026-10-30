@@ -1150,7 +1150,7 @@ export default function LocalVideoPlayer({ media, playback, isMobile = false, is
         title="More options"
         aria-label="More options"
         aria-expanded={isDotsMenuOpen}
-        className={barButton}
+        className={`${barButton} text-white/85`}
       >
         <MoreVertical className="h-6 w-6" />
       </button>

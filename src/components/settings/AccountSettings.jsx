@@ -694,8 +694,8 @@ export default function AccountSettings() {
     <div className="flex flex-col gap-6 select-none w-full">
       {/* Toast Notification */}
       {successToast && (
-        <div className="fixed top-6 right-6 z-50 bg-[#25272f] border border-[#a888ff]/40 text-white px-4 py-2.5 rounded-lg shadow-xl text-sm flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
-          <Check className="w-4 h-4 text-[#a888ff]" />
+        <div className="fixed top-6 right-6 z-50 bg-[var(--hb-bg-100)] border border-[var(--hb-purple)]/40 text-[var(--hb-on-bg-primary)] px-4 py-2.5 rounded-lg shadow-xl text-sm flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+          <Check className="w-4 h-4 text-[var(--hb-purple)]" />
           <span>{successToast}</span>
         </div>
       )}
@@ -703,14 +703,14 @@ export default function AccountSettings() {
       {/* ======================================================== */}
       {/* CARD 1: ACCOUNT                                          */}
       {/* ======================================================== */}
-      <section className="bg-[#25272f] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
+      <section className="bg-[var(--hb-bg-100)] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
         {/* Section Header */}
-        <h2 className="text-[14px] font-semibold text-white/[0.66] tracking-wider uppercase mb-5">
+        <h2 className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] tracking-wider uppercase mb-5">
           ACCOUNT
         </h2>
 
         {/* User Profile Overview */}
-        <div className="flex items-center justify-between pb-6 border-b border-white/[0.08] min-w-0 gap-3">
+        <div className="flex items-center justify-between pb-6 border-b border-[var(--hb-on-bg-highlight)] min-w-0 gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             {/* Hidden file input for avatar upload */}
             <input
@@ -741,13 +741,13 @@ export default function AccountSettings() {
             {/* Display Name and edit pencil icon */}
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-white font-medium text-[16px] leading-tight truncate">
+                <span className="text-[var(--hb-on-bg-primary)] font-medium text-[16px] leading-tight truncate">
                   {displayName}
                 </span>
                 <button
                   type="button"
                   onClick={handleOpenNameModal}
-                  className="p-1 text-white/40 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer flex-shrink-0"
+                  className="p-1 text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer flex-shrink-0"
                   title="Update Name"
                   aria-label="Update Name"
                 >
@@ -762,7 +762,7 @@ export default function AccountSettings() {
             <button
               type="button"
               onClick={() => setIsAvatarMenuOpen(!isAvatarMenuOpen)}
-              className="p-1.5 text-white/40 hover:text-white hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded-lg transition-colors cursor-pointer"
               aria-label="Account options"
               title="Account options"
             >
@@ -770,21 +770,21 @@ export default function AccountSettings() {
             </button>
 
             {isAvatarMenuOpen && (
-              <div className="absolute right-0 top-full mt-1 w-44 bg-[#1e2026] border border-white/10 rounded-md shadow-2xl py-1 z-20 overflow-hidden">
+              <div className="absolute right-0 top-full mt-1 w-44 bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-highlight)] rounded-md shadow-2xl py-1 z-20 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => {
                     setIsAvatarMenuOpen(false)
                     fileInputRef.current?.click()
                   }}
-                  className="w-full px-3.5 py-2 text-left text-sm text-white/90 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2 text-left text-sm text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer"
                 >
                   Change Avatar
                 </button>
                 <button
                   type="button"
                   onClick={handleRemoveAvatar}
-                  className="w-full px-3.5 py-2 text-left text-sm text-[#e66868] hover:bg-white/10 transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2 text-left text-sm text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer"
                 >
                   Remove Avatar
                 </button>
@@ -794,21 +794,21 @@ export default function AccountSettings() {
         </div>
 
         {avatarOverviewError && (
-          <span className="text-[#e66868] text-xs mt-2 font-normal block">
+          <span className="text-[var(--hb-red)] text-xs mt-2 font-normal block">
             {avatarOverviewError}
           </span>
         )}
 
         {/* Username Row */}
-        <div className="py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 min-w-0">
+        <div className="py-4 border-b border-[var(--hb-on-bg-highlight)] flex items-center justify-between gap-3 min-w-0">
           <div className="flex flex-col min-w-0 mr-2">
-            <span className="text-[14px] font-semibold text-white/[0.66] mb-1">Username</span>
-            <span className="text-[16px] font-[500] text-white truncate">{username}</span>
+            <span className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1">Username</span>
+            <span className="text-[16px] font-[500] text-[var(--hb-on-bg-primary)] truncate">{username}</span>
           </div>
           <button
             type="button"
             onClick={handleOpenUsernameModal}
-            className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base flex items-center justify-center cursor-pointer transition-colors shadow-sm flex-shrink-0"
+            className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base flex items-center justify-center cursor-pointer transition-colors shadow-sm flex-shrink-0"
           >
             Change
           </button>
@@ -817,8 +817,8 @@ export default function AccountSettings() {
         {/* Email Row (Real Email, No Change Button) */}
         <div className="pt-4 flex items-center justify-between gap-3 min-w-0">
           <div className="flex flex-col min-w-0 mr-2">
-            <span className="text-[14px] font-semibold text-white/[0.66] mb-1">Email</span>
-            <span className="text-[16px] font-[500] text-white truncate">{email}</span>
+            <span className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1">Email</span>
+            <span className="text-[16px] font-[500] text-[var(--hb-on-bg-primary)] truncate">{email}</span>
           </div>
         </div>
       </section>
@@ -826,8 +826,8 @@ export default function AccountSettings() {
       {/* ======================================================== */}
       {/* CARD 2: APPEARANCE                                       */}
       {/* ======================================================== */}
-      <section className="bg-[#25272f] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
-        <h2 className="text-[14px] font-semibold text-white/[0.66] tracking-wider uppercase mb-5">
+      <section className="bg-[var(--hb-bg-100)] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
+        <h2 className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] tracking-wider uppercase mb-5">
           APPEARANCE
         </h2>
 
@@ -835,8 +835,8 @@ export default function AccountSettings() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-6 flex-wrap">
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2 mb-2.5">
-              <Star className="w-[22px] h-[22px] text-[#efc55a] fill-[#efc55a] flex-shrink-0" />
-              <span className="text-base font-semibold text-white">Profile Color</span>
+              <Star className="w-[22px] h-[22px] text-[var(--hb-yellow)] fill-[var(--hb-yellow)] flex-shrink-0" />
+              <span className="text-base font-semibold text-[var(--hb-on-bg-primary)]">Profile Color</span>
             </div>
 
             {/* Dropdown trigger */}
@@ -844,31 +844,31 @@ export default function AccountSettings() {
               <button
                 type="button"
                 onClick={() => setIsColorDropdownOpen(!isColorDropdownOpen)}
-                className="w-[180px] max-w-full h-[50px] rounded bg-white/[0.08] border border-white/[0.16] hover:border-white/30 px-3 flex items-center justify-between cursor-pointer transition-colors text-left"
+                className="w-[180px] max-w-full h-[50px] rounded bg-[var(--hb-bg-screen)] border border-[var(--hb-on-bg-highlight)] hover:border-[var(--hb-on-bg-secondary)] px-3 flex items-center justify-between cursor-pointer transition-colors text-left"
               >
                 <div className="flex items-center gap-2.5">
                   <span
                     className="w-3.5 h-3.5 rounded-full flex-shrink-0"
                     style={{ backgroundColor: activeColorHex }}
                   />
-                  <span className="text-sm text-white font-medium">{profileColor}</span>
+                  <span className="text-sm text-[var(--hb-on-bg-primary)] font-medium">{profileColor}</span>
                 </div>
                 <ChevronDown
-                  className={`w-4 h-4 text-white/50 transition-transform ${
+                  className={`w-4 h-4 text-[var(--hb-on-bg-tertiary)] transition-transform ${
                     isColorDropdownOpen ? 'rotate-180' : ''
                   }`}
                 />
               </button>
 
               {isColorDropdownOpen && (
-                <div className="absolute top-full left-0 w-[180px] mt-1 bg-[#1e2026] border border-white/10 rounded-md shadow-2xl z-20 py-1 overflow-hidden">
+                <div className="absolute top-full left-0 w-[180px] mt-1 bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-highlight)] rounded-md shadow-2xl z-20 py-1 overflow-hidden">
                   {profileColors.map((col) => (
                     <button
                       key={col.value}
                       type="button"
                       onClick={() => handleSelectProfileColor(col.value)}
-                      className={`w-full px-3 py-2 text-left text-sm flex items-center justify-between hover:bg-white/5 transition-colors cursor-pointer ${
-                        profileColor === col.value ? 'bg-white/[0.08]' : ''
+                      className={`w-full px-3 py-2 text-left text-sm flex items-center justify-between hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer ${
+                        profileColor === col.value ? 'bg-[var(--hb-bg-screen)]' : ''
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -876,10 +876,10 @@ export default function AccountSettings() {
                           className="w-3.5 h-3.5 rounded-full flex-shrink-0"
                           style={{ backgroundColor: col.hex }}
                         />
-                        <span className="text-white font-medium">{col.label}</span>
+                        <span className="text-[var(--hb-on-bg-primary)] font-medium">{col.label}</span>
                       </div>
                       {profileColor === col.value && (
-                        <Check className="w-4 h-4 text-[#a888ff]" />
+                        <Check className="w-4 h-4 text-[var(--hb-purple)]" />
                       )}
                     </button>
                   ))}
@@ -887,14 +887,14 @@ export default function AccountSettings() {
               )}
             </div>
             {profileColorError && (
-              <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+              <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                 {profileColorError}
               </span>
             )}
           </div>
 
           {/* Live Chat message preview card */}
-          <div className="w-full sm:w-[280px] max-w-full p-4 bg-[#17181c] rounded-xl flex items-start gap-3 shadow-inner min-w-0">
+          <div className="w-full sm:w-[280px] max-w-full p-4 bg-[var(--hb-bg-300)] rounded-xl flex items-start gap-3 shadow-inner min-w-0">
             <div
               className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 transition-all duration-200"
               style={{
@@ -916,7 +916,7 @@ export default function AccountSettings() {
               >
                 {displayName || 'User'}
               </span>
-              <span className="text-xs text-white/80 mt-0.5 break-words">Check out my new color!</span>
+              <span className="text-xs text-[var(--hb-on-bg-secondary)] mt-0.5 break-words">Check out my new color!</span>
             </div>
           </div>
         </div>
@@ -924,38 +924,38 @@ export default function AccountSettings() {
         {/* Theme (Beta) */}
         <div className="mb-6">
           <div className="flex items-center gap-2 mb-2.5">
-            <Star className="w-[22px] h-[22px] text-[#efc55a] fill-[#efc55a] flex-shrink-0" />
-            <span className="text-base font-semibold text-white">Theme (Beta)</span>
+            <Star className="w-[22px] h-[22px] text-[var(--hb-yellow)] fill-[var(--hb-yellow)] flex-shrink-0" />
+            <span className="text-base font-semibold text-[var(--hb-on-bg-primary)]">Theme (Beta)</span>
           </div>
 
           <div className="relative max-w-full" ref={themeDropdownRef}>
             <button
               type="button"
               onClick={() => setIsThemeDropdownOpen(!isThemeDropdownOpen)}
-              className="w-[180px] max-w-full h-[50px] rounded bg-white/[0.08] border border-white/[0.16] hover:border-white/30 px-3 flex items-center justify-between cursor-pointer transition-colors text-left"
+              className="w-[180px] max-w-full h-[50px] rounded bg-[var(--hb-bg-screen)] border border-[var(--hb-on-bg-highlight)] hover:border-[var(--hb-on-bg-secondary)] px-3 flex items-center justify-between cursor-pointer transition-colors text-left"
             >
-              <span className="text-sm text-white font-medium">{theme}</span>
+              <span className="text-sm text-[var(--hb-on-bg-primary)] font-medium">{theme}</span>
               <ChevronDown
-                className={`w-4 h-4 text-white/50 transition-transform ${
+                className={`w-4 h-4 text-[var(--hb-on-bg-tertiary)] transition-transform ${
                   isThemeDropdownOpen ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
             {isThemeDropdownOpen && (
-              <div className="absolute top-full left-0 w-[180px] mt-1 bg-[#1e2026] border border-white/10 rounded-md shadow-2xl z-20 py-1 overflow-hidden">
+              <div className="absolute top-full left-0 w-[180px] mt-1 bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-highlight)] rounded-md shadow-2xl z-20 py-1 overflow-hidden">
                 {themeOptions.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => handleSelectTheme(opt.value)}
-                    className={`w-full px-3 py-2 text-left text-sm flex items-center justify-between hover:bg-white/5 transition-colors cursor-pointer ${
-                      theme === opt.value ? 'bg-white/[0.08]' : ''
+                    className={`w-full px-3 py-2 text-left text-sm flex items-center justify-between hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer ${
+                      theme === opt.value ? 'bg-[var(--hb-bg-screen)]' : ''
                     }`}
                   >
-                    <span className="text-white font-medium">{opt.label}</span>
+                    <span className="text-[var(--hb-on-bg-primary)] font-medium">{opt.label}</span>
                     {theme === opt.value && (
-                      <Check className="w-4 h-4 text-[#a888ff]" />
+                      <Check className="w-4 h-4 text-[var(--hb-purple)]" />
                     )}
                   </button>
                 ))}
@@ -963,7 +963,7 @@ export default function AccountSettings() {
             )}
           </div>
           {themeError && (
-            <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+            <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
               {themeError}
             </span>
           )}
@@ -986,23 +986,23 @@ export default function AccountSettings() {
           <div
             className={`w-7 h-7 rounded-[4px] mt-0.5 flex-shrink-0 flex items-center justify-center transition-colors ${
               forceAutoplayMedia
-                ? 'bg-[#a888ff] border-[1.6px] border-[#a888ff] text-black'
-                : 'bg-white/[0.08] border-[1.6px] border-[#ced4da]/40 group-hover:border-white/70'
+                ? 'bg-[var(--hb-purple)] border-[1.6px] border-[var(--hb-purple)] text-[var(--hb-on-accent)]'
+                : 'bg-[var(--hb-bg-screen)] border-[1.6px] border-[var(--hb-on-bg-disabled)] group-hover:border-[var(--hb-on-bg-secondary)]'
             }`}
           >
             {forceAutoplayMedia && <Check className="w-4 h-4 stroke-[3]" />}
           </div>
           <div className="flex flex-col min-w-0 flex-1">
-            <span className="text-sm font-medium text-white leading-snug break-words">
+            <span className="text-sm font-medium text-[var(--hb-on-bg-primary)] leading-snug break-words">
               Force Autoplay GIFs and Videos in chat
             </span>
-            <span className="text-xs text-white/60 leading-snug mt-0.5 break-words">
+            <span className="text-xs text-[var(--hb-on-bg-secondary)] leading-snug mt-0.5 break-words">
               We may disable autoplay depending on your device performance if this is turned off.
             </span>
           </div>
         </div>
         {autoplayMediaError && (
-          <span className="text-[#e66868] text-xs mt-1 ml-10 font-normal block">
+          <span className="text-[var(--hb-red)] text-xs mt-1 ml-10 font-normal block">
             {autoplayMediaError}
           </span>
         )}
@@ -1023,23 +1023,23 @@ export default function AccountSettings() {
           <div
             className={`w-7 h-7 rounded-[4px] mt-0.5 flex-shrink-0 flex items-center justify-center transition-colors ${
               autoplayAnimatedAvatars
-                ? 'bg-[#a888ff] border-[1.6px] border-[#a888ff] text-black'
-                : 'bg-white/[0.08] border-[1.6px] border-[#ced4da]/40 group-hover:border-white/70'
+                ? 'bg-[var(--hb-purple)] border-[1.6px] border-[var(--hb-purple)] text-[var(--hb-on-accent)]'
+                : 'bg-[var(--hb-bg-screen)] border-[1.6px] border-[var(--hb-on-bg-disabled)] group-hover:border-[var(--hb-on-bg-secondary)]'
             }`}
           >
             {autoplayAnimatedAvatars && <Check className="w-4 h-4 stroke-[3]" />}
           </div>
           <div className="flex flex-col min-w-0 flex-1">
-            <span className="text-sm font-medium text-white leading-snug break-words">
+            <span className="text-sm font-medium text-[var(--hb-on-bg-primary)] leading-snug break-words">
               Autoplay animated profile pictures
             </span>
-            <span className="text-xs text-white/60 leading-snug mt-0.5 break-words">
+            <span className="text-xs text-[var(--hb-on-bg-secondary)] leading-snug mt-0.5 break-words">
               Automatically play animated room and user profile pictures.
             </span>
           </div>
         </div>
         {autoplayAvatarsError && (
-          <span className="text-[#e66868] text-xs mt-1 ml-10 font-normal block">
+          <span className="text-[var(--hb-red)] text-xs mt-1 ml-10 font-normal block">
             {autoplayAvatarsError}
           </span>
         )}
@@ -1048,22 +1048,22 @@ export default function AccountSettings() {
       {/* ======================================================== */}
       {/* CARD 3: SECURITY                                         */}
       {/* ======================================================== */}
-      <section className="bg-[#25272f] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
-        <h2 className="text-[14px] font-semibold text-white/[0.66] tracking-wider uppercase mb-5">
+      <section className="bg-[var(--hb-bg-100)] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
+        <h2 className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] tracking-wider uppercase mb-5">
           SECURITY
         </h2>
 
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex flex-col min-w-0 mr-2">
-            <span className="text-[14px] font-semibold text-white/[0.66] mb-1">Password</span>
-            <span className="text-[16px] text-white tracking-widest truncate">
+            <span className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1">Password</span>
+            <span className="text-[16px] text-[var(--hb-on-bg-primary)] tracking-widest truncate">
               {hasPassword ? '*************' : ''}
             </span>
           </div>
           <button
             type="button"
             onClick={hasPassword ? handleOpenPasswordModal : handleOpenCreatePasswordModal}
-            className="text-[#a888ff] hover:text-[#bba2ff] font-semibold text-base cursor-pointer transition-colors flex-shrink-0"
+            className="text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] font-semibold text-base cursor-pointer transition-colors flex-shrink-0"
           >
             {hasPassword ? 'Change' : 'Create password'}
           </button>
@@ -1073,19 +1073,19 @@ export default function AccountSettings() {
       {/* ======================================================== */}
       {/* CARD 4: DANGER ZONE                                      */}
       {/* ======================================================== */}
-      <section className="bg-[#25272f] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
-        <h2 className="text-[14px] font-semibold uppercase text-white/[0.66] tracking-wider mb-5">
+      <section className="bg-[var(--hb-bg-100)] rounded-[12px] p-5 md:p-6 shadow-md transition-all">
+        <h2 className="text-[14px] font-semibold uppercase text-[var(--hb-on-bg-secondary)] tracking-wider mb-5">
           DANGER
         </h2>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-          <span className="text-[16px] text-white min-w-0 break-words flex-1">
+          <span className="text-[16px] text-[var(--hb-on-bg-primary)] min-w-0 break-words flex-1">
             Caution! Deleting your account is irreversible!
           </span>
           <button
             type="button"
             onClick={handleOpenDeleteModal}
-            className="h-9 px-3 rounded text-[#e66868] hover:text-[#ea7e7e] font-semibold text-base cursor-pointer transition-colors flex items-center justify-center text-left sm:text-right flex-shrink-0"
+            className="h-9 px-3 rounded text-[var(--hb-red)] hover:text-[var(--hb-red-lighten)] font-semibold text-base cursor-pointer transition-colors flex items-center justify-center text-left sm:text-right flex-shrink-0"
           >
             Delete Account
           </button>
@@ -1102,21 +1102,21 @@ export default function AccountSettings() {
             if (e.target === e.currentTarget) setShowNameModal(false)
           }}
         >
-          <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[var(--hb-bg-100)] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
               onClick={() => setShowNameModal(false)}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
             <form onSubmit={handleSaveNameModal}>
-              <h3 className="text-lg font-bold text-white mb-4">Update Display Name</h3>
+              <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-4">Update Display Name</h3>
 
               <div className="flex flex-col">
-                <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                   Name
                 </label>
                 <input
@@ -1128,15 +1128,15 @@ export default function AccountSettings() {
                     if (e.target.value.trim()) setNameModalError('')
                   }}
                   placeholder="Your display name"
-                  className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                  className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                     nameModalError
-                      ? 'border-[#e66868]'
-                      : 'border-white/[0.16] focus:border-[#a888ff]'
-                  } text-white text-[15px] outline-none transition-colors`}
+                      ? 'border-[var(--hb-red)]'
+                      : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
+                  } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors`}
                   autoFocus
                 />
                 {nameModalError && (
-                  <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                  <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                     {nameModalError}
                   </span>
                 )}
@@ -1146,14 +1146,14 @@ export default function AccountSettings() {
                 <button
                   type="button"
                   onClick={() => setShowNameModal(false)}
-                  className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingName}
-                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                  className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
                 >
                   {isSavingName ? 'Saving...' : 'Save'}
                 </button>
@@ -1173,28 +1173,28 @@ export default function AccountSettings() {
             if (e.target === e.currentTarget) setShowUsernameModal(false)
           }}
         >
-          <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[var(--hb-bg-100)] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
               onClick={() => setShowUsernameModal(false)}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
             <form onSubmit={handleSaveUsernameModal}>
-              <h3 className="text-lg font-bold text-white mb-4">Update Username</h3>
+              <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-4">Update Username</h3>
 
               <div className="flex flex-col">
-                <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                   Username
                 </label>
                 <div
-                  className={`flex items-center w-full h-[46px] rounded bg-white/[0.08] border ${
+                  className={`flex items-center w-full h-[46px] rounded bg-[var(--hb-bg-screen)] border ${
                     usernameModalError
-                      ? 'border-[#e66868]'
-                      : 'border-white/[0.16] focus-within:border-[#a888ff]'
+                      ? 'border-[var(--hb-red)]'
+                      : 'border-[var(--hb-on-bg-highlight)] focus-within:border-[var(--hb-purple)]'
                   } overflow-hidden transition-colors`}
                 >
                   <input
@@ -1207,11 +1207,11 @@ export default function AccountSettings() {
                       }
                     }}
                     placeholder="Username"
-                    className="flex-1 h-full px-3 bg-transparent text-white text-[15px] outline-none"
+                    className="flex-1 h-full px-3 bg-transparent text-[var(--hb-on-bg-primary)] text-[15px] outline-none"
                     autoFocus
                   />
-                  <div className="h-full flex items-center bg-white/[0.04] border-l border-white/[0.12] px-2.5 text-white/60 text-[14px] font-mono">
-                    <span className="text-white/40">#</span>
+                  <div className="h-full flex items-center bg-[var(--hb-bg-screen)] border-l border-[var(--hb-on-bg-highlight)] px-2.5 text-[var(--hb-on-bg-secondary)] text-[14px] font-mono">
+                    <span className="text-[var(--hb-on-bg-tertiary)]">#</span>
                     <input
                       type="text"
                       maxLength={4}
@@ -1221,13 +1221,13 @@ export default function AccountSettings() {
                         setTagModalInput(val)
                       }}
                       placeholder="0000"
-                      className="w-11 bg-transparent text-white/90 text-[14px] font-mono outline-none ml-0.5"
+                      className="w-11 bg-transparent text-[var(--hb-on-bg-primary)] text-[14px] font-mono outline-none ml-0.5"
                     />
                   </div>
                 </div>
 
                 {usernameModalError && (
-                  <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                  <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                     {usernameModalError}
                   </span>
                 )}
@@ -1237,14 +1237,14 @@ export default function AccountSettings() {
                 <button
                   type="button"
                   onClick={() => setShowUsernameModal(false)}
-                  className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingUsername}
-                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                  className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
                 >
                   {isSavingUsername ? 'Saving...' : 'Save'}
                 </button>
@@ -1264,26 +1264,26 @@ export default function AccountSettings() {
             if (e.target === e.currentTarget) handleCloseCreatePasswordModal()
           }}
         >
-          <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[var(--hb-bg-100)] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
               onClick={handleCloseCreatePasswordModal}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-white mb-4">Create Password</h3>
+            <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-4">Create Password</h3>
 
             {createPasswordStep === 1 ? (
               <div>
-                <p className="text-sm text-white/70 mb-5 leading-relaxed">
+                <p className="text-sm text-[var(--hb-on-bg-secondary)] mb-5 leading-relaxed">
                   Confirm it's you with Google to continue.
                 </p>
 
                 {createPasswordGoogleError && (
-                  <span className="text-[#e66868] text-xs mb-4 font-normal block">
+                  <span className="text-[var(--hb-red)] text-xs mb-4 font-normal block">
                     {createPasswordGoogleError}
                   </span>
                 )}
@@ -1292,7 +1292,7 @@ export default function AccountSettings() {
                   type="button"
                   onClick={handleVerifyGoogleForCreatePassword}
                   disabled={isVerifyingGoogle}
-                  className="w-full h-[44px] bg-white/[0.08] hover:bg-white/[0.12] active:translate-y-[1px] border border-white/[0.16] text-white font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none disabled:opacity-70"
+                  className="w-full h-[44px] bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] active:translate-y-[1px] border border-[var(--hb-on-bg-highlight)] text-[var(--hb-on-bg-primary)] font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none disabled:opacity-70"
                 >
                   <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
                     <path
@@ -1320,7 +1320,7 @@ export default function AccountSettings() {
                 <div className="flex flex-col gap-4">
                   {/* Password */}
                   <div>
-                    <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                    <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                       Password
                     </label>
                     <input
@@ -1332,15 +1332,15 @@ export default function AccountSettings() {
                         if (e.target.value.length >= 8) setCreatePasswordError('')
                       }}
                       placeholder="At least 8 characters"
-                      className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                      className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                         createPasswordError
-                          ? 'border-[#e66868]'
-                          : 'border-white/[0.16] focus:border-[#a888ff]'
-                      } text-white text-[15px] outline-none transition-colors`}
+                          ? 'border-[var(--hb-red)]'
+                          : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
+                      } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors`}
                       autoFocus
                     />
                     {createPasswordError && (
-                      <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                      <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                         {createPasswordError}
                       </span>
                     )}
@@ -1348,7 +1348,7 @@ export default function AccountSettings() {
 
                   {/* Confirm Password */}
                   <div>
-                    <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                    <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                       Confirm Password
                     </label>
                     <input
@@ -1360,14 +1360,14 @@ export default function AccountSettings() {
                         if (e.target.value === createPasswordInput) setCreateConfirmError('')
                       }}
                       placeholder="Re-enter password"
-                      className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                      className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                         createConfirmError
-                          ? 'border-[#e66868]'
-                          : 'border-white/[0.16] focus:border-[#a888ff]'
-                      } text-white text-[15px] outline-none transition-colors`}
+                          ? 'border-[var(--hb-red)]'
+                          : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
+                      } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors`}
                     />
                     {createConfirmError && (
-                      <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                      <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                         {createConfirmError}
                       </span>
                     )}
@@ -1378,14 +1378,14 @@ export default function AccountSettings() {
                   <button
                     type="button"
                     onClick={handleCloseCreatePasswordModal}
-                    className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSavingCreatePassword}
-                    className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                    className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
                     {isSavingCreatePassword ? 'Saving...' : 'Save'}
                   </button>
@@ -1406,23 +1406,23 @@ export default function AccountSettings() {
             if (e.target === e.currentTarget) handleClosePasswordModal()
           }}
         >
-          <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[var(--hb-bg-100)] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
               onClick={handleClosePasswordModal}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
             <form onSubmit={handleSavePasswordModal}>
-              <h3 className="text-lg font-bold text-white mb-4">Update Password</h3>
+              <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-4">Update Password</h3>
 
               <div className="flex flex-col gap-4">
                 {/* Current Password */}
                 <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                  <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                     Current Password
                   </label>
                   <input
@@ -1433,17 +1433,17 @@ export default function AccountSettings() {
                     onKeyDown={handleCurrentPasswordKeyDown}
                     onBlur={handleCurrentPasswordBlur}
                     placeholder="Enter current password"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                    className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                       passwordCurrentError && !isCurrentPasswordNetworkError
-                        ? 'border-[#e66868]'
+                        ? 'border-[var(--hb-red)]'
                         : isCurrentPasswordVerified
-                        ? 'border-[#57c95c]'
-                        : 'border-white/[0.16] focus:border-[#a888ff]'
-                    } text-white text-[15px] outline-none transition-colors`}
+                        ? 'border-[var(--hb-green)]'
+                        : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
+                    } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors`}
                     autoFocus
                   />
                   {passwordCurrentError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                    <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                       {passwordCurrentError}
                     </span>
                   )}
@@ -1451,7 +1451,7 @@ export default function AccountSettings() {
 
                 {/* New Password */}
                 <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                  <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                     New Password
                   </label>
                   <input
@@ -1465,14 +1465,14 @@ export default function AccountSettings() {
                       if (e.target.value.length >= 8) setNewPasswordError('')
                     }}
                     placeholder="At least 8 characters"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                    className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                       newPasswordError
-                        ? 'border-[#e66868]'
-                        : 'border-white/[0.16] focus:border-[#a888ff]'
-                    } text-white text-[15px] outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
+                        ? 'border-[var(--hb-red)]'
+                        : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
+                    } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
                   />
                   {newPasswordError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                    <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                       {newPasswordError}
                     </span>
                   )}
@@ -1480,7 +1480,7 @@ export default function AccountSettings() {
 
                 {/* Confirm New Password */}
                 <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                  <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                     Confirm New Password
                   </label>
                   <input
@@ -1493,14 +1493,14 @@ export default function AccountSettings() {
                       if (e.target.value === newPasswordInput) setConfirmPasswordError('')
                     }}
                     placeholder="Re-enter new password"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                    className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                       confirmPasswordError
-                        ? 'border-[#e66868]'
-                        : 'border-white/[0.16] focus:border-[#a888ff]'
-                    } text-white text-[15px] outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
+                        ? 'border-[var(--hb-red)]'
+                        : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
+                    } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
                   />
                   {confirmPasswordError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                    <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                       {confirmPasswordError}
                     </span>
                   )}
@@ -1511,14 +1511,14 @@ export default function AccountSettings() {
                 <button
                   type="button"
                   onClick={handleClosePasswordModal}
-                  className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingPassword || !isCurrentPasswordVerified}
-                  className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isSavingPassword ? 'Saving...' : 'Save'}
                 </button>
@@ -1538,28 +1538,28 @@ export default function AccountSettings() {
             if (e.target === e.currentTarget) setShowDeleteModal(false)
           }}
         >
-          <div className="bg-[#25272f] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[var(--hb-bg-100)] rounded-lg p-6 max-w-[360px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
               onClick={() => setShowDeleteModal(false)}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
             <form onSubmit={handleDeleteAccountConfirm}>
-              <h3 className="text-lg font-bold text-white mb-3">Delete Account</h3>
+              <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-3">Delete Account</h3>
 
               {/* Red caution callout */}
-              <div className="bg-[#e66868]/10 border border-[#e66868]/40 rounded-lg p-3 mb-3 flex items-start gap-2.5">
-                <AlertTriangle className="w-5 h-5 text-[#e66868] flex-shrink-0 mt-0.5" />
-                <span className="text-xs font-semibold text-[#e66868] leading-snug">
+              <div className="bg-[var(--hb-red)]/10 border border-[var(--hb-red)]/40 rounded-lg p-3 mb-3 flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-[var(--hb-red)] flex-shrink-0 mt-0.5" />
+                <span className="text-xs font-semibold text-[var(--hb-red)] leading-snug">
                   Caution! Deleting your account is irreversible!
                 </span>
               </div>
 
-              <p className="text-xs text-white/70 mb-4 leading-relaxed">
+              <p className="text-xs text-[var(--hb-on-bg-secondary)] mb-4 leading-relaxed">
                 All of your data, saved rooms, and subscriptions will be permanently erased.
                 {hasPassword
                   ? ' Please enter your password to confirm.'
@@ -1568,7 +1568,7 @@ export default function AccountSettings() {
 
               {hasPassword ? (
                 <div>
-                  <label className="text-[14px] font-semibold text-white/[0.66] mb-1.5 block">
+                  <label className="text-[14px] font-semibold text-[var(--hb-on-bg-secondary)] mb-1.5 block">
                     Current Password
                   </label>
                   <input
@@ -1579,15 +1579,15 @@ export default function AccountSettings() {
                       if (e.target.value) setDeleteModalError('')
                     }}
                     placeholder="Enter your password"
-                    className={`w-full h-[46px] px-3 rounded bg-white/[0.08] border ${
+                    className={`w-full h-[46px] px-3 rounded bg-[var(--hb-bg-screen)] border ${
                       deleteModalError
-                        ? 'border-[#e66868]'
-                        : 'border-white/[0.16] focus:border-[#e66868]'
-                    } text-white text-[15px] outline-none transition-colors`}
+                        ? 'border-[var(--hb-red)]'
+                        : 'border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-red)]'
+                    } text-[var(--hb-on-bg-primary)] text-[15px] outline-none transition-colors`}
                     autoFocus
                   />
                   {deleteModalError && (
-                    <span className="text-[#e66868] text-xs mt-1.5 font-normal block">
+                    <span className="text-[var(--hb-red)] text-xs mt-1.5 font-normal block">
                       {deleteModalError}
                     </span>
                   )}
@@ -1595,14 +1595,14 @@ export default function AccountSettings() {
                     <button
                       type="button"
                       onClick={() => setShowDeleteModal(false)}
-                      className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                      className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={isDeletingAccount}
-                      className="h-9 px-4 rounded bg-[#e66868] hover:bg-[#ea7e7e] text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                      className="h-9 px-4 rounded bg-[var(--hb-red)] hover:bg-[var(--hb-red-lighten)] text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
                     >
                       {isDeletingAccount ? 'Deleting...' : 'Delete Account'}
                     </button>
@@ -1611,7 +1611,7 @@ export default function AccountSettings() {
               ) : (
                 <div>
                   {deleteModalError && (
-                    <span className="text-[#e66868] text-xs mb-3 font-normal block">
+                    <span className="text-[var(--hb-red)] text-xs mb-3 font-normal block">
                       {deleteModalError}
                     </span>
                   )}
@@ -1619,7 +1619,7 @@ export default function AccountSettings() {
                     type="button"
                     onClick={handleDeleteAccountConfirm}
                     disabled={isDeletingAccount}
-                    className="w-full h-[44px] bg-white/[0.08] hover:bg-white/[0.12] active:translate-y-[1px] border border-white/[0.16] text-white font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none disabled:opacity-70 mt-2"
+                    className="w-full h-[44px] bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] active:translate-y-[1px] border border-[var(--hb-on-bg-highlight)] text-[var(--hb-on-bg-primary)] font-medium text-sm px-4 rounded-[4px] flex items-center justify-center gap-3 transition-colors cursor-pointer select-none disabled:opacity-70 mt-2"
                   >
                     <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
                       <path
@@ -1645,7 +1645,7 @@ export default function AccountSettings() {
                     <button
                       type="button"
                       onClick={() => setShowDeleteModal(false)}
-                      className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                      className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1667,17 +1667,17 @@ export default function AccountSettings() {
             if (e.target === e.currentTarget) handleCloseCropperModal()
           }}
         >
-          <div className="bg-[#25272f] rounded-xl p-6 max-h-[calc(100dvh_-_2rem)] overflow-y-auto max-w-[440px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
+          <div className="bg-[var(--hb-bg-100)] rounded-xl p-6 max-h-[calc(100dvh_-_2rem)] overflow-y-auto max-w-[440px] w-full shadow-2xl relative animate-in fade-in zoom-in-95">
             <button
               type="button"
               onClick={handleCloseCropperModal}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer z-10"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer z-10"
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-white mb-4">Edit Profile Picture</h3>
+            <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-4">Edit Profile Picture</h3>
 
             {/* Cropper Container */}
             <div className="relative w-full h-[280px] bg-black/70 rounded-lg overflow-hidden select-none">
@@ -1699,7 +1699,7 @@ export default function AccountSettings() {
             {/* Zoom and rotation controls */}
             <div className="mt-4 flex flex-col gap-3">
               <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-white/70 w-10">Zoom</span>
+                <span className="text-xs font-semibold text-[var(--hb-on-bg-secondary)] w-10">Zoom</span>
                 <input
                   type="range"
                   min={1}
@@ -1707,15 +1707,15 @@ export default function AccountSettings() {
                   step={0.05}
                   value={zoom}
                   onChange={(e) => setZoom(Number(e.target.value))}
-                  className="flex-1 accent-[#a888ff] cursor-pointer h-1.5 bg-white/20 rounded-lg"
+                  className="flex-1 accent-[var(--hb-purple)] cursor-pointer h-1.5 bg-white/20 rounded-lg"
                 />
               </div>
               <div className="flex items-center justify-between pt-1">
-                <span className="text-xs font-semibold text-white/70">Rotate</span>
+                <span className="text-xs font-semibold text-[var(--hb-on-bg-secondary)]">Rotate</span>
                 <button
                   type="button"
                   onClick={() => setRotation((prev) => (prev + 90) % 360)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#a888ff] hover:text-[#bba2ff] hover:bg-white/[0.08] rounded transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                   <span>Rotate 90° ({rotation}°)</span>
@@ -1724,7 +1724,7 @@ export default function AccountSettings() {
             </div>
 
             {cropperModalError && (
-              <span className="text-[#e66868] text-xs mt-2 font-normal block">
+              <span className="text-[var(--hb-red)] text-xs mt-2 font-normal block">
                 {cropperModalError}
               </span>
             )}
@@ -1734,7 +1734,7 @@ export default function AccountSettings() {
               <button
                 type="button"
                 onClick={handleCloseCropperModal}
-                className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -1742,7 +1742,7 @@ export default function AccountSettings() {
                 type="button"
                 onClick={handleSaveCroppedAvatar}
                 disabled={isCropping}
-                className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+                className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
               >
                 {isCropping ? 'Saving...' : 'Save'}
               </button>

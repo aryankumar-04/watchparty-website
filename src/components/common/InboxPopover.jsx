@@ -43,20 +43,20 @@ export default function InboxPopover({ isOpen, onClose }) {
   return (
     <div
       ref={popoverRef}
-      className="hidden md:block absolute left-[84px] bottom-[12px] z-[300] w-[360px] bg-[#25272f] border border-[hsla(0,0%,100%,0.08)] rounded-[8px] shadow-[0_2px_4px_0_rgba(0,0,0,0.16)] overflow-hidden font-lato select-none animate-fadeIn"
+      className="hidden md:block absolute left-[84px] bottom-[12px] z-[300] w-[360px] bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-highlight)] rounded-[8px] shadow-[0_2px_4px_0_rgba(0,0,0,0.16)] overflow-hidden font-lato select-none animate-fadeIn"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="inboxContainer_2wkEo flex flex-col w-full">
         {/* Tabs Bar (TabSwipe) */}
-        <div className="tabswipe-tabs relative flex w-full h-[40px] bg-[#25272f]">
+        <div className="tabswipe-tabs relative flex w-full h-[40px] bg-[var(--hb-bg-100)]">
           {/* Tab 0: Notifications (Bell icon) */}
           <button
             type="button"
             onClick={() => setActiveTab(0)}
-            className={`w-1/2 h-[40px] flex items-center justify-center cursor-pointer transition-colors border-none bg-[#25272f] p-0 ${
+            className={`w-1/2 h-[40px] flex items-center justify-center cursor-pointer transition-colors border-none bg-[var(--hb-bg-100)] p-0 ${
               activeTab === 0
-                ? 'text-white'
-                : 'text-[hsla(0,0%,100%,0.66)] hover:text-white'
+                ? 'text-[var(--hb-on-bg-primary)]'
+                : 'text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)]'
             }`}
             title="Notifications"
             aria-label="Notifications"
@@ -70,10 +70,10 @@ export default function InboxPopover({ isOpen, onClose }) {
           <button
             type="button"
             onClick={() => setActiveTab(1)}
-            className={`w-1/2 h-[40px] flex items-center justify-center cursor-pointer transition-colors border-none bg-[#25272f] p-0 ${
+            className={`w-1/2 h-[40px] flex items-center justify-center cursor-pointer transition-colors border-none bg-[var(--hb-bg-100)] p-0 ${
               activeTab === 1
-                ? 'text-white'
-                : 'text-[hsla(0,0%,100%,0.66)] hover:text-white'
+                ? 'text-[var(--hb-on-bg-primary)]'
+                : 'text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)]'
             }`}
             title="Invitations"
             aria-label="Invitations"
@@ -85,15 +85,15 @@ export default function InboxPopover({ isOpen, onClose }) {
 
           {/* Active Underline (active-panel-border) */}
           <div
-            className="active-panel-border absolute bottom-0 left-0 w-1/2 h-[3px] bg-[#a888ff] transition-transform duration-200 ease-out pointer-events-none"
+            className="active-panel-border absolute bottom-0 left-0 w-1/2 h-[3px] bg-[var(--hb-purple)] transition-transform duration-200 ease-out pointer-events-none"
             style={{ transform: `translateX(${activeTab * 100}%)` }}
           />
         </div>
 
         {/* Content Area (card-content) */}
-        <div className="card-content min-h-[180px] max-h-[260px] p-4 flex items-center justify-center bg-[#25272f]">
+        <div className="card-content min-h-[180px] max-h-[260px] p-4 flex items-center justify-center bg-[var(--hb-bg-100)]">
           <div className="emptyNotificationState_1a_yu flex items-center justify-center w-full">
-            <h3 className="text-white font-bold text-[16px] text-center">
+            <h3 className="text-[var(--hb-on-bg-primary)] font-bold text-[16px] text-center">
               No new notifications
             </h3>
           </div>

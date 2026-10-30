@@ -49,13 +49,13 @@ export default function InviteRoomDialog({ isOpen, roomCode, onClose, onToast = 
         role="dialog"
         aria-modal="true"
         aria-labelledby="invite-room-title"
-        className="relative w-[calc(100vw-32px)] max-w-[440px] rounded-[4px] bg-[#25272f] p-6 font-lato text-white shadow-2xl"
+        className="relative w-[calc(100vw-32px)] max-w-[440px] rounded-[4px] bg-[var(--hb-bg-100)] p-6 font-lato text-[var(--hb-on-bg-primary)] shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded text-[hsla(0,0%,100%,0.66)] transition-colors hover:bg-white/[0.08] hover:text-white md:right-6 md:top-6"
+          className="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded text-[var(--hb-on-bg-secondary)] transition-colors hover:bg-[var(--hb-bg-screen)] hover:text-[var(--hb-on-bg-primary)] md:right-6 md:top-6"
           aria-label="Close invite dialog"
           title="Close"
         >
@@ -65,7 +65,7 @@ export default function InviteRoomDialog({ isOpen, roomCode, onClose, onToast = 
         </button>
 
         <h2 id="invite-room-title" className="mb-4 pr-9 text-[20px] font-bold leading-tight">Invite</h2>
-        <label htmlFor="invite-room-link" className="mb-2 block text-[13px] font-semibold uppercase tracking-[0.04em] text-[hsla(0,0%,100%,0.66)]">
+        <label htmlFor="invite-room-link" className="mb-2 block text-[13px] font-semibold uppercase tracking-[0.04em] text-[var(--hb-on-bg-secondary)]">
           Share this link with friends
         </label>
         <div className="relative">
@@ -75,13 +75,13 @@ export default function InviteRoomDialog({ isOpen, roomCode, onClose, onToast = 
             type="text"
             readOnly
             value={roomLink}
-            className="h-[52px] w-full rounded-[4px] border border-white/10 bg-[#353740] py-3 pl-3 pr-12 text-[15px] text-white outline-none focus:border-[#a888ff]/60"
+            className="h-[52px] w-full rounded-[4px] border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-screen)] py-3 pl-3 pr-12 text-[15px] text-[var(--hb-on-bg-primary)] outline-none focus:border-[var(--hb-purple)]/60"
             onFocus={(event) => event.currentTarget.select()}
           />
           <button
             type="button"
             onClick={copyLink}
-            className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center text-[#a888ff] transition-colors hover:text-[#bba2ff]"
+            className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center text-[var(--hb-purple)] transition-colors hover:text-[var(--hb-purple-lighten)]"
             aria-label="Copy room link"
             title="Copy link"
           >

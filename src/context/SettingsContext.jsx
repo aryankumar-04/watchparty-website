@@ -30,6 +30,23 @@ import { getUserCache, updateUserCache } from '../services/roomCache';
 
 const SettingsContext = createContext(null);
 
+export const THEME_CLASS_MAP = {
+  'Default': 'theme-default',
+  'Light': 'theme-light',
+  'Black': 'theme-black',
+  'Nostalgia': 'theme-nostalgia',
+  'Mercury': 'theme-mercury',
+  'Coffee Bean': 'theme-coffee-bean',
+};
+
+const getInitialTheme = () => {
+  try {
+    return localStorage.getItem('app_theme_update1') || 'Default';
+  } catch {
+    return 'Default';
+  }
+};
+
 const DEFAULT_AVATAR = DEFAULT_AVATAR_URL;
 
 const DEFAULT_ACCOUNT_SETTINGS = {
@@ -62,11 +79,12 @@ export function SettingsProvider({ children }) {
     return null;
   });
   const [accountSettings, setAccountSettings] = useState(() => {
+    const initialTheme = getInitialTheme();
     if (user?.uid) {
       const cached = getUserCache(user.uid)?.account;
-      if (cached) return { ...DEFAULT_ACCOUNT_SETTINGS, ...cached };
+      if (cached) return { ...DEFAULT_ACCOUNT_SETTINGS, theme: cached.theme || initialTheme, ...cached };
     }
-    return DEFAULT_ACCOUNT_SETTINGS;
+    return { ...DEFAULT_ACCOUNT_SETTINGS, theme: initialTheme };
   });
   const [notificationSettings, setNotificationSettings] = useState(() => {
     if (user?.uid) {
@@ -197,7 +215,7 @@ export function SettingsProvider({ children }) {
   useEffect(() => {
     if (!user || !user.uid) {
       setProfile(null);
-      setAccountSettings(DEFAULT_ACCOUNT_SETTINGS);
+      setAccountSettings({ ...DEFAULT_ACCOUNT_SETTINGS, theme: getInitialTheme() });
       setNotificationSettings(DEFAULT_NOTIF_SETTINGS);
       setSubscriptionSettings(DEFAULT_SUB_SETTINGS);
       setAvatarSrc(DEFAULT_AVATAR);
@@ -213,8 +231,9 @@ export function SettingsProvider({ children }) {
         setProfile(cached.profile);
       }
       if (cached.account) {
-        lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...cached.account };
-        setAccountSettings({ ...DEFAULT_ACCOUNT_SETTINGS, ...cached.account });
+        const theme = cached.account.theme || getInitialTheme();
+        lastServerAccountSettingsRef.current = { ...DEFAULT_ACCOUNT_SETTINGS, ...cached.account, theme };
+        setAccountSettings({ ...DEFAULT_ACCOUNT_SETTINGS, theme, ...cached.account });
       }
       if (cached.notifications) {
         lastServerNotifSettingsRef.current = { ...DEFAULT_NOTIF_SETTINGS, ...cached.notifications };
@@ -304,6 +323,23 @@ export function SettingsProvider({ children }) {
     }));
   }, [user?.uid, user?.photoURL, accountSettings.avatarMode, profile?.photoURL]);
 
+  // Apply theme class to document.body and persist to localStorage
+  useEffect(() => {
+    const currentTheme = accountSettings.theme || 'Default';
+    const themeClass = THEME_CLASS_MAP[currentTheme] || 'theme-default';
+
+    // Remove all theme-* classes from document.body
+    Object.values(THEME_CLASS_MAP).forEach((cls) => {
+      document.body.classList.remove(cls);
+    });
+    document.body.classList.add(themeClass);
+    try {
+      localStorage.setItem('app_theme_update1', currentTheme);
+    } catch (e) {
+      console.warn('Failed to save theme to localStorage:', e);
+    }
+  }, [accountSettings.theme]);
+
   // Helpers
   const hasPassword = Boolean(
     profile?.hasPassword ||
@@ -336,7 +372,10 @@ export function SettingsProvider({ children }) {
 
   // Optimistic update with automatic revert to last confirmed server value
   const updateAccount = async (partial) => {
-    if (!user) return;
+    if (!user) {
+      setAccountSettings((cur) => ({ ...cur, ...partial }));
+      return;
+    }
     setAccountSettings((cur) => ({ ...cur, ...partial }));
     try {
       await apiUpdateAccount(user.uid, partial);

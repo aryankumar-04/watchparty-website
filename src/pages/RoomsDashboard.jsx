@@ -494,19 +494,19 @@ export default function RoomsDashboard() {
   const renderRoomSection = (title, sectionRooms, showRefresh = false, isOnline = false) => (
     <section>
       <div className="px-4 pt-4 pb-2 md:p-0 flex items-center justify-between md:block relative">
-        <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2">
+        <h3 className="header_3UJYH header_U5hhX font-lato font-bold text-[14px] text-[var(--hb-on-bg-secondary)] tracking-[1.25px] uppercase mb-2">
           {title}
         </h3>
         {showRefresh && (
           <button
             type="button"
             onClick={handleRefresh}
-            className="w-8 h-8 flex items-center justify-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white transition-colors cursor-pointer md:absolute md:top-0 md:right-6"
+            className="w-8 h-8 flex items-center justify-center bg-transparent border-0 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer md:absolute md:top-0 md:right-6"
             title="Refresh rooms"
             aria-label="Refresh rooms"
           >
             <svg
-              className={`w-7 h-7 fill-current ${isRotating ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out' : 'transition-transform duration-[600ms]'}`}
+              className={`w-7 h-7 fill-current ${isRotating ? 'rotate-[720deg] text-[var(--hb-purple)] transition-transform duration-[600ms] ease-out' : 'transition-transform duration-[600ms]'}`}
               viewBox="0 0 24 24"
             >
               <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
@@ -521,17 +521,17 @@ export default function RoomsDashboard() {
   )
 
   return (
-    <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
+    <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[var(--hb-bg-300)] text-[var(--hb-on-bg-primary)] font-lato">
       {/* Icon Sidebar: Desktop/Tablet 72px rail (> 768px) */}
       <AppSidebar />
       <ToastNotice toast={navigationToast} onClose={() => setNavigationToast(null)} />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-h-0 md:min-h-screen md:justify-between overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
+      <div className="flex-1 flex flex-col min-h-0 md:min-h-screen md:justify-between overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[var(--hb-bg-300)]">
           {/* Desktop & Tablet Header Bar (> 768px, matching exact spec) */}
-          <header className="hidden md:flex items-center justify-between h-[72px] px-6 bg-[#17181c] z-[150]">
+          <header className="hidden md:flex items-center justify-between h-[72px] px-6 bg-[var(--hb-bg-300)] z-[150]">
             {/* Title */}
-            <h1 className="font-lato font-bold text-[20px] text-white tracking-normal">
+            <h1 className="font-lato font-bold text-[20px] text-[var(--hb-on-bg-primary)] tracking-normal">
               Rooms
             </h1>
 
@@ -542,7 +542,7 @@ export default function RoomsDashboard() {
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="shareBtn_15v-O flex items-center h-[38px] px-2.5 text-[#a888ff] hover:text-[#bba2ff] text-[16px] font-semibold rounded-[4px] border border-white/20 hover:border-[#a888ff]/40 focus:border-[#a888ff]/60 focus:outline-none transition-colors cursor-pointer bg-transparent mr-1"
+                  className="shareBtn_15v-O flex items-center h-[38px] px-2.5 text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] text-[16px] font-semibold rounded-[4px] border border-[var(--hb-on-bg-disabled)] hover:border-[var(--hb-purple)]/40 focus:border-[var(--hb-purple)]/60 focus:outline-none transition-colors cursor-pointer bg-transparent mr-1"
                   title="Share"
                 >
                   {copyFeedback ? (
@@ -559,9 +559,9 @@ export default function RoomsDashboard() {
                 {!showEmptyState && <button
                   type="button"
                   onClick={handleAddRoom}
-                  className="addRoomBtn_2DoBD primaryBtn_1oeBc mx-1.5 pl-3 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+                  className="addRoomBtn_2DoBD primaryBtn_1oeBc mx-1.5 pl-3 pr-3.5 h-[38px] bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <svg className="w-6 h-6 mr-0.5 fill-black" viewBox="0 0 24 24">
+                  <svg className="w-6 h-6 mr-0.5 fill-[var(--hb-on-accent)]" viewBox="0 0 24 24">
                     <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
                   </svg>
                   <span>Add Room</span>
@@ -571,9 +571,9 @@ export default function RoomsDashboard() {
                 <button
                   type="button"
                   onClick={() => navigate('/settings/subscription')}
-                  className="upgradeBtn_3r1Bg mx-1.5 pl-2 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+                  className="upgradeBtn_3r1Bg mx-1.5 pl-2 pr-3.5 h-[38px] bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <svg className="w-6 h-6 mr-0.5 fill-black" viewBox="0 0 24 24">
+                  <svg className="w-6 h-6 mr-0.5 fill-[var(--hb-on-accent)]" viewBox="0 0 24 24">
                     <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.45 4.73L5.82 21 12 17.27z" />
                   </svg>
                   <span>Upgrade to Premium</span>
@@ -583,9 +583,9 @@ export default function RoomsDashboard() {
           </header>
 
           {/* Mobile Header Bar (<= 768px, matching Image 5) */}
-          <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] flex-shrink-0">
+          <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[var(--hb-bg-200)] flex-shrink-0">
             {/* Title */}
-            <h1 className="font-sans font-semibold text-[20px] text-white">
+            <h1 className="font-sans font-semibold text-[20px] text-[var(--hb-on-bg-primary)]">
               Rooms
             </h1>
 
@@ -595,7 +595,7 @@ export default function RoomsDashboard() {
               {!showEmptyState && <button
                 type="button"
                 onClick={handleAddRoom}
-                className="flex items-center gap-1 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer"
+                className="flex items-center gap-1 text-[var(--hb-purple)] font-semibold text-sm transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Add Room</span>
@@ -605,7 +605,7 @@ export default function RoomsDashboard() {
               <button
                 type="button"
                 onClick={handleShare}
-                className="p-1 text-[#a888ff] transition-colors cursor-pointer"
+                className="p-1 text-[var(--hb-purple)] transition-colors cursor-pointer"
                 title="Share"
                 aria-label="Share"
               >
@@ -625,17 +625,17 @@ export default function RoomsDashboard() {
           {showEmptyState ? (
             <section className="flex min-h-full flex-1 flex-col items-center justify-center px-4 py-8 text-center md:pb-[80px]" aria-labelledby="empty-rooms-heading">
               <img src="/assets/images/wall.png" alt="" className="mb-6 w-full max-w-[22rem] sm:max-w-sm" />
-              <h2 id="empty-rooms-heading" className="font-lato text-[20px] font-bold text-white sm:text-[24px]">
+              <h2 id="empty-rooms-heading" className="font-lato text-[20px] font-bold text-[var(--hb-on-bg-primary)] sm:text-[24px]">
                 Welcome! You aren't in any rooms yet
               </h2>
-              <p className="mt-2 max-w-xl font-lato text-[16px] text-[hsla(0,0%,100%,0.66)] sm:text-[18px]">
+              <p className="mt-2 max-w-xl font-lato text-[16px] text-[var(--hb-on-bg-secondary)] sm:text-[18px]">
                 Create or join a room to start browsing the web with others.
               </p>
               <div className="mt-7 flex w-full max-w-md flex-col gap-3 sm:w-auto sm:flex-row sm:gap-4">
                 <button
                   type="button"
                   onClick={handleAddRoom}
-                  className="addRoomBtn_2DoBD primaryBtn_1oeBc h-[38px] bg-[#a888ff] px-3 pr-3.5 text-[16px] font-semibold text-black transition-colors hover:bg-[#bba2ff] rounded-[4px] flex items-center justify-center cursor-pointer whitespace-nowrap"
+                  className="addRoomBtn_2DoBD primaryBtn_1oeBc h-[38px] bg-[var(--hb-purple)] px-3 pr-3.5 text-[16px] font-semibold text-[var(--hb-on-accent)] transition-colors hover:bg-[var(--hb-purple-lighten)] rounded-[4px] flex items-center justify-center cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="mr-0.5 h-6 w-6 stroke-[2.5]" />
                   <span>Create Room</span>
@@ -643,7 +643,7 @@ export default function RoomsDashboard() {
                 <button
                   type="button"
                   onClick={handleJoinRoom}
-                  className="addRoomBtn_2DoBD primaryBtn_1oeBc h-[38px] bg-[#a888ff] px-3 pr-3.5 text-[16px] font-semibold text-black transition-colors hover:bg-[#bba2ff] rounded-[4px] flex items-center justify-center cursor-pointer whitespace-nowrap"
+                  className="addRoomBtn_2DoBD primaryBtn_1oeBc h-[38px] bg-[var(--hb-purple)] px-3 pr-3.5 text-[16px] font-semibold text-[var(--hb-on-accent)] transition-colors hover:bg-[var(--hb-purple-lighten)] rounded-[4px] flex items-center justify-center cursor-pointer whitespace-nowrap"
                 >
                   <Link2 className="mr-1 h-5 w-5 stroke-[2.5]" />
                   <span>Join Room</span>
@@ -653,7 +653,7 @@ export default function RoomsDashboard() {
           ) : <>
           <div>
             {errorMessage && (
-              <div className="px-4 md:px-6 mb-2 text-[#e66868] text-sm font-medium">
+              <div className="px-4 md:px-6 mb-2 text-[var(--hb-red)] text-sm font-medium">
                 {errorMessage}
               </div>
             )}
@@ -671,12 +671,12 @@ export default function RoomsDashboard() {
           </div>
 
           {/* Mobile Divider Line between Room Card and Footer (matching Image 3 & Image 5) */}
-          <div className="md:hidden w-[calc(100%-32px)] mx-auto mt-6 mb-5 border-t border-white/[0.08]" />
+          <div className="md:hidden w-[calc(100%-32px)] mx-auto mt-6 mb-5 border-t border-[var(--hb-on-bg-highlight)]" />
 
           {/* Dashboard Footer: Fixed at bottom on Tablet and Desktop (> 768px) */}
-          <footer className="w-full md:w-auto md:fixed md:left-[72px] md:right-0 md:bottom-0 md:z-[300] md:h-[64px] md:bg-[#17181c] md:px-6 md:py-0 px-4 pt-0 pb-6">
+          <footer className="w-full md:w-auto md:fixed md:left-[72px] md:right-0 md:bottom-0 md:z-[300] md:h-[64px] md:bg-[var(--hb-bg-300)] md:px-6 md:py-0 px-4 pt-0 pb-6">
             {/* Desktop & Tablet Footer (> 768px, matching Image 4 & spec, NO divider border!) */}
-            <div className="hidden md:flex items-center justify-between w-full h-full text-[14px] font-semibold text-[hsla(0,0%,100%,0.66)]">
+            <div className="hidden md:flex items-center justify-between w-full h-full text-[14px] font-semibold text-[var(--hb-on-bg-secondary)]">
               {/* Help Center link */}
               <div className="flex items-center gap-1.5">
                 <span>Need help? Visit our</span>
@@ -684,7 +684,7 @@ export default function RoomsDashboard() {
                   href="https://help.hyperbeam.com"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#5eb2ff] hover:underline font-semibold"
+                  className="text-[var(--hb-blue)] hover:underline font-semibold"
                 >
                   Help Center.
                 </a>
@@ -692,14 +692,14 @@ export default function RoomsDashboard() {
 
               {/* Social Links on Desktop (4 icons: Discord, Twitter, Reddit, Tumblr) */}
               <div className="flex items-center gap-3">
-                <span className="font-semibold text-[hsla(0,0%,100%,0.66)]">Follow us on</span>
-                <div className="flex items-center gap-3 text-[hsla(0,0%,100%,0.66)]">
+                <span className="font-semibold text-[var(--hb-on-bg-secondary)]">Follow us on</span>
+                <div className="flex items-center gap-3 text-[var(--hb-on-bg-secondary)]">
                   {/* Discord */}
                   <a
                     href="https://discord.gg/hyperbeam"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-white transition-colors"
+                    className="hover:text-[var(--hb-on-bg-primary)] transition-colors"
                     title="Discord"
                   >
                     <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -711,7 +711,7 @@ export default function RoomsDashboard() {
                     href="https://twitter.com/hyperbeamapp"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-white transition-colors"
+                    className="hover:text-[var(--hb-on-bg-primary)] transition-colors"
                     title="Twitter"
                   >
                     <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -723,7 +723,7 @@ export default function RoomsDashboard() {
                     href="https://reddit.com/r/hyperbeam"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-white transition-colors"
+                    className="hover:text-[var(--hb-on-bg-primary)] transition-colors"
                     title="Reddit"
                   >
                     <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -735,7 +735,7 @@ export default function RoomsDashboard() {
                     href="https://hyperbeamapp.tumblr.com"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-white transition-colors"
+                    className="hover:text-[var(--hb-on-bg-primary)] transition-colors"
                     title="Tumblr"
                   >
                     <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -749,25 +749,25 @@ export default function RoomsDashboard() {
           {/* Mobile Footer (<= 768px, matching Image 5, fully visible, large text & centered) */}
           <div className="flex md:hidden flex-col items-center justify-center gap-3 text-center">
             {/* Follow us on + 4 social icons */}
-            <div className="flex items-center gap-3 text-white/50 text-sm">
+            <div className="flex items-center gap-3 text-[var(--hb-on-bg-tertiary)] text-sm">
               <span>Follow us on</span>
-              <div className="flex items-center gap-3.5 text-white/70">
-                <a href="https://discord.gg/hyperbeam" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Discord">
+              <div className="flex items-center gap-3.5 text-[var(--hb-on-bg-secondary)]">
+                <a href="https://discord.gg/hyperbeam" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--hb-on-bg-primary)]" title="Discord">
                   <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
                     <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
                   </svg>
                 </a>
-                <a href="https://twitter.com/hyperbeamapp" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Twitter">
+                <a href="https://twitter.com/hyperbeamapp" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--hb-on-bg-primary)]" title="Twitter">
                   <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
                     <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723c-.951.555-2.005.959-3.127 1.184a4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.936 4.936 0 004.604 3.417 9.867 9.867 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.053 0 13.998-7.496 13.998-13.985 0-.21 0-.42-.015-.63A9.936 9.936 0 0024 4.59z" />
                   </svg>
                 </a>
-                <a href="https://www.reddit.com/r/Hyperbeam/" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Reddit">
+                <a href="https://www.reddit.com/r/Hyperbeam/" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--hb-on-bg-primary)]" title="Reddit">
                   <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
                     <path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.744c.688 0 1.25.561 1.25 1.249a1.25 1.25 0 0 1-2.498.056l-2.597-.547-.8 3.747c1.824.07 3.48.632 4.674 1.488.308-.309.73-.491 1.207-.491.968 0 1.754.786 1.754 1.754 0 .716-.435 1.333-1.01 1.614a3.111 3.111 0 0 1 .042.52c0 2.694-3.13 4.87-7.004 4.87-3.874 0-7.004-2.176-7.004-4.87 0-.183.015-.366.043-.534A1.748 1.748 0 0 1 4.028 12c0-.968.786-1.754 1.754-1.754.463 0 .898.196 1.207.49 1.207-.883 2.878-1.43 4.744-1.487l.885-4.182a.342.342 0 0 1 .14-.197.35.35 0 0 1 .238-.042l2.906.617a1.214 1.214 0 0 1 1.108-.702zM9.25 12C8.561 12 8 12.562 8 13.25c0 .687.561 1.248 1.25 1.248.687 0 1.248-.561 1.248-1.249 0-.688-.561-1.249-1.249-1.249zm5.5 0c-.687 0-1.248.561-1.248 1.25 0 .687.561 1.248 1.249 1.248.688 0 1.249-.561 1.249-1.249 0-.687-.562-1.249-1.25-1.249zm-5.466 3.99a.327.327 0 0 0-.231.094.33.33 0 0 0 0 .463c.842.842 2.484.913 2.961.913.477 0 2.105-.056 2.961-.913a.361.361 0 0 0 .029-.463.33.33 0 0 0-.464 0c-.547.533-1.684.73-2.512.73-.828 0-1.979-.196-2.512-.73a.326.326 0 0 0-.232-.095z" />
                   </svg>
                 </a>
-                <a href="https://hyperbeamapp.tumblr.com/" target="_blank" rel="noopener noreferrer" className="hover:text-white" title="Tumblr">
+                <a href="https://hyperbeamapp.tumblr.com/" target="_blank" rel="noopener noreferrer" className="hover:text-[var(--hb-on-bg-primary)]" title="Tumblr">
                   <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
                     <path d="M14.136 22c-4.244 0-5.86-3.13-5.86-5.343v-6.534H6.264V7.54c3.025-1.094 3.76-3.83 3.925-5.39.012-.107.096-.15.144-.15h2.931v5.095h4.001v3.028h-4.016v6.225c.013.834.312 1.975 1.839 1.975h.075c.525-.016 1.238-.17 1.613-.349l.963 2.854c-.363.53-2 1.145-3.463 1.17h-.148l.009.002z" />
                   </svg>
@@ -776,13 +776,13 @@ export default function RoomsDashboard() {
             </div>
 
             {/* Need help? Visit our Help Center. */}
-            <div className="text-sm text-white/70">
+            <div className="text-sm text-[var(--hb-on-bg-secondary)]">
               <span>Need help? Visit our </span>
               <a
                 href="https://hyperbeam.support"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#38bdf8] hover:underline font-medium"
+                className="text-[var(--hb-blue)] hover:underline font-medium"
               >
                 Help Center.
               </a>

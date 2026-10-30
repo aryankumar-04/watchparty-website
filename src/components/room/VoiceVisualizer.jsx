@@ -221,24 +221,24 @@ export const VoiceVisualizer = memo(function VoiceVisualizer({
 
   return (
     <div
-      className={`flex h-5 items-center justify-center gap-[3px] px-2 rounded-full bg-black/60 backdrop-blur-xs shadow-sm select-none pointer-events-none ${className}`.trim()}
+      className={`room-voice-level-indicator flex h-5 items-center justify-center gap-[3px] px-2 rounded-full bg-black/60 backdrop-blur-xs shadow-sm select-none pointer-events-none ${className}`.trim()}
       title={isSpeaking ? 'Speaking' : 'Microphone on'}
       aria-label={isSpeaking ? 'Speaking' : 'Microphone on'}
     >
       {/* All bars are centered along the container's fixed horizontal center line */}
       <span
         ref={bar0Ref}
-        className="w-[3px] rounded-full bg-hb-purple flex-shrink-0"
+        className="w-[3px] rounded-full bg-[var(--hb-purple)] flex-shrink-0"
         style={{ height: '3px' }}
       />
       <span
         ref={bar1Ref}
-        className="w-[3px] rounded-full bg-hb-purple flex-shrink-0"
+        className="w-[3px] rounded-full bg-[var(--hb-purple)] flex-shrink-0"
         style={{ height: '3px' }}
       />
       <span
         ref={bar2Ref}
-        className="w-[3px] rounded-full bg-hb-purple flex-shrink-0"
+        className="w-[3px] rounded-full bg-[var(--hb-purple)] flex-shrink-0"
         style={{ height: '3px' }}
       />
     </div>

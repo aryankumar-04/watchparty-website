@@ -47,7 +47,7 @@ export default function MobileControls({ onAction }) {
   }
 
   return (
-    <div className="flex-1 w-full h-full flex flex-col justify-between p-2 select-none bg-[#141518]">
+    <div className="flex-1 w-full h-full flex flex-col justify-between p-2 select-none bg-[var(--hb-bg-300)]">
       {/* Hidden input to invoke native mobile keyboard */}
       <input
         ref={hiddenInputRef}
@@ -58,7 +58,7 @@ export default function MobileControls({ onAction }) {
 
       {/* Action feedback toast */}
       {actionFeedback && (
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 bg-black/80 border border-[#a888ff]/40 text-[#a888ff] text-[11px] font-semibold px-3 py-1 rounded-full shadow-lg pointer-events-none animate-fade-in">
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 bg-black/80 border border-[var(--hb-purple)]/40 text-[var(--hb-purple)] text-[11px] font-semibold px-3 py-1 rounded-full shadow-lg pointer-events-none animate-fade-in">
           {actionFeedback}
         </div>
       )}
@@ -74,7 +74,7 @@ export default function MobileControls({ onAction }) {
           onMouseDown={() => setIsDragging(true)}
           onMouseMove={handleMouseMove}
           onMouseUp={() => setIsDragging(false)}
-          className="flex-1 relative bg-[#1c1d22] hover:bg-[#202127] active:bg-[#23242c] border border-white/10 rounded-lg flex items-center justify-center cursor-crosshair overflow-hidden touch-none transition-colors"
+          className="flex-1 relative bg-[var(--hb-bg-200)] hover:bg-[var(--hb-bg-200-lighten)] active:bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-disabled)] rounded-lg flex items-center justify-center cursor-crosshair overflow-hidden touch-none transition-colors"
         >
           {/* Subtle grid background */}
           <div
@@ -94,11 +94,11 @@ export default function MobileControls({ onAction }) {
               top: `${cursorPos.y}%`,
             }}
           >
-            <div className="w-4 h-4 rounded-full bg-[#a888ff]/30 border-2 border-[#a888ff] shadow-[0_0_8px_rgba(168,136,255,0.6)]" />
+            <div className="w-4 h-4 rounded-full bg-[var(--hb-purple)]/30 border-2 border-[var(--hb-purple)] shadow-[0_0_8px_rgba(168,136,255,0.6)]" />
           </div>
 
           {/* Center hint */}
-          <div className="flex flex-col items-center gap-1.5 text-white/30 pointer-events-none">
+          <div className="flex flex-col items-center gap-1.5 text-[var(--hb-on-bg-tertiary)] pointer-events-none">
             <Hand className="w-6 h-6 animate-pulse" />
             <span className="text-[11px] tracking-wider uppercase font-medium">
               Virtual Trackpad
@@ -111,7 +111,7 @@ export default function MobileControls({ onAction }) {
           <button
             type="button"
             onClick={() => triggerFeedback('Scrolled Up')}
-            className="flex-1 bg-white/[0.06] hover:bg-white/[0.12] active:bg-[#a888ff]/20 border border-white/10 rounded-lg flex flex-col items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer"
+            className="flex-1 bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] active:bg-[var(--hb-purple)]/20 border border-[var(--hb-on-bg-disabled)] rounded-lg flex flex-col items-center justify-center text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
             title="Scroll Up"
           >
             <ChevronUp className="w-5 h-5" />
@@ -120,7 +120,7 @@ export default function MobileControls({ onAction }) {
           <button
             type="button"
             onClick={() => triggerFeedback('Scrolled Down')}
-            className="flex-1 bg-white/[0.06] hover:bg-white/[0.12] active:bg-[#a888ff]/20 border border-white/10 rounded-lg flex flex-col items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer"
+            className="flex-1 bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] active:bg-[var(--hb-purple)]/20 border border-[var(--hb-on-bg-disabled)] rounded-lg flex flex-col items-center justify-center text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer"
             title="Scroll Down"
           >
             <ChevronDown className="w-5 h-5" />
@@ -135,10 +135,10 @@ export default function MobileControls({ onAction }) {
         <button
           type="button"
           onClick={handleOpenKeyboard}
-          className="flex-[2] h-full bg-white/[0.08] hover:bg-white/[0.12] active:bg-white/[0.18] border border-white/10 text-white rounded-lg flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer"
+          className="flex-[2] h-full bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] active:bg-[var(--hb-bg-screen-lighten)] border border-[var(--hb-on-bg-disabled)] text-[var(--hb-on-bg-primary)] rounded-lg flex items-center justify-center gap-1.5 text-xs font-medium transition-colors cursor-pointer"
           title="Open Mobile Keyboard"
         >
-          <KeyboardIcon className="w-4 h-4 text-white/70" />
+          <KeyboardIcon className="w-4 h-4 text-[var(--hb-on-bg-secondary)]" />
           <span>Keyboard</span>
         </button>
 
@@ -146,10 +146,10 @@ export default function MobileControls({ onAction }) {
         <button
           type="button"
           onClick={() => triggerFeedback('Left Clicked')}
-          className="flex-[4] h-full bg-[#a888ff] hover:bg-[#956fff] active:scale-[0.98] text-black rounded-lg flex items-center justify-center gap-1.5 text-sm font-bold shadow-md transition-all cursor-pointer"
+          className="flex-[4] h-full bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-darken)] active:scale-[0.98] text-[var(--hb-on-accent)] rounded-lg flex items-center justify-center gap-1.5 text-sm font-bold shadow-md transition-all cursor-pointer"
           title="Left Click"
         >
-          <MousePointer className="w-4 h-4 fill-black" />
+          <MousePointer className="w-4 h-4 fill-[var(--hb-on-accent)]" />
           <span>Left Click</span>
         </button>
 
@@ -157,7 +157,7 @@ export default function MobileControls({ onAction }) {
         <button
           type="button"
           onClick={() => triggerFeedback('Right Clicked')}
-          className="flex-[1.5] h-full bg-white/[0.08] hover:bg-white/[0.12] active:bg-white/[0.18] border border-white/10 text-white/90 rounded-lg flex items-center justify-center text-xs font-semibold transition-colors cursor-pointer"
+          className="flex-[1.5] h-full bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] active:bg-[var(--hb-bg-screen-lighten)] border border-[var(--hb-on-bg-disabled)] text-[var(--hb-on-bg-primary)] rounded-lg flex items-center justify-center text-xs font-semibold transition-colors cursor-pointer"
           title="Right Click"
         >
           Right

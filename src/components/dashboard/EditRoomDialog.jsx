@@ -180,7 +180,7 @@ export default function EditRoomDialog({
       >
         <div
           ref={containerRef}
-          className="relative bg-[#25272f] rounded-[4px] shadow-[0_0_14px_0_rgba(0,0,0,0.1)] overflow-hidden w-[calc(100vw-32px)] max-w-[400px] md:w-[calc(100vw-80px)] md:max-w-[480px] text-white font-lato p-4 md:p-6 transition-all duration-300 ease-in-out"
+          className="relative bg-[var(--hb-bg-100)] rounded-[4px] shadow-[0_0_14px_0_rgba(0,0,0,0.1)] overflow-hidden w-[calc(100vw-32px)] max-w-[400px] md:w-[calc(100vw-80px)] md:max-w-[480px] text-[var(--hb-on-bg-primary)] font-lato p-4 md:p-6 transition-all duration-300 ease-in-out"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Hidden file input */}
@@ -198,7 +198,7 @@ export default function EditRoomDialog({
             type="button"
             onClick={onClose}
             disabled={isSaving}
-            className="absolute top-4 right-4 md:top-6 md:right-6 w-8 h-8 flex items-center justify-center rounded cursor-pointer text-[hsla(0,0%,100%,0.66)] hover:text-white hover:bg-white/[0.08] active:bg-white/[0.16] transition-colors border-none bg-transparent p-0 z-[200] disabled:opacity-50"
+            className="absolute top-4 right-4 md:top-6 md:right-6 w-8 h-8 flex items-center justify-center rounded cursor-pointer text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-bg-screen-lighten)] transition-colors border-none bg-transparent p-0 z-[200] disabled:opacity-50"
             title="Close"
             aria-label="Close"
           >
@@ -208,7 +208,7 @@ export default function EditRoomDialog({
           </button>
 
           {/* Dialog Header */}
-          <h3 className="text-[22px] font-bold text-white mb-4 pr-8 flex items-center leading-tight">
+          <h3 className="text-[22px] font-bold text-[var(--hb-on-bg-primary)] mb-4 pr-8 flex items-center leading-tight">
             Edit Room
           </h3>
 
@@ -222,7 +222,7 @@ export default function EditRoomDialog({
                     fileInputRef.current.click()
                   }
                 }}
-                className="w-[88px] h-[88px] mr-4 border-2 border-dashed border-[hsla(0,0%,100%,0.16)] hover:border-[hsla(0,0%,100%,0.3)] rounded-full flex flex-col items-center justify-center cursor-pointer hover:bg-[hsla(0,0%,100%,0.08)] transition-all flex-shrink-0 select-none group overflow-hidden relative"
+                className="w-[88px] h-[88px] mr-4 border-2 border-dashed border-[var(--hb-on-bg-disabled)] hover:border-[var(--hb-on-bg-secondary)] rounded-full flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--hb-bg-screen)] transition-all flex-shrink-0 select-none group overflow-hidden relative"
                 title="Change room picture"
               >
                 <div className="w-full h-full relative group">
@@ -232,7 +232,7 @@ export default function EditRoomDialog({
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center transition-opacity">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-white">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--hb-on-bg-primary)]">
                       Edit
                     </span>
                   </div>
@@ -243,7 +243,7 @@ export default function EditRoomDialog({
               <div className="flex-1 min-w-0 mx-0.5 flex flex-col">
                 <label
                   htmlFor="edit-room-name-dialog-input"
-                  className="text-[13px] font-semibold uppercase tracking-wider text-[hsla(0,0%,100%,0.66)] mb-2 select-none"
+                  className="text-[13px] font-semibold uppercase tracking-wider text-[var(--hb-on-bg-secondary)] mb-2 select-none"
                 >
                   Room name
                 </label>
@@ -263,10 +263,10 @@ export default function EditRoomDialog({
                     }
                   }}
                   placeholder="Room name"
-                  className="w-full h-[42px] bg-white/[0.08] hover:bg-white/[0.12] text-white text-[16px] rounded-[4px] px-3 outline-none border border-white/20 focus:border-white transition-colors font-lato disabled:opacity-50"
+                  className="w-full h-[42px] bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] text-[var(--hb-on-bg-primary)] text-[16px] rounded-[4px] px-3 outline-none border border-[var(--hb-on-bg-disabled)] focus:border-[var(--hb-on-bg-primary)] transition-colors font-lato disabled:opacity-50"
                 />
                 {errorMessage && (
-                  <span className="text-[#e66868] text-[13px] mt-1.5 font-normal block leading-tight">
+                  <span className="text-[var(--hb-red)] text-[13px] mt-1.5 font-normal block leading-tight">
                     {errorMessage}
                   </span>
                 )}
@@ -275,7 +275,7 @@ export default function EditRoomDialog({
             <div className="flex flex-col mt-4">
               <label
                 htmlFor="edit-room-description-dialog-input"
-                className="text-[13px] font-semibold uppercase tracking-wider text-[hsla(0,0%,100%,0.66)] mb-2 select-none"
+                className="text-[13px] font-semibold uppercase tracking-wider text-[var(--hb-on-bg-secondary)] mb-2 select-none"
               >
                 Description
               </label>
@@ -289,23 +289,23 @@ export default function EditRoomDialog({
                 }}
                 placeholder="Room description"
                 rows={3}
-                className="w-full min-h-[84px] resize-y bg-white/[0.08] hover:bg-white/[0.12] text-white text-[14px] rounded-[4px] px-3 py-2 outline-none border border-white/20 focus:border-white transition-colors font-lato disabled:opacity-50"
+                className="w-full min-h-[84px] resize-y bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] text-[var(--hb-on-bg-primary)] text-[14px] rounded-[4px] px-3 py-2 outline-none border border-[var(--hb-on-bg-disabled)] focus:border-[var(--hb-on-bg-primary)] transition-colors font-lato disabled:opacity-50"
               />
             </div>
           </div>
 
           {/* Footer with Save button */}
-          <div className="dialog-footer relative z-[200] flex items-center justify-end w-full mt-6 pt-2 bg-[#25272f]">
+          <div className="dialog-footer relative z-[200] flex items-center justify-end w-full mt-6 pt-2 bg-[var(--hb-bg-100)]">
             <button
               type="button"
               onClick={handleSave}
               disabled={isSaving}
-              className="dialog-primary-btn h-[38px] px-6 bg-[#a888ff] hover:bg-[#bba2ff] active:bg-[#956fff] text-black font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
+              className="dialog-primary-btn h-[38px] px-6 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] active:bg-[var(--hb-purple-darken)] text-[var(--hb-on-accent)] font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
             >
               {isSaving ? (
                 <div className="flex items-center gap-2">
                   <svg
-                    className="animate-spin w-4 h-4 text-black"
+                    className="animate-spin w-4 h-4 text-[var(--hb-on-accent)]"
                     xmlns="http://www.w3.org/2000/svg"
                     fill="none"
                     viewBox="0 0 24 24"

@@ -47,7 +47,7 @@ export default function RoomImageEditorModal({
       }}
     >
       <div
-        className="bg-[#25272f] rounded-[8px] p-6 max-w-[440px] w-full shadow-2xl relative text-white border border-white/10"
+        className="bg-[var(--hb-bg-100)] rounded-[8px] p-6 max-w-[440px] w-full shadow-2xl relative text-[var(--hb-on-bg-primary)] border border-[var(--hb-on-bg-disabled)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -55,13 +55,13 @@ export default function RoomImageEditorModal({
           type="button"
           onClick={onClose}
           disabled={isProcessing}
-          className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer disabled:opacity-50"
+          className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer disabled:opacity-50"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <h3 className="text-lg font-bold text-white mb-4">Edit Room Picture</h3>
+        <h3 className="text-lg font-bold text-[var(--hb-on-bg-primary)] mb-4">Edit Room Picture</h3>
 
         {/* Cropper Container */}
         <div className="relative w-full h-[280px] bg-black/70 rounded overflow-hidden select-none">
@@ -84,7 +84,7 @@ export default function RoomImageEditorModal({
         <div className="mt-4 flex flex-col gap-3">
           {/* Zoom row */}
           <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-white/70 w-12">Zoom</span>
+            <span className="text-xs font-semibold text-[var(--hb-on-bg-secondary)] w-12">Zoom</span>
             <input
               type="range"
               min={1}
@@ -92,17 +92,17 @@ export default function RoomImageEditorModal({
               step={0.05}
               value={zoom}
               onChange={(e) => setZoom(Number(e.target.value))}
-              className="flex-1 accent-[#a888ff] cursor-pointer h-1.5 bg-white/20 rounded-lg"
+              className="flex-1 accent-[var(--hb-purple)] cursor-pointer h-1.5 bg-[var(--hb-on-bg-disabled)] rounded-lg"
             />
           </div>
 
           {/* Rotation row */}
           <div className="flex items-center justify-between pt-1">
-            <span className="text-xs font-semibold text-white/70">Rotate</span>
+            <span className="text-xs font-semibold text-[var(--hb-on-bg-secondary)]">Rotate</span>
             <button
               type="button"
               onClick={handleRotate}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#a888ff] hover:text-[#bba2ff] hover:bg-white/[0.08] rounded transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
               <span>Rotate 90° ({rotation}°)</span>
@@ -111,7 +111,7 @@ export default function RoomImageEditorModal({
         </div>
 
         {errorMsg && (
-          <span className="text-[#e66868] text-xs mt-2 font-normal block">
+          <span className="text-[var(--hb-red)] text-xs mt-2 font-normal block">
             {errorMsg}
           </span>
         )}
@@ -122,7 +122,7 @@ export default function RoomImageEditorModal({
             type="button"
             onClick={onClose}
             disabled={isProcessing}
-            className="px-4 py-2 rounded text-sm font-medium text-white/70 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>
@@ -130,7 +130,7 @@ export default function RoomImageEditorModal({
             type="button"
             onClick={handleSave}
             disabled={isProcessing}
-            className="w-[90px] h-[34px] rounded bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
+            className="w-[90px] h-[34px] rounded bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold text-base transition-colors cursor-pointer flex items-center justify-center shadow-sm disabled:opacity-50"
           >
             {isProcessing ? 'Saving...' : 'Apply'}
           </button>

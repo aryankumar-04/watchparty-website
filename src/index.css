@@ -16,11 +16,304 @@
   font-display: swap;
 }
 
+:root,
+body.theme-default {
+  --hb-purple: #a888ff;
+  --hb-purple-lighten: #bba2ff;
+  --hb-purple-darken: #956fff;
+  --hb-blue: #5eb2ff;
+  --hb-blue-lighten: #78beff;
+  --hb-blue-darken: #45a6ff;
+  --hb-red: #e66868;
+  --hb-red-lighten: #ea7e7e;
+  --hb-red-darken: #e25252;
+  --hb-yellow: #efc55a;
+  --hb-yellow-lighten: #f1cd71;
+  --hb-yellow-darken: #edbd43;
+  --hb-green: #57c95c;
+  --hb-green-lighten: #6acf6f;
+  --hb-green-darken: #44c349;
+  --hb-gray: #ededed;
+  --hb-gray-lighten: #fafafa;
+  --hb-gray-darken: #e0e0e0;
+  --hb-bg-100: #25272f;
+  --hb-bg-100-lighten: #2c2e38;
+  --hb-bg-100-darken: #1e2026;
+  --hb-bg-200: #1e1f25;
+  --hb-bg-200-lighten: #25262d;
+  --hb-bg-200-darken: #17181d;
+  --hb-bg-300: #17181c;
+  --hb-bg-300-lighten: #1e1f24;
+  --hb-bg-300-darken: #101114;
+  --hb-bg-400: #17181c;
+  --hb-bg-400-lighten: #1e1f24;
+  --hb-bg-400-darken: #101114;
+  --hb-bg-screen: hsla(0,0%,100%,0.08);
+  --hb-bg-screen-darken: hsla(0,0%,96.9%,0.08);
+  --hb-bg-screen-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-darken: hsla(0,0%,96.9%,0.12);
+  --hb-on-accent: #000;
+  --hb-on-dark-accent: #fff;
+  --hb-on-bg-primary: #fff;
+  --hb-on-bg-secondary: hsla(0,0%,100%,0.66);
+  --hb-on-bg-tertiary: hsla(0,0%,100%,0.38);
+  --hb-on-bg-disabled: hsla(0,0%,100%,0.16);
+  --hb-on-bg-highlight: hsla(0,0%,100%,0.08);
+  --hb-on-dark-primary: #fff;
+  --hb-on-dark-secondary: hsla(0,0%,100%,0.66);
+  --hb-on-dark-tertiary: hsla(0,0%,100%,0.38);
+  --hb-on-dark-disabled: hsla(0,0%,100%,0.16);
+  --hb-on-dark-highlight: hsla(0,0%,100%,0.08);
+  --hb-on-light-primary: #000;
+  --hb-on-light-secondary: rgba(0,0,0,0.66);
+  --hb-on-light-tertiary: rgba(0,0,0,0.38);
+  --hb-on-light-disabled: rgba(0,0,0,0.12);
+  --hb-on-light-highlight: rgba(0,0,0,0.04);
+}
+
+body.theme-light {
+  --hb-purple: #8b6af6;
+  --hb-purple-lighten: #9e82f7;
+  --hb-purple-darken: #7852f5;
+  --hb-blue: #1886cf;
+  --hb-blue-lighten: #1c95e5;
+  --hb-blue-darken: #1577b8;
+  --hb-red: #ea5261;
+  --hb-red-lighten: #ed6976;
+  --hb-red-darken: #e73b4c;
+  --hb-yellow: #df9b00;
+  --hb-yellow-lighten: #f9ad00;
+  --hb-yellow-darken: #c68900;
+  --hb-green: #03a443;
+  --hb-green-lighten: #03bd4d;
+  --hb-green-darken: #038b39;
+  --hb-gray: #54677a;
+  --hb-gray-lighten: #5e7489;
+  --hb-gray-darken: #4a5a6b;
+  --hb-bg-100: #fff;
+  --hb-bg-100-lighten: #fff;
+  --hb-bg-100-darken: #f2f2f2;
+  --hb-bg-200: #f7f7f7;
+  --hb-bg-200-lighten: #fff;
+  --hb-bg-200-darken: #eaeaea;
+  --hb-bg-300: #f0efef;
+  --hb-bg-300-lighten: #fcfcfc;
+  --hb-bg-300-darken: #e4e2e2;
+  --hb-bg-400: #f0efef;
+  --hb-bg-screen: rgba(0,0,0,0.16);
+  --hb-bg-screen-darken: rgba(0,0,0,0.16);
+  --hb-bg-screen-lighten: rgba(0,0,0,0.8);
+  --hb-bg-screen-lighten-lighten: rgba(13,13,13,0.8);
+  --hb-bg-screen-lighten-darken: rgba(0,0,0,0.8);
+  --hb-on-accent: #fff;
+  --hb-on-dark-accent: #fff;
+  --hb-on-bg-primary: #000;
+  --hb-on-bg-secondary: rgba(0,0,0,0.66);
+  --hb-on-bg-tertiary: rgba(0,0,0,0.38);
+  --hb-on-bg-disabled: rgba(0,0,0,0.12);
+  --hb-on-bg-highlight: rgba(0,0,0,0.04);
+  --meet-dock-bg: var(--hb-bg-100);
+  background-image: none !important;
+}
+
+body.theme-black {
+  --hb-purple: #8965f6;
+  --hb-purple-lighten: #9b7df7;
+  --hb-purple-darken: #774df5;
+  --hb-blue: #3586da;
+  --hb-blue-lighten: #4b93de;
+  --hb-blue-darken: #2679cf;
+  --hb-red: #f1565b;
+  --hb-red-lighten: #f36e72;
+  --hb-red-darken: #ef3e44;
+  --hb-yellow: #df9a18;
+  --hb-yellow-lighten: #e8a629;
+  --hb-yellow-darken: #c88a16;
+  --hb-green: #24b145;
+  --hb-green-lighten: #28c64d;
+  --hb-green-darken: #209c3d;
+  --hb-gray: #616872;
+  --hb-gray-lighten: #6d7580;
+  --hb-gray-darken: #555b64;
+  --hb-bg-100: #121212;
+  --hb-bg-100-lighten: #1a1a1a;
+  --hb-bg-100-darken: #0a0a0a;
+  --hb-bg-200: #080808;
+  --hb-bg-200-lighten: #101010;
+  --hb-bg-200-darken: #000;
+  --hb-bg-300: #000;
+  --hb-bg-300-lighten: #080808;
+  --hb-bg-300-darken: #000;
+  --hb-bg-400: #000;
+  --hb-bg-screen: hsla(0,0%,100%,0.08);
+  --hb-bg-screen-darken: hsla(0,0%,96.9%,0.08);
+  --hb-bg-screen-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-darken: hsla(0,0%,96.9%,0.12);
+  --hb-on-accent: #fff;
+  --hb-on-dark-accent: #fff;
+  --hb-on-bg-primary: #fff;
+  --hb-on-bg-secondary: hsla(0,0%,100%,0.66);
+  --hb-on-bg-tertiary: hsla(0,0%,100%,0.38);
+  --hb-on-bg-disabled: hsla(0,0%,100%,0.16);
+  --hb-on-bg-highlight: hsla(0,0%,100%,0.08);
+  background-image: none !important;
+}
+
+body.theme-nostalgia {
+  --hb-purple: #8b6ee2;
+  --hb-purple-lighten: #9c83e6;
+  --hb-purple-darken: #7a59de;
+  --hb-blue: #5eb2ff;
+  --hb-blue-lighten: #78beff;
+  --hb-blue-darken: #45a6ff;
+  --hb-red: #e66868;
+  --hb-red-lighten: #ea7e7e;
+  --hb-red-darken: #e25252;
+  --hb-yellow: #efc55a;
+  --hb-yellow-lighten: #f1cd71;
+  --hb-yellow-darken: #edbd43;
+  --hb-green: #57c95c;
+  --hb-green-lighten: #6acf6f;
+  --hb-green-darken: #44c349;
+  --hb-gray: #ededed;
+  --hb-gray-lighten: #fafafa;
+  --hb-gray-darken: #e0e0e0;
+  --hb-bg-100: #393c40;
+  --hb-bg-100-lighten: #43464b;
+  --hb-bg-100-darken: #2f3235;
+  --hb-bg-200: #2b2e2f;
+  --hb-bg-200-lighten: #35383a;
+  --hb-bg-200-darken: #212424;
+  --hb-bg-300: #26292a;
+  --hb-bg-300-lighten: #303335;
+  --hb-bg-300-darken: #1c1f1f;
+  --hb-bg-400: #1c1c1c;
+  --hb-bg-400-lighten: #262626;
+  --hb-bg-400-darken: #121212;
+  --hb-bg-screen: hsla(0,0%,100%,0.08);
+  --hb-bg-screen-darken: hsla(0,0%,96.1%,0.08);
+  --hb-bg-screen-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-darken: hsla(0,0%,96.1%,0.12);
+  --hb-on-accent: #fff;
+  --hb-on-dark-accent: #fff;
+  --hb-on-bg-primary: #fff;
+  --hb-on-bg-secondary: hsla(0,0%,100%,0.66);
+  --hb-on-bg-tertiary: hsla(0,0%,100%,0.38);
+  --hb-on-bg-disabled: hsla(0,0%,100%,0.16);
+  --hb-on-bg-highlight: hsla(0,0%,100%,0.08);
+  background-image: none !important;
+}
+
+body.theme-mercury {
+  --hb-purple: #8965f6;
+  --hb-purple-lighten: #9b7df7;
+  --hb-purple-darken: #774df5;
+  --hb-blue: #3586da;
+  --hb-blue-lighten: #4b93de;
+  --hb-blue-darken: #2679cf;
+  --hb-red: #f1565b;
+  --hb-red-lighten: #f36e72;
+  --hb-red-darken: #ef3e44;
+  --hb-yellow: #df9a18;
+  --hb-yellow-lighten: #e8a629;
+  --hb-yellow-darken: #c88a16;
+  --hb-green: #24b145;
+  --hb-green-lighten: #28c64d;
+  --hb-green-darken: #209c3d;
+  --hb-gray: #616872;
+  --hb-gray-lighten: #6d7580;
+  --hb-gray-darken: #555b64;
+  --hb-bg-100: #2d2f39;
+  --hb-bg-100-lighten: #343642;
+  --hb-bg-100-darken: #262830;
+  --hb-bg-200: #25272f;
+  --hb-bg-200-lighten: #2c2e38;
+  --hb-bg-200-darken: #1e2026;
+  --hb-bg-300: #1e1f25;
+  --hb-bg-300-lighten: #25262d;
+  --hb-bg-300-darken: #17181d;
+  --hb-bg-400: #17181c;
+  --hb-bg-400-lighten: #1e1f24;
+  --hb-bg-400-darken: #101114;
+  --hb-bg-screen: hsla(0,0%,100%,0.08);
+  --hb-bg-screen-darken: hsla(0,0%,96.9%,0.08);
+  --hb-bg-screen-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-darken: hsla(0,0%,96.9%,0.12);
+  --hb-on-accent: #fff;
+  --hb-on-dark-accent: #fff;
+  --hb-on-bg-primary: #fff;
+  --hb-on-bg-secondary: hsla(0,0%,100%,0.66);
+  --hb-on-bg-tertiary: hsla(0,0%,100%,0.38);
+  --hb-on-bg-disabled: hsla(0,0%,100%,0.16);
+  --hb-on-bg-highlight: hsla(0,0%,100%,0.08);
+  background-image: none !important;
+}
+
+body.theme-coffee-bean {
+  --hb-purple: #a888ff;
+  --hb-purple-lighten: #bba2ff;
+  --hb-purple-darken: #956fff;
+  --hb-blue: #5eb2ff;
+  --hb-blue-lighten: #78beff;
+  --hb-blue-darken: #45a6ff;
+  --hb-red: #e66868;
+  --hb-red-lighten: #ea7e7e;
+  --hb-red-darken: #e25252;
+  --hb-yellow: #efc55a;
+  --hb-yellow-lighten: #f1cd71;
+  --hb-yellow-darken: #edbd43;
+  --hb-green: #57c95c;
+  --hb-green-lighten: #6acf6f;
+  --hb-green-darken: #44c349;
+  --hb-gray: #ededed;
+  --hb-gray-lighten: #fafafa;
+  --hb-gray-darken: #e0e0e0;
+  --hb-bg-100: #2a2a2a;
+  --hb-bg-100-lighten: #323232;
+  --hb-bg-100-darken: #222;
+  --hb-bg-200: #222;
+  --hb-bg-200-lighten: #2a2a2a;
+  --hb-bg-200-darken: #1a1a1a;
+  --hb-bg-300: #1a1a1a;
+  --hb-bg-300-lighten: #222;
+  --hb-bg-300-darken: #121212;
+  --hb-bg-400: #1a1a1a;
+  --hb-bg-screen: hsla(0,0%,100%,0.08);
+  --hb-bg-screen-darken: hsla(0,0%,96.9%,0.08);
+  --hb-bg-screen-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-lighten: hsla(0,0%,100%,0.12);
+  --hb-bg-screen-lighten-darken: hsla(0,0%,96.9%,0.12);
+  --hb-on-accent: #fff;
+  --hb-on-dark-accent: #fff;
+  --hb-on-bg-primary: #fff;
+  --hb-on-bg-secondary: hsla(0,0%,100%,0.66);
+  --hb-on-bg-tertiary: hsla(0,0%,100%,0.38);
+  --hb-on-bg-disabled: hsla(0,0%,100%,0.16);
+  --hb-on-bg-highlight: hsla(0,0%,100%,0.08);
+  background-image: none !important;
+}
+
+body.theme-mercury .tu-button.btn-primary, body.theme-nostalgia .tu-button.btn-primary {
+  color: var(--hb-on-accent) !important;
+}
+body.theme-mercury .tu-button.btn-primary:hover, body.theme-nostalgia .tu-button.btn-primary:hover {
+  background: var(--hb-purple-darken) !important;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--hb-bg-300);
+}
+
 html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #17181c;
+  background-color: var(--hb-bg-300);
+  color: var(--hb-on-bg-primary);
 }
 
 html:has(.room-container),
@@ -32,8 +325,8 @@ body:has(.room-container),
 body {
   margin: 0;
   padding: 0;
-  background-color: #17181c;
-  color: #ffffff;
+  background-color: var(--hb-bg-300);
+  color: var(--hb-on-bg-primary);
   font-family: 'Lato', sans-serif;
   background-image: url('/assets/images/hero_bg_alt.png');
   background-position: center;
@@ -58,7 +351,7 @@ body {
   height: 100dvh;
   max-width: 100vw;
   max-height: 100dvh;
-  background: #17181c;
+  background: var(--hb-bg-300);
 }
 
 .room-container:fullscreen > .mobile-landscape-sidebar {
@@ -83,9 +376,9 @@ body {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(37, 39, 47, 0.94);
-  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--hb-bg-screen-lighten, rgba(255, 255, 255, 0.14));
+  background: var(--hb-bg-100, rgba(37, 39, 47, 0.94));
+  color: var(--hb-on-bg-primary, rgba(255, 255, 255, 0.88));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(8px);
   cursor: pointer;
@@ -99,8 +392,8 @@ body {
 
 .room-panel-toggle:hover,
 .room-panel-toggle:focus-visible {
-  background: #30323b;
-  color: #a888ff;
+  background: var(--hb-bg-100-lighten, #30323b);
+  color: var(--hb-purple, #a888ff);
   outline: none;
 }
 
@@ -2306,6 +2599,113 @@ video::cue {
   .meet-icon-svg {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Light theme refinements for chat, popup fields, and room participant tiles. */
+body.theme-light .room-chat-message-bubble--own {
+  background-color: var(--hb-bg-100);
+}
+
+body.theme-light .room-chat-message-bubble--other {
+  background-color: var(--hb-bg-300);
+}
+
+body.theme-light .room-chat-message-bubble--own:hover,
+body.theme-light .room-chat-message-bubble--own:focus-within {
+  background-color: var(--hb-bg-100-darken);
+}
+
+body.theme-light .room-chat-message-bubble--other:hover,
+body.theme-light .room-chat-message-bubble--other:focus-within {
+  background-color: var(--hb-bg-300-darken);
+}
+
+body.theme-light .fixed.inset-0 :is(
+  input:not([type]),
+  input[type="text"],
+  input[type="url"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="number"],
+  textarea
+) {
+  background-color: var(--hb-bg-100);
+  color: var(--hb-on-bg-primary);
+  caret-color: var(--hb-purple);
+}
+
+body.theme-light .fixed.inset-0 :is(
+  input:not([type]),
+  input[type="text"],
+  input[type="url"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="number"],
+  textarea
+):is(:hover, :focus, :active) {
+  background-color: var(--hb-bg-200);
+}
+
+body.theme-light .fixed.inset-0 :is(
+  input:not([type]),
+  input[type="text"],
+  input[type="url"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="number"],
+  textarea
+)::selection {
+  background-color: var(--hb-bg-300-darken);
+  color: var(--hb-on-bg-primary);
+}
+
+body.theme-light .room-member-avatar-tile,
+body.theme-light .room-member-avatar-tile:hover {
+  border-color: var(--hb-on-dark-highlight);
+}
+
+body.theme-light .room-member-avatar-name,
+body.theme-light .room-member-avatar-name > span {
+  color: var(--hb-on-dark-primary);
+}
+
+body.theme-light .room-member-avatar-mic-status {
+  filter: drop-shadow(0 0 1px var(--hb-on-dark-primary));
+}
+
+body.theme-light .room-signal-indicator {
+  background-color: var(--hb-bg-100);
+  border-color: var(--hb-on-dark-highlight);
+}
+
+body.theme-light .room-voice-level-indicator {
+  background-color: var(--hb-bg-100);
+}
+
+body.theme-light .room-presence-count {
+  color: var(--hb-on-bg-secondary);
+}
+
+@media (max-width: 639px) {
+  body.theme-light .room-member-manage-button {
+    background-color: var(--hb-bg-200);
+    color: var(--hb-on-bg-secondary);
+  }
+
+  body.theme-light .room-member-manage-button:hover,
+  body.theme-light .room-member-manage-button:active,
+  body.theme-light .room-member-manage-button:focus,
+  body.theme-light .room-member-manage-button:focus-visible,
+  body.theme-light .room-member-manage-button[data-menu-open="true"] {
+    background-color: var(--hb-bg-200-darken);
+    color: var(--hb-on-bg-primary);
   }
 }
 

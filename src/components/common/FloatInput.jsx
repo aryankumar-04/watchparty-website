@@ -39,10 +39,10 @@ export default function FloatInput({
           onBlur={handleBlur}
           autoFocus={autoFocus}
           required={required}
-          className={`w-full h-[52px] bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.10] text-white text-[16px] rounded-[4px] pt-[19.2px] px-[12.8px] pb-[4.8px] outline-none transition-colors duration-150 ${
+          className={`w-full h-[52px] bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] focus:bg-[var(--hb-bg-screen-lighten)] text-[var(--hb-on-bg-primary)] text-[16px] rounded-[4px] pt-[19.2px] px-[12.8px] pb-[4.8px] outline-none transition-colors duration-150 ${
             error
-              ? 'border border-[#e66868] focus:border-[#e66868]'
-              : 'border border-white/[0.16] focus:border-[#a888ff]'
+              ? 'border border-[var(--hb-red)] focus:border-[var(--hb-red)]'
+              : 'border border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
           }`}
           {...props}
         />
@@ -50,15 +50,15 @@ export default function FloatInput({
           htmlFor={id}
           className={`absolute left-[12.8px] pointer-events-none transition-all duration-150 select-none leading-none ${
             isFloating
-              ? 'top-[6px] text-[12px] font-medium text-white/50'
-              : 'top-[16px] text-[16px] text-white/60'
+              ? 'top-[6px] text-[12px] font-medium text-[var(--hb-on-bg-tertiary)]'
+              : 'top-[16px] text-[16px] text-[var(--hb-on-bg-secondary)]'
           }`}
         >
           {label}
         </label>
       </div>
       {error && (
-        <small className="text-[#e66868] text-xs mt-1 text-left select-none font-normal">
+        <small className="text-[var(--hb-red)] text-xs mt-1 text-left select-none font-normal">
           {error}
         </small>
       )}

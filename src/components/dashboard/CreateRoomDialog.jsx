@@ -416,7 +416,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             e.currentTarget.scrollLeft = 0
             e.currentTarget.scrollTop = 0
           }}
-          className={`relative bg-[#25272f] rounded-[4px] shadow-[0_0_14px_0_rgba(0,0,0,0.1)] overflow-hidden w-[calc(100vw-32px)] text-white font-lato transition-all duration-300 ease-in-out ${
+          className={`relative bg-[var(--hb-bg-100)] rounded-[4px] shadow-[0_0_14px_0_rgba(0,0,0,0.1)] overflow-hidden w-[calc(100vw-32px)] text-[var(--hb-on-bg-primary)] font-lato transition-all duration-300 ease-in-out ${
             dialogMode === 'join' || dialogMode === 'created'
               ? 'max-w-[400px] md:w-[calc(100vw-80px)] md:max-w-[440px]'
               : 'max-w-[400px] md:w-[calc(100vw-80px)] md:max-w-[480px]'
@@ -441,7 +441,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             type="button"
             onClick={onClose}
             disabled={isCreating || isJoining}
-            className="absolute top-4 right-4 md:top-6 md:right-6 w-8 h-8 flex items-center justify-center rounded cursor-pointer text-[hsla(0,0%,100%,0.66)] hover:text-white hover:bg-white/[0.08] active:bg-white/[0.16] transition-colors border-none bg-transparent p-0 z-[200] disabled:opacity-50"
+            className="absolute top-4 right-4 md:top-6 md:right-6 w-8 h-8 flex items-center justify-center rounded cursor-pointer text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-bg-screen-lighten)] transition-colors border-none bg-transparent p-0 z-[200] disabled:opacity-50"
             title="Close"
             aria-label="Close"
           >
@@ -462,14 +462,14 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             aria-hidden={dialogMode !== 'join'}
           >
             <div>
-              <h3 className="text-[22px] font-bold text-white mb-4 pr-8 flex items-center leading-tight">
+              <h3 className="text-[22px] font-bold text-[var(--hb-on-bg-primary)] mb-4 pr-8 flex items-center leading-tight">
                 Join Room
               </h3>
 
               <div className="joinRoomForm flex flex-col py-2">
                 <label
                   htmlFor="join-invite-link-input"
-                  className="block text-[12px] font-bold text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2 select-none"
+                  className="block text-[12px] font-bold text-[var(--hb-on-bg-secondary)] tracking-[1.25px] uppercase mb-2 select-none"
                 >
                   ACTIVE INVITE LINK
                 </label>
@@ -491,10 +491,10 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                     }
                   }}
                   placeholder="Paste link or room code..."
-                  className="w-full h-[40px] px-3 bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.12] border border-white/20 focus:border-[#a888ff] rounded-[4px] text-white text-[16px] outline-none transition-colors"
+                  className="w-full h-[40px] px-3 bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] focus:bg-[var(--hb-bg-screen-lighten)] border border-[var(--hb-on-bg-disabled)] focus:border-[var(--hb-purple)] rounded-[4px] text-[var(--hb-on-bg-primary)] text-[16px] outline-none transition-colors"
                 />
                 {joinErrorMessage && (
-                  <span className="text-[#e66868] text-[13px] mt-2 font-normal block leading-tight">
+                  <span className="text-[var(--hb-red)] text-[13px] mt-2 font-normal block leading-tight">
                     {joinErrorMessage}
                   </span>
                 )}
@@ -502,13 +502,13 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             </div>
 
             {/* Join Room Footer */}
-            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full mt-6 bg-[#25272f]">
+            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full mt-6 bg-[var(--hb-bg-100)]">
               <button
                 type="button"
                 disabled={isJoining || isTransitioning}
                 tabIndex={dialogMode === 'join' ? 0 : -1}
                 onClick={handleSwitchToCreate}
-                className="flex items-center text-[#a888ff] hover:text-[#bba2ff] active:text-[#956fff] font-semibold text-[15px] md:text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
+                className="flex items-center text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] active:text-[var(--hb-purple-darken)] font-semibold text-[15px] md:text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
               >
                 <span className="text-[18px] mr-1 leading-none font-bold">+</span>
                 <span>Create new room</span>
@@ -519,12 +519,12 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                 onClick={handleJoin}
                 disabled={isJoining || isTransitioning}
                 tabIndex={dialogMode === 'join' ? 0 : -1}
-                className="dialog-primary-btn h-[38px] px-6 bg-[#a888ff] hover:bg-[#bba2ff] active:bg-[#956fff] text-black font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
+                className="dialog-primary-btn h-[38px] px-6 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] active:bg-[var(--hb-purple-darken)] text-[var(--hb-on-accent)] font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
               >
                 {isJoining ? (
                   <div className="flex items-center gap-2">
                     <svg
-                      className="animate-spin w-4 h-4 text-black"
+                      className="animate-spin w-4 h-4 text-[var(--hb-on-accent)]"
                       xmlns="http://www.w3.org/2000/svg"
                       fill="none"
                       viewBox="0 0 24 24"
@@ -566,7 +566,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             aria-hidden={dialogMode !== 'create'}
           >
             <div>
-              <h3 className="text-[22px] font-bold text-white mb-4 pr-8 flex items-center leading-tight">
+              <h3 className="text-[22px] font-bold text-[var(--hb-on-bg-primary)] mb-4 pr-8 flex items-center leading-tight">
                 Create Room
               </h3>
 
@@ -581,7 +581,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                         fileInputRef.current.click()
                       }
                     }}
-                    className="roomPic_3uUdi w-[88px] h-[88px] mr-4 border-2 border-dashed border-[hsla(0,0%,100%,0.16)] hover:border-[hsla(0,0%,100%,0.3)] rounded-full flex flex-col items-center justify-center cursor-pointer hover:bg-[hsla(0,0%,100%,0.08)] transition-all flex-shrink-0 select-none group overflow-hidden relative"
+                    className="roomPic_3uUdi w-[88px] h-[88px] mr-4 border-2 border-dashed border-[var(--hb-on-bg-disabled)] hover:border-[var(--hb-on-bg-secondary)] rounded-full flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--hb-bg-screen)] transition-all flex-shrink-0 select-none group overflow-hidden relative"
                     title="Upload room picture"
                   >
                     {avatarPreviewUrl ? (
@@ -592,7 +592,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                           className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center transition-opacity">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-white">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--hb-on-bg-primary)]">
                             Edit
                           </span>
                         </div>
@@ -600,7 +600,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                     ) : (
                       <div className="emptyPlaceholder_Jw9lO flex flex-col items-center pb-[2px] uppercase">
                         <svg
-                          className="w-6 h-6 text-[hsla(0,0%,100%,0.66)] group-hover:text-white transition-colors"
+                          className="w-6 h-6 text-[var(--hb-on-bg-secondary)] group-hover:text-[var(--hb-on-bg-primary)] transition-colors"
                           viewBox="0 0 25 25"
                           fill="none"
                         >
@@ -616,7 +616,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                             </clipPath>
                           </defs>
                         </svg>
-                        <span className="placeholderText_Thy-u mt-1 text-white text-[14px] font-bold tracking-wider">
+                        <span className="placeholderText_Thy-u mt-1 text-[var(--hb-on-bg-primary)] text-[14px] font-bold tracking-wider">
                           Upload
                         </span>
                       </div>
@@ -627,7 +627,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                   <div className="roomName_2lRHL flex-1 min-w-0 mx-0.5 flex flex-col">
                     <label
                       htmlFor="room-name-dialog-input"
-                      className="text-[13px] font-semibold uppercase tracking-wider text-[hsla(0,0%,100%,0.66)] mb-2 select-none"
+                      className="text-[13px] font-semibold uppercase tracking-wider text-[var(--hb-on-bg-secondary)] mb-2 select-none"
                     >
                       Room name
                     </label>
@@ -648,10 +648,10 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                         }
                       }}
                       placeholder="My Awesome Room!"
-                      className="w-full h-[42px] bg-white/[0.08] hover:bg-white/[0.12] text-white text-[16px] rounded-[4px] px-3 outline-none border border-white/20 focus:border-white transition-colors font-lato disabled:opacity-50"
+                      className="w-full h-[42px] bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] text-[var(--hb-on-bg-primary)] text-[16px] rounded-[4px] px-3 outline-none border border-[var(--hb-on-bg-disabled)] focus:border-[var(--hb-on-bg-primary)] transition-colors font-lato disabled:opacity-50"
                     />
                     {errorMessage && (
-                      <span className="text-[#e66868] text-[13px] mt-1.5 font-normal block leading-tight">
+                      <span className="text-[var(--hb-red)] text-[13px] mt-1.5 font-normal block leading-tight">
                         {errorMessage}
                       </span>
                     )}
@@ -669,12 +669,12 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                     onClick={() => setIsFriendRoomChecked(!isFriendRoomChecked)}
                     className={`w-[22px] h-[22px] mt-1 rounded-[4px] border-2 flex items-center justify-center cursor-pointer flex-shrink-0 transition-colors p-0 outline-none disabled:opacity-50 ${
                       isFriendRoomChecked
-                        ? 'bg-[#a888ff] border-[#a888ff]'
-                        : 'bg-white/[0.08] border-white/25 hover:border-white/40'
+                        ? 'bg-[var(--hb-purple)] border-[var(--hb-purple)]'
+                        : 'bg-[var(--hb-bg-screen)] border-[var(--hb-on-bg-disabled)] hover:border-[var(--hb-on-bg-secondary)]'
                     }`}
                   >
                     {isFriendRoomChecked && (
-                      <svg className="w-3.5 h-3.5 text-black stroke-current" viewBox="0 0 14 14" fill="none">
+                      <svg className="w-3.5 h-3.5 text-[var(--hb-on-accent)] stroke-current" viewBox="0 0 14 14" fill="none">
                         <path
                           d="M11.6666 3.5L5.24992 9.91667L2.33325 7"
                           stroke="currentColor"
@@ -692,10 +692,10 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                       if (!isCreating) setIsFriendRoomChecked(!isFriendRoomChecked)
                     }}
                   >
-                    <h4 className="text-[16px] font-bold text-white mb-1 leading-snug">
+                    <h4 className="text-[16px] font-bold text-[var(--hb-on-bg-primary)] mb-1 leading-snug">
                       Make room visible to friends and their friends
                     </h4>
-                    <p className="text-[14px] font-normal text-[hsla(0,0%,100%,0.66)] leading-[1.4]">
+                    <p className="text-[14px] font-normal text-[var(--hb-on-bg-secondary)] leading-[1.4]">
                       This will display the room card on their home page. They will be required to &quot;knock&quot; if they want to join, however.
                     </p>
                   </div>
@@ -704,13 +704,13 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             </div>
 
             {/* Create Room Footer */}
-            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full pt-2 bg-[#25272f]">
+            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full pt-2 bg-[var(--hb-bg-100)]">
               <button
                 type="button"
                 disabled={isCreating || isTransitioning}
                 tabIndex={dialogMode === 'create' ? 0 : -1}
                 onClick={handleSwitchToJoin}
-                className="dialog-secondary-btn flex items-center text-[#a888ff] hover:text-[#bba2ff] active:text-[#956fff] font-semibold text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
+                className="dialog-secondary-btn flex items-center text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] active:text-[var(--hb-purple-darken)] font-semibold text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
               >
                 <svg className="w-5 h-5 mr-1.5 -ml-0.5 fill-current" viewBox="0 0 24 24">
                   <path d="M10.59 13.41c.41.39.41 1.03 0 1.42-.39.39-1.03.39-1.42 0a5.003 5.003 0 010-7.07l3.54-3.54a5.003 5.003 0 017.07 0 5.003 5.003 0 010 7.07l-1.49 1.49c.01-.82-.12-1.64-.4-2.42l.47-.48a2.982 2.982 0 000-4.24 2.982 2.982 0 00-4.24 0l-3.53 3.53a2.982 2.982 0 000 4.24zm2.82-4.24c.39-.39 1.03-.39 1.42 0a5.003 5.003 0 010 7.07l-3.54 3.54a5.003 5.003 0 01-7.07 0 5.003 5.003 0 010-7.07l1.49-1.49c-.01.82.12 1.64.4 2.43l-.47.47a2.982 2.982 0 000 4.24 2.982 2.982 0 004.24 0l3.53-3.53a2.982 2.982 0 000-4.24.973.973 0 010-1.42z" />
@@ -723,12 +723,12 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                 onClick={handleCreate}
                 disabled={isCreating || isTransitioning}
                 tabIndex={dialogMode === 'create' ? 0 : -1}
-                className="dialog-primary-btn h-[38px] px-4 bg-[#a888ff] hover:bg-[#bba2ff] active:bg-[#956fff] text-black font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
+                className="dialog-primary-btn h-[38px] px-4 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] active:bg-[var(--hb-purple-darken)] text-[var(--hb-on-accent)] font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
               >
                 {isCreating ? (
                   <div className="flex items-center gap-2">
                     <svg
-                      className="animate-spin w-4 h-4 text-black"
+                      className="animate-spin w-4 h-4 text-[var(--hb-on-accent)]"
                       xmlns="http://www.w3.org/2000/svg"
                       fill="none"
                       viewBox="0 0 24 24"
@@ -768,13 +768,13 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
             aria-hidden={dialogMode !== 'created'}
           >
             <div>
-              <h3 className="text-[22px] font-bold text-white mb-4 pr-8 flex items-center leading-tight">
+              <h3 className="text-[22px] font-bold text-[var(--hb-on-bg-primary)] mb-4 pr-8 flex items-center leading-tight">
                 Room Created!
               </h3>
               <div className="flex flex-col py-2">
                 <label
                   htmlFor="created-room-share-link"
-                  className="block text-[12px] font-bold text-[hsla(0,0%,100%,0.66)] tracking-[1.25px] uppercase mb-2 select-none"
+                  className="block text-[12px] font-bold text-[var(--hb-on-bg-secondary)] tracking-[1.25px] uppercase mb-2 select-none"
                 >
                   Share this link with your friends:
                 </label>
@@ -784,18 +784,18 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                   type="text"
                   readOnly
                   value={createdRoomLink}
-                  className="w-full h-[40px] px-3 bg-white/[0.08] border border-white/20 rounded-[4px] text-white text-[16px] outline-none"
+                  className="w-full h-[40px] px-3 bg-[var(--hb-bg-screen)] border border-[var(--hb-on-bg-disabled)] rounded-[4px] text-[var(--hb-on-bg-primary)] text-[16px] outline-none"
                   aria-label="Room invite link"
                 />
               </div>
             </div>
-            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full mt-6 bg-[#25272f]">
+            <div className="dialog-footer relative z-[200] flex items-center justify-between w-full mt-6 bg-[var(--hb-bg-100)]">
               <button
                 type="button"
                 onClick={handleCopyCreatedRoomLink}
                 disabled={isTransitioning || !createdRoomLink}
                 tabIndex={dialogMode === 'created' ? 0 : -1}
-                className="flex items-center text-[#a888ff] hover:text-[#bba2ff] active:text-[#956fff] font-semibold text-[15px] md:text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
+                className="flex items-center text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] active:text-[var(--hb-purple-darken)] font-semibold text-[15px] md:text-[16px] bg-transparent border-0 cursor-pointer p-0 select-none transition-colors disabled:opacity-50"
               >
                 <Copy className="w-4 h-4 mr-1.5" />
                 <span>Copy link</span>
@@ -805,7 +805,7 @@ export default function CreateRoomDialog({ isOpen, onClose, onToast, onCreated, 
                 onClick={handleStartBrowsing}
                 disabled={isTransitioning || !createdRoomLink}
                 tabIndex={dialogMode === 'created' ? 0 : -1}
-                className="dialog-primary-btn h-[38px] px-4 bg-[#a888ff] hover:bg-[#bba2ff] active:bg-[#956fff] text-black font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
+                className="dialog-primary-btn h-[38px] px-4 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] active:bg-[var(--hb-purple-darken)] text-[var(--hb-on-accent)] font-semibold text-[16px] rounded-[4px] border-none cursor-pointer flex items-center justify-center transition-colors ml-auto select-none disabled:opacity-60"
               >
                 Start Browsing
               </button>

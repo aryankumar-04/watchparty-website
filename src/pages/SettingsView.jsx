@@ -147,7 +147,7 @@ export default function SettingsView() {
     return (
       <>
         {settingsLoadError && (
-          <div className="text-[#e66868] text-sm mb-4 font-normal">
+          <div className="text-[var(--hb-red)] text-sm mb-4 font-normal">
             {settingsLoadError}
           </div>
         )}
@@ -163,7 +163,7 @@ export default function SettingsView() {
   const currentTabObj = settingsTabs.find((t) => t.id === activeTab) || settingsTabs[0]
 
   return (
-    <div className="h-screen overflow-hidden flex bg-[#17181c] text-white font-lato">
+    <div className="h-screen overflow-hidden flex bg-[var(--hb-bg-300)] text-[var(--hb-on-bg-primary)] font-lato">
       {/* 72px Left Icon Rail (Hidden on mobile <= 768px) */}
       <AppSidebar />
 
@@ -172,14 +172,14 @@ export default function SettingsView() {
       {/* One unified layout with fixed navigation rail and         */}
       {/* independently scrollable content column                   */}
       {/* ======================================================== */}
-      <div className="hidden md:flex flex-1 h-full min-h-0 overflow-hidden bg-[#17181c]">
+      <div className="hidden md:flex flex-1 h-full min-h-0 overflow-hidden bg-[var(--hb-bg-300)]">
         {/* Settings Navigation menu */}
         <aside
           className="settings-nav h-full flex-shrink-0 flex flex-col w-[280px] ml-[calc(50%-540px)] pt-[120px] pb-10 md:max-w-[240px] md:w-[240px] md:ml-10 min-[1200px]:max-w-none min-[1200px]:w-[280px] min-[1200px]:ml-[calc(50%-540px)] xl:w-[280px] xl:ml-[calc(50%-540px)]"
           aria-label="Settings navigation"
         >
           {/* Subheader */}
-          <h3 className="text-[14px] font-[600] uppercase tracking-[1.25px] text-[rgba(255,255,255,0.66)] mb-4 px-4">
+          <h3 className="text-[14px] font-[600] uppercase tracking-[1.25px] text-[var(--hb-on-bg-secondary)] mb-4 px-4">
             SETTINGS
           </h3>
 
@@ -196,16 +196,16 @@ export default function SettingsView() {
                   onClick={() => handleTabSelect(item.id)}
                   className={`h-[48px] w-full flex items-center px-4 rounded-[8px] text-[14px] transition-colors cursor-pointer text-left ${
                     isActive
-                      ? 'bg-[#a888ff] text-black font-[600] ring-1 ring-[#a888ff] shadow-[0_0_0_1px_#a888ff]'
-                      : 'bg-transparent text-white font-medium hover:bg-[rgba(255,255,255,0.08)]'
+                      ? 'bg-[var(--hb-purple)] text-[var(--hb-on-accent)] font-[600] ring-1 ring-[var(--hb-purple)] shadow-[0_0_0_1px_var(--hb-purple)]'
+                      : 'bg-transparent text-[var(--hb-on-bg-primary)] font-medium hover:bg-[var(--hb-bg-screen)]'
                   }`}
                 >
                   <Icon
                     className={`w-5 h-5 mr-4 flex-shrink-0 ${
-                      isActive ? 'text-black fill-current' : 'text-[rgba(255,255,255,0.66)] fill-current'
+                      isActive ? 'text-[var(--hb-on-accent)] fill-current' : 'text-[var(--hb-on-bg-secondary)] fill-current'
                     }`}
                   />
-                  <span className={isActive ? 'text-black font-[600]' : 'text-white'}>
+                  <span className={isActive ? 'text-[var(--hb-on-accent)] font-[600]' : 'text-[var(--hb-on-bg-primary)]'}>
                     {item.label}
                   </span>
                 </button>
@@ -219,9 +219,9 @@ export default function SettingsView() {
             <button
               type="button"
               onClick={() => setShowLogoutModal(true)}
-              className="h-[48px] w-full flex items-center px-4 rounded-[8px] text-[14px] font-medium text-[#e66868] hover:text-[#ea7e7e] hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer text-left"
+              className="h-[48px] w-full flex items-center px-4 rounded-[8px] text-[14px] font-medium text-[var(--hb-red)] hover:text-[var(--hb-red-lighten)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer text-left"
             >
-              <LogoutIcon className="w-5 h-5 mr-4 flex-shrink-0 text-[#e66868]" />
+              <LogoutIcon className="w-5 h-5 mr-4 flex-shrink-0 text-[var(--hb-red)]" />
               <span>Log out</span>
             </button>
           </nav>
@@ -243,12 +243,12 @@ export default function SettingsView() {
           /* Main Settings Menu (matches mobile (3).jpg) */
           <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col px-4 pt-6 pb-6">
             {/* Header Title */}
-            <h1 className="text-2xl font-bold font-plein text-white tracking-wide mb-6">
+            <h1 className="text-2xl font-bold font-plein text-[var(--hb-on-bg-primary)] tracking-wide mb-6">
               Settings
             </h1>
 
             {/* List Menu Items */}
-            <div className="flex flex-col bg-[#25272f] rounded-xl overflow-hidden shadow-lg border border-white/5">
+            <div className="flex flex-col bg-[var(--hb-bg-100)] rounded-xl overflow-hidden shadow-lg border border-[var(--hb-on-bg-highlight)]">
               {settingsTabs.map((item, index) => {
                 const Icon = item.icon
                 return (
@@ -256,15 +256,15 @@ export default function SettingsView() {
                     key={item.id}
                     type="button"
                     onClick={() => handleTabSelect(item.id)}
-                    className={`w-full flex items-center justify-between px-4 py-4 text-left transition-colors hover:bg-white/5 active:bg-white/10 cursor-pointer ${
-                      index < settingsTabs.length - 1 ? 'border-b border-white/[0.08]' : ''
+                    className={`w-full flex items-center justify-between px-4 py-4 text-left transition-colors hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-bg-screen-lighten)] cursor-pointer ${
+                      index < settingsTabs.length - 1 ? 'border-b border-[var(--hb-on-bg-highlight)]' : ''
                     }`}
                   >
                     <div className="flex items-center gap-3.5">
-                      <Icon className="w-5 h-5 scale-110 text-white/70" />
-                      <span className="text-base font-medium text-white">{item.label}</span>
+                      <Icon className="w-5 h-5 scale-110 text-[var(--hb-on-bg-secondary)]" />
+                      <span className="text-base font-medium text-[var(--hb-on-bg-primary)]">{item.label}</span>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-white/40" />
+                    <ChevronRight className="w-4 h-4 text-[var(--hb-on-bg-tertiary)]" />
                   </button>
                 )
               })}
@@ -274,14 +274,14 @@ export default function SettingsView() {
             <div className="my-4" />
 
             {/* Log Out button (matches mobile (3).jpg) */}
-            <div className="bg-[#25272f] rounded-xl overflow-hidden shadow-lg border border-white/5">
+            <div className="bg-[var(--hb-bg-100)] rounded-xl overflow-hidden shadow-lg border border-[var(--hb-on-bg-highlight)]">
               <button
                 type="button"
                 onClick={() => setShowLogoutModal(true)}
-                className="w-full flex items-center gap-3.5 px-4 py-4 text-left text-[#e66868] hover:bg-white/5 active:bg-white/10 transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3.5 px-4 py-4 text-left text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-bg-screen-lighten)] transition-colors cursor-pointer"
               >
-                <LogoutIcon className="w-5 h-5 scale-110 text-[#e66868]" />
-                <span className="text-base font-medium text-[#e66868]">Log out</span>
+                <LogoutIcon className="w-5 h-5 scale-110 text-[var(--hb-red)]" />
+                <span className="text-base font-medium text-[var(--hb-red)]">Log out</span>
               </button>
             </div>
           </div>
@@ -289,19 +289,19 @@ export default function SettingsView() {
           /* Mobile Subpage Drill-down (matches mobile (4)-(8).jpg) */
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {/* Top Bar with < Back button and Page Title */}
-            <header className="flex-shrink-0 z-30 bg-[#17181c]/95 backdrop-blur-md border-b border-white/5 px-4 h-14 flex items-center justify-between">
+            <header className="flex-shrink-0 z-30 bg-[var(--hb-bg-300)]/95 backdrop-blur-md border-b border-[var(--hb-on-bg-highlight)] px-4 h-14 flex items-center justify-between">
               {/* Back button on left */}
               <button
                 type="button"
                 onClick={handleMobileBack}
-                className="flex items-center gap-1 text-white/80 hover:text-white py-1 px-1 -ml-1 text-sm font-medium transition-colors cursor-pointer"
+                className="flex items-center gap-1 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] py-1 px-1 -ml-1 text-sm font-medium transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-5 h-5" />
                 <span>Back</span>
               </button>
 
               {/* Centered Title */}
-              <h1 className="text-base font-semibold text-white tracking-wide">
+              <h1 className="text-base font-semibold text-[var(--hb-on-bg-primary)] tracking-wide">
                 {currentTabObj.label}
               </h1>
 
@@ -322,24 +322,24 @@ export default function SettingsView() {
 
       {/* Logout Confirmation Modal */}
       {showLogoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[rgba(20,20,20,0.8)] backdrop-blur-xs">
-          <div className="bg-[#25272f] rounded-[8px] max-w-[360px] w-full p-6 shadow-2xl animate-in fade-in zoom-in-95 border border-white/5">
-            <h3 className="text-[20px] font-[600] text-white mb-2">Log Out</h3>
-            <p className="text-[16px] font-[400] text-white/70 mb-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
+          <div className="bg-[var(--hb-bg-100)] rounded-[8px] max-w-[360px] w-full p-6 shadow-2xl animate-in fade-in zoom-in-95 border border-[var(--hb-on-bg-highlight)]">
+            <h3 className="text-[20px] font-[600] text-[var(--hb-on-bg-primary)] mb-2">Log Out</h3>
+            <p className="text-[16px] font-[400] text-[var(--hb-on-bg-secondary)] mb-6">
               Are you sure you want to logout?
             </p>
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setShowLogoutModal(false)}
-                className="px-4 py-2 text-sm font-medium bg-transparent text-[#a888ff] hover:bg-white/5 rounded-[4px] transition-colors cursor-pointer"
+                className="px-4 py-2 text-sm font-medium bg-transparent text-[var(--hb-purple)] hover:bg-[var(--hb-bg-screen)] rounded-[4px] transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="px-4 py-2 text-sm font-[600] bg-[#e66868] text-black hover:bg-[#e73b4c] hover:text-white rounded-[4px] transition-colors cursor-pointer"
+                className="px-4 py-2 text-sm font-[600] bg-[var(--hb-red)] text-white hover:bg-[var(--hb-red-darken)] rounded-[4px] transition-colors cursor-pointer"
               >
                 Log Out
               </button>

@@ -28,19 +28,19 @@ export default function CallStatusBanner({
     return createPortal(
       <div
         role="alert"
-        className="fixed z-[1250] -translate-x-1/2 rounded-md border border-[#a888ff]/40 bg-[#25272f] px-3.5 py-2 font-lato text-sm font-medium text-white shadow-2xl flex items-center gap-2.5 animate-fadeIn"
+        className="fixed z-[1250] -translate-x-1/2 rounded-md border border-[var(--hb-purple)]/40 bg-[var(--hb-bg-100)] px-3.5 py-2 font-lato text-sm font-medium text-[var(--hb-on-bg-primary)] shadow-2xl flex items-center gap-2.5 animate-fadeIn"
         style={{
           top: 'max(env(safe-area-inset-top, 0px), 1rem)',
           left: '50%',
           maxWidth: 'calc(100vw - 2rem)',
         }}
       >
-        <Volume2 className="h-4 w-4 text-[#a888ff] shrink-0" />
+        <Volume2 className="h-4 w-4 text-[var(--hb-purple)] shrink-0" />
         <span>Audio is muted by browser autoplay policy.</span>
         <button
           type="button"
           onClick={onResumeAudio}
-          className="ml-1 cursor-pointer rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black hover:bg-[#bba2ff] transition-colors"
+          className="ml-1 cursor-pointer rounded bg-[var(--hb-purple)] px-2.5 py-1 text-xs font-semibold text-[var(--hb-on-accent)] hover:bg-[var(--hb-purple-lighten)] transition-colors"
         >
           Click to enable audio
         </button>
@@ -54,19 +54,19 @@ export default function CallStatusBanner({
     return createPortal(
       <div
         role="alert"
-        className="fixed z-[1250] -translate-x-1/2 rounded-md border border-[#e66868]/40 bg-[#25272f] px-3.5 py-2 font-lato text-sm font-medium text-white shadow-2xl flex items-center gap-2.5 animate-fadeIn"
+        className="fixed z-[1250] -translate-x-1/2 rounded-md border border-[var(--hb-red)]/40 bg-[var(--hb-bg-100)] px-3.5 py-2 font-lato text-sm font-medium text-[var(--hb-on-bg-primary)] shadow-2xl flex items-center gap-2.5 animate-fadeIn"
         style={{
           top: 'max(env(safe-area-inset-top, 0px), 1rem)',
           left: '50%',
           maxWidth: 'calc(100vw - 2rem)',
         }}
       >
-        <AlertCircle className="h-4 w-4 text-[#e66868] shrink-0" />
+        <AlertCircle className="h-4 w-4 text-[var(--hb-red)] shrink-0" />
         <span>Call disconnected.</span>
         <button
           type="button"
           onClick={onRejoin}
-          className="ml-1 flex items-center gap-1.5 cursor-pointer rounded bg-[#e66868] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#ea7e7e] transition-colors"
+          className="ml-1 flex items-center gap-1.5 cursor-pointer rounded bg-[var(--hb-red)] px-2.5 py-1 text-xs font-semibold text-[var(--hb-on-dark-accent)] hover:bg-[var(--hb-red-lighten)] transition-colors"
         >
           <RefreshCw className="h-3 w-3" />
           <span>Rejoin</span>
@@ -82,7 +82,7 @@ export default function CallStatusBanner({
       <div
         role="status"
         aria-live="polite"
-        className={`pointer-events-none fixed z-[1250] -translate-x-1/2 whitespace-nowrap rounded-md border border-[#4dcc57]/70 bg-hb-notification px-3.5 py-2 font-lato text-sm font-medium text-white shadow-lg transition-opacity duration-300 flex items-center gap-2 ${
+        className={`pointer-events-none fixed z-[1250] -translate-x-1/2 whitespace-nowrap rounded-md border border-[var(--hb-green)]/70 bg-hb-notification px-3.5 py-2 font-lato text-sm font-medium text-[var(--hb-on-bg-primary)] shadow-lg transition-opacity duration-300 flex items-center gap-2 ${
           fadingSuccess ? 'opacity-0' : 'opacity-100'
         }`}
         style={{
@@ -92,7 +92,7 @@ export default function CallStatusBanner({
         }}
       >
         <span>Reconnected</span>
-        <Check className="h-4 w-4 text-[#4dcc57]" />
+        <Check className="h-4 w-4 text-[var(--hb-green)]" />
       </div>,
       document.body,
     )
@@ -104,14 +104,14 @@ export default function CallStatusBanner({
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed z-[1250] -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-hb-notification px-3.5 py-2 font-lato text-sm font-medium text-white shadow-lg flex items-center gap-2"
+        className="pointer-events-none fixed z-[1250] -translate-x-1/2 whitespace-nowrap rounded-md border border-[var(--hb-on-bg-disabled)] bg-hb-notification px-3.5 py-2 font-lato text-sm font-medium text-[var(--hb-on-bg-primary)] shadow-lg flex items-center gap-2"
         style={{
           top: 'max(env(safe-area-inset-top, 0px), 1rem)',
           left: '50%',
           maxWidth: 'calc(100vw - 2rem)',
         }}
       >
-        <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#a888ff]" />
+        <RefreshCw className="h-3.5 w-3.5 animate-spin text-[var(--hb-purple)]" />
         <span>Reconnecting call...</span>
       </div>,
       document.body,

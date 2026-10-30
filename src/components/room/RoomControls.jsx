@@ -98,12 +98,12 @@ export default function RoomControls({
 
   return (
     <div
-      className={`flex flex-col bg-[#1e1f25] border-t border-white/[0.08] select-none z-20 flex-shrink-0 w-full font-sans @container ${
+      className={`flex flex-col bg-[var(--hb-bg-200)] border-t border-[var(--hb-on-bg-highlight)] select-none z-20 flex-shrink-0 w-full font-sans @container ${
         panelStyle ? 'h-full min-h-0' : 'h-24'
       }`}
       style={panelStyle}
     >
-      <div className="flex-1 min-h-0 py-2.5 px-3.5 bg-[#1e1f25] flex items-center relative gap-3">
+      <div className="flex-1 min-h-0 py-2.5 px-3.5 bg-[var(--hb-bg-200)] flex items-center relative gap-3">
         {/* Fixed Zone at the Left: Google Meet Mic/Camera Dock */}
         <div className="flex-shrink-0 flex items-center justify-center h-full">
           <MeetControlsDock />

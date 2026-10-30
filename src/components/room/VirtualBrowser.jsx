@@ -129,7 +129,7 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
     switch (sc.iconType) {
       case 'infinity':
         return (
-          <span className="text-base min-[400px]:text-lg sm:text-2xl font-bold text-white leading-none select-none">
+          <span className="text-base min-[400px]:text-lg sm:text-2xl font-bold text-[var(--hb-on-bg-primary)] leading-none select-none">
             ∞
           </span>
         )
@@ -175,19 +175,19 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
       case 'plus':
       default:
         return (
-          <Plus className="w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 sm:w-5 sm:h-5 text-white/70" />
+          <Plus className="w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 sm:w-5 sm:h-5 text-[var(--hb-on-bg-secondary)]" />
         )
     }
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#2e2a3b] overflow-hidden select-none relative font-sans text-white">
+    <div className="w-full h-full flex flex-col bg-[var(--hb-bg-300)] overflow-hidden select-none relative font-sans text-[var(--hb-on-bg-primary)]">
       {/* 1. Chrome-Style Top Tab Strip */}
-      <div className="bg-[#1e1c27] px-1 sm:px-2 pt-1 sm:pt-1.5 flex items-center border-b border-black/30 flex-shrink-0 min-h-[30px] sm:min-h-[36px]">
+      <div className="bg-[var(--hb-bg-300-darken)] px-1 sm:px-2 pt-1 sm:pt-1.5 flex items-center border-b border-black/30 flex-shrink-0 min-h-[30px] sm:min-h-[36px]">
         {/* Left window/tab dropdown chevron */}
         <button
           type="button"
-          className="p-1 text-white/40 hover:text-white rounded hover:bg-white/5 transition-colors mr-1 cursor-pointer hidden sm:block"
+          className="p-1 text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-primary)] rounded hover:bg-[var(--hb-bg-screen)] transition-colors mr-1 cursor-pointer hidden sm:block"
           title="Tab list"
         >
           <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -204,12 +204,12 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
               }}
               className={`group flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-t-lg text-[10px] min-[400px]:text-[11px] sm:text-xs cursor-pointer transition-all max-w-[130px] min-[400px]:max-w-[150px] sm:max-w-[180px] border-t border-x ${
                 activeTabId === tab.id
-                  ? 'bg-[#2e2a3b] text-white border-white/10 shadow-sm'
-                  : 'bg-[#181620] text-white/60 hover:text-white/80 hover:bg-[#252330] border-transparent'
+                  ? 'bg-[var(--hb-bg-200)] text-[var(--hb-on-bg-primary)] border-[var(--hb-on-bg-disabled)] shadow-sm'
+                  : 'bg-[var(--hb-bg-300)] text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-200)] border-transparent'
               }`}
             >
               {/* Chrome/Globe icon */}
-              <div className="w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 rounded-full bg-blue-500/80 flex items-center justify-center text-[7px] sm:text-[8px] text-white flex-shrink-0">
+              <div className="w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 rounded-full bg-blue-500/80 flex items-center justify-center text-[7px] sm:text-[8px] text-[var(--hb-on-bg-primary)] flex-shrink-0">
                 🌐
               </div>
               <span className="truncate font-normal min-w-0">
@@ -218,7 +218,7 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
               <button
                 type="button"
                 onClick={(e) => handleCloseTab(tab.id, e)}
-                className="p-0.5 rounded text-white/40 hover:text-white hover:bg-white/10 transition-colors ml-auto flex-shrink-0"
+                className="p-0.5 rounded text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] transition-colors ml-auto flex-shrink-0"
                 title="Close tab"
               >
                 <X className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3" />
@@ -231,7 +231,7 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
         <button
           type="button"
           onClick={handleAddTab}
-          className="p-1 sm:p-1.5 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-colors ml-1 cursor-pointer flex-shrink-0"
+          className="p-1 sm:p-1.5 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded-full transition-colors ml-1 cursor-pointer flex-shrink-0"
           title="New Tab"
         >
           <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -239,20 +239,20 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
       </div>
 
       {/* 2. Chrome-Style Navigation & Address Bar Row */}
-      <div className="bg-[#262332] px-1.5 min-[400px]:px-2 sm:px-3 py-1 sm:py-1.5 flex items-center gap-1 min-[400px]:gap-1.5 sm:gap-2 border-b border-black/30 flex-shrink-0">
+      <div className="bg-[var(--hb-bg-200)] px-1.5 min-[400px]:px-2 sm:px-3 py-1 sm:py-1.5 flex items-center gap-1 min-[400px]:gap-1.5 sm:gap-2 border-b border-black/30 flex-shrink-0">
         {/* Navigation buttons: Back, Forward, Refresh, Home */}
-        <div className="flex items-center gap-0.5 sm:gap-1 text-white/60">
+        <div className="flex items-center gap-0.5 sm:gap-1 text-[var(--hb-on-bg-secondary)]">
           <button
             type="button"
             onClick={handleGoHome}
-            className="p-1 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer"
+            className="p-1 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer"
             title="Back"
           >
             <ArrowLeft className="w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 sm:w-4 sm:h-4" />
           </button>
           <button
             type="button"
-            className="p-1 text-white/30 cursor-default rounded"
+            className="p-1 text-[var(--hb-on-bg-tertiary)] cursor-default rounded"
             title="Forward"
             disabled
           >
@@ -261,19 +261,19 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
           <button
             type="button"
             onClick={handleRefresh}
-            className="p-1 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer"
+            className="p-1 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer"
             title="Reload"
           >
             <RotateCw
               className={`w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 sm:w-4 sm:h-4 ${
-                isRefreshing ? 'animate-spin text-[#a888ff]' : ''
+                isRefreshing ? 'animate-spin text-[var(--hb-purple)]' : ''
               }`}
             />
           </button>
           <button
             type="button"
             onClick={handleGoHome}
-            className="p-1 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer hidden min-[480px]:block"
+            className="p-1 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer hidden min-[480px]:block"
             title="Home"
           >
             <Home className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -283,10 +283,10 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
         {/* Address & Search Input Pill with purple focus ring */}
         <form
           onSubmit={handleSearchSubmit}
-          className="flex-1 bg-[#1a1824] hover:bg-[#16141f] focus-within:bg-[#16141f] border border-white/10 focus-within:ring-2 focus-within:ring-[#a888ff] focus-within:border-transparent rounded-full px-2 min-[400px]:px-2.5 sm:px-3 py-0.5 sm:py-1 flex items-center gap-1.5 sm:gap-2 transition-all min-w-0"
+          className="flex-1 bg-[var(--hb-bg-300)] hover:bg-[var(--hb-bg-300-darken)] focus-within:bg-[var(--hb-bg-300-darken)] border border-[var(--hb-on-bg-disabled)] focus-within:ring-2 focus-within:ring-[var(--hb-purple)] focus-within:border-transparent rounded-full px-2 min-[400px]:px-2.5 sm:px-3 py-0.5 sm:py-1 flex items-center gap-1.5 sm:gap-2 transition-all min-w-0"
         >
           {/* Lock icon */}
-          <Lock className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3 sm:w-3.5 sm:h-3.5 text-white/40 flex-shrink-0" />
+          <Lock className="w-2.5 h-2.5 min-[400px]:w-3 min-[400px]:h-3 sm:w-3.5 sm:h-3.5 text-[var(--hb-on-bg-tertiary)] flex-shrink-0" />
 
           {/* Search / URL input */}
           <input
@@ -294,14 +294,14 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
             placeholder="Search DuckDuckGo or type a URL"
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            className="bg-transparent text-white text-[10px] min-[400px]:text-[11px] sm:text-xs w-full outline-none placeholder:text-white/40 truncate font-sans"
+            className="bg-transparent text-[var(--hb-on-bg-primary)] text-[10px] min-[400px]:text-[11px] sm:text-xs w-full outline-none placeholder:text-[var(--hb-on-bg-tertiary)] truncate font-sans"
           />
 
           {/* Bookmark Star Icon */}
           <button
             type="button"
             onClick={() => setIsBookmarked(!isBookmarked)}
-            className="p-0.5 text-white/40 hover:text-white transition-colors flex-shrink-0 cursor-pointer"
+            className="p-0.5 text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-primary)] transition-colors flex-shrink-0 cursor-pointer"
             title={isBookmarked ? 'Bookmarked' : 'Bookmark this tab'}
           >
             <Star
@@ -315,24 +315,24 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
         </form>
 
         {/* Browser Tools on the right */}
-        <div className="flex items-center gap-0.5 sm:gap-1 text-white/60">
+        <div className="flex items-center gap-0.5 sm:gap-1 text-[var(--hb-on-bg-secondary)]">
           <button
             type="button"
-            className="p-1 hover:text-white hover:bg-white/10 rounded transition-colors hidden sm:block cursor-pointer"
+            className="p-1 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors hidden sm:block cursor-pointer"
             title="Privacy Shield"
           >
             <Shield className="w-3.5 h-3.5 text-red-400" />
           </button>
           <button
             type="button"
-            className="p-1 hover:text-white hover:bg-white/10 rounded transition-colors hidden md:block cursor-pointer"
+            className="p-1 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors hidden md:block cursor-pointer"
             title="Extensions"
           >
             <Puzzle className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
-            className="p-1 hover:text-white hover:bg-white/10 rounded transition-colors cursor-pointer"
+            className="p-1 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] rounded transition-colors cursor-pointer"
             title="Customize and control Hyperbeam"
           >
             <MoreVertical className="w-3 h-3 min-[400px]:w-3.5 min-[400px]:h-3.5 sm:w-4 sm:h-4" />
@@ -341,7 +341,7 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
       </div>
 
       {/* 3. Browser Viewport Body */}
-      <div className="flex-1 flex flex-col items-center justify-center bg-gradient-to-b from-[#3a3549] via-[#332e41] to-[#282434] relative overflow-hidden p-2 sm:p-4 md:p-6">
+      <div className="flex-1 flex flex-col items-center justify-center bg-gradient-to-b from-[var(--hb-bg-200)] via-[var(--hb-bg-300)] to-[var(--hb-bg-300-darken)] relative overflow-hidden p-2 sm:p-4 md:p-6">
         {activeTab.isHome ? (
           /* New Tab Page with DuckDuckGo Search and 8 Shortcuts matching (11).png */
           <div className="w-full max-w-[620px] flex flex-col items-center justify-center my-auto">
@@ -352,7 +352,7 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
                 alt="Hyperbeam"
                 className="w-7 h-7 min-[400px]:w-8 min-[400px]:h-8 sm:w-12 sm:h-12 md:w-16 md:h-16 flex-shrink-0 drop-shadow-md"
               />
-              <span className="font-plein font-bold text-lg min-[400px]:text-xl sm:text-3xl md:text-5xl text-white tracking-widest uppercase truncate drop-shadow-sm">
+              <span className="font-plein font-bold text-lg min-[400px]:text-xl sm:text-3xl md:text-5xl text-[var(--hb-on-bg-primary)] tracking-widest uppercase truncate drop-shadow-sm">
                 HYPERBEAM
               </span>
             </div>
@@ -384,10 +384,10 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
                   onClick={() => handleShortcutClick(sc)}
                   className="flex flex-col items-center gap-1 group cursor-pointer focus:outline-none flex-shrink-0"
                 >
-                  <div className="w-8 h-8 min-[400px]:w-9 min-[400px]:h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl overflow-hidden flex items-center justify-center bg-white/[0.08] border border-white/10 group-hover:scale-105 group-hover:border-[#a888ff]/60 transition-all shadow-md">
+                  <div className="w-8 h-8 min-[400px]:w-9 min-[400px]:h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl overflow-hidden flex items-center justify-center bg-[var(--hb-bg-screen)] border border-[var(--hb-on-bg-disabled)] group-hover:scale-105 group-hover:border-[var(--hb-purple)]/60 transition-all shadow-md">
                     {renderShortcutIcon(sc)}
                   </div>
-                  <span className="text-[8px] min-[400px]:text-[9px] sm:text-[11px] text-white/70 group-hover:text-white transition-colors truncate max-w-[42px] min-[400px]:max-w-[48px] sm:max-w-[64px] text-center">
+                  <span className="text-[8px] min-[400px]:text-[9px] sm:text-[11px] text-[var(--hb-on-bg-secondary)] group-hover:text-[var(--hb-on-bg-primary)] transition-colors truncate max-w-[42px] min-[400px]:max-w-[48px] sm:max-w-[64px] text-center">
                     {sc.title}
                   </span>
                 </button>
@@ -396,24 +396,24 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
           </div>
         ) : (
           /* Active Website Simulator Preview */
-          <div className="w-full h-full flex flex-col items-center justify-center bg-[#1e1c26] rounded-lg border border-white/10 p-4 text-center">
+          <div className="w-full h-full flex flex-col items-center justify-center bg-[var(--hb-bg-200)] rounded-lg border border-[var(--hb-on-bg-disabled)] p-4 text-center">
             <div className="max-w-md flex flex-col items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-[#a888ff]/20 text-[#a888ff] flex items-center justify-center">
+              <div className="w-12 h-12 rounded-full bg-[var(--hb-purple)]/20 text-[var(--hb-purple)] flex items-center justify-center">
                 <ExternalLink className="w-6 h-6" />
               </div>
-              <h3 className="text-base sm:text-lg font-bold text-white truncate max-w-full">
+              <h3 className="text-base sm:text-lg font-bold text-[var(--hb-on-bg-primary)] truncate max-w-full">
                 {activeTab.title}
               </h3>
-              <p className="text-xs text-white/60 font-mono break-all max-w-full px-2 py-1 bg-black/30 rounded border border-white/5">
+              <p className="text-xs text-[var(--hb-on-bg-secondary)] font-mono break-all max-w-full px-2 py-1 bg-black/30 rounded border border-[var(--hb-on-bg-highlight)]">
                 {activeTab.url}
               </p>
-              <p className="text-xs text-white/50 leading-relaxed">
+              <p className="text-xs text-[var(--hb-on-bg-secondary)] leading-relaxed">
                 Hyperbeam virtual cloud session is streaming this site to everyone in the room in real time.
               </p>
               <button
                 type="button"
                 onClick={handleGoHome}
-                className="mt-2 bg-[#a888ff] hover:bg-[#956fff] text-black text-xs font-semibold px-4 py-2 rounded-lg transition-colors cursor-pointer"
+                className="mt-2 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-darken)] text-[var(--hb-on-accent)] text-xs font-semibold px-4 py-2 rounded-lg transition-colors cursor-pointer"
               >
                 Return to New Tab
               </button>
@@ -431,8 +431,8 @@ export default function VirtualBrowser({ isMobile = false, remoteCursor = null }
               transform: 'translate(-2px, -2px)',
             }}
           >
-            <MousePointer className="w-5 h-5 text-white fill-black drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]" />
-            <span className="bg-[#a888ff] text-black text-[9px] font-bold px-1.5 py-0.5 rounded shadow whitespace-nowrap">
+            <MousePointer className="w-5 h-5 text-[var(--hb-on-bg-primary)] fill-black drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]" />
+            <span className="bg-[var(--hb-purple)] text-[var(--hb-on-accent)] text-[9px] font-bold px-1.5 py-0.5 rounded shadow whitespace-nowrap">
               Mute Shadow
             </span>
           </div>

@@ -121,7 +121,7 @@ function RoomChatTypingIndicator({ typingUsers = EMPTY_TYPING_USERS }) {
 
   return (
     <div
-      className={`room-chat-typing-row min-h-0 flex-shrink-0 overflow-hidden bg-[#25272f] transition-[max-height] duration-200 ease-out ${hasTypingUsers ? 'max-h-8' : 'max-h-0'}`}
+      className={`room-chat-typing-row min-h-0 flex-shrink-0 overflow-hidden bg-[var(--hb-bg-100)] transition-[max-height] duration-200 ease-out ${hasTypingUsers ? 'max-h-8' : 'max-h-0'}`}
       aria-hidden={!hasTypingUsers}
     >
       <div className="flex h-8 items-center gap-2 px-4">
@@ -129,26 +129,26 @@ function RoomChatTypingIndicator({ typingUsers = EMPTY_TYPING_USERS }) {
           {visibleUsers.map((user) => (
             <span
               key={user.uid}
-              className={`room-typing-avatar-wrap relative block h-6 w-6 flex-shrink-0 overflow-hidden rounded-full border-2 border-[#17181c] bg-[#30323b] ${user.isLeaving ? 'room-typing-avatar-wrap--leaving' : ''}`}
+              className={`room-typing-avatar-wrap relative block h-6 w-6 flex-shrink-0 overflow-hidden rounded-full border-2 border-[var(--hb-bg-300)] bg-[var(--hb-bg-100)] ${user.isLeaving ? 'room-typing-avatar-wrap--leaving' : ''}`}
             >
               <Avatar src={user.avatar || undefined} alt={user.name || 'Member'} className="h-full w-full rounded-full object-cover" />
             </span>
           ))}
           {hasTypingUsers && typingUsers.length > 3 && (
-            <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border-2 border-[#17181c] bg-[#30323b] font-sans text-xs font-semibold text-white/80">
+            <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border-2 border-[var(--hb-bg-300)] bg-[var(--hb-bg-100)] font-sans text-xs font-semibold text-[var(--hb-on-bg-primary)]">
               +{typingUsers.length - 3}
             </span>
           )}
         </div>
         {hasTypingUsers && (
           <>
-            <span className="min-w-0 flex-1 truncate whitespace-nowrap font-sans text-xs text-white/60" title={label}>
+            <span className="min-w-0 flex-1 truncate whitespace-nowrap font-sans text-xs text-[var(--hb-on-bg-secondary)]" title={label}>
               {label}
             </span>
             <span className="room-typing-dots flex flex-shrink-0 items-center gap-0.5" aria-hidden="true">
-              <span className="room-typing-dot h-1 w-1 rounded-full bg-[#a888ff]" />
-              <span className="room-typing-dot h-1 w-1 rounded-full bg-[#a888ff]" />
-              <span className="room-typing-dot h-1 w-1 rounded-full bg-[#a888ff]" />
+              <span className="room-typing-dot h-1 w-1 rounded-full bg-[var(--hb-purple)]" />
+              <span className="room-typing-dot h-1 w-1 rounded-full bg-[var(--hb-purple)]" />
+              <span className="room-typing-dot h-1 w-1 rounded-full bg-[var(--hb-purple)]" />
             </span>
           </>
         )}
@@ -161,15 +161,15 @@ export function RoomTabBar({ activeTab, onChange, className = '', mobile = false
   const activeIndex = Math.max(ROOM_TABS.indexOf(activeTab), 0)
 
   return (
-    <div className={`relative h-10 border-t border-white/[0.06] bg-[#17181c] flex items-center flex-shrink-0 overflow-hidden ${className}`}>
+    <div className={`relative h-10 border-t border-[var(--hb-on-bg-highlight)] bg-[var(--hb-bg-300)] flex items-center flex-shrink-0 overflow-hidden ${className}`}>
       <div
         aria-hidden="true"
-        className="absolute inset-y-0 left-0 w-1/3 bg-[#25272f] transition-transform duration-200 ease-out"
+        className="absolute inset-y-0 left-0 w-1/3 bg-[var(--hb-bg-100)] transition-transform duration-200 ease-out"
         style={{ transform: `translateX(${activeIndex * 100}%)` }}
       />
       <div
         aria-hidden="true"
-        className="absolute top-0 left-0 w-1/3 h-[3px] bg-[#a888ff] transition-transform duration-200 ease-out pointer-events-none z-20"
+        className="absolute top-0 left-0 w-1/3 h-[3px] bg-[var(--hb-purple)] transition-transform duration-200 ease-out pointer-events-none z-20"
         style={{ transform: `translateX(${activeIndex * 100}%)` }}
       />
       {ROOM_TABS.map((tab) => {
@@ -181,7 +181,7 @@ export function RoomTabBar({ activeTab, onChange, className = '', mobile = false
             key={tab}
             type="button"
             onClick={() => onChange(tab)}
-            className={`relative z-10 flex-1 h-full flex items-center justify-center transition-colors cursor-pointer ${isActive ? 'text-white' : 'text-white/40 hover:text-white/70'}`}
+            className={`relative z-10 flex-1 h-full flex items-center justify-center transition-colors cursor-pointer ${isActive ? 'text-[var(--hb-on-bg-primary)]' : 'text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-secondary)]'}`}
             title={title}
             aria-label={title}
             aria-pressed={isActive}
@@ -204,7 +204,7 @@ function ChatGifImage({ src, alt }) {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   if (failed) {
-    return <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-black/20 text-xs text-white/55">GIF unavailable</div>
+    return <div className="flex aspect-video w-full items-center justify-center rounded-lg bg-black/20 text-xs text-[var(--hb-on-bg-secondary)]">GIF unavailable</div>
   }
   return (
     <img
@@ -222,7 +222,7 @@ function ChatGifImage({ src, alt }) {
 function KlipyPreviewImage({ src, alt }) {
   const [failed, setFailed] = useState(false)
   if (failed) {
-    return <div className="absolute inset-0 flex items-center justify-center bg-[#25272f] px-2 text-center text-xs text-white/55">GIF unavailable</div>
+    return <div className="absolute inset-0 flex items-center justify-center bg-[var(--hb-bg-100)] px-2 text-center text-xs text-[var(--hb-on-bg-secondary)]">GIF unavailable</div>
   }
   return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} className="h-full w-full object-cover transition-opacity duration-200 group-hover:opacity-80" />
 }
@@ -1313,10 +1313,10 @@ export default function RoomRightPanel({
   return (
     <aside
       ref={panelRef}
-      className={`bg-[#25272f] flex flex-col justify-between select-none z-10 relative ${
+      className={`bg-[var(--hb-bg-200)] flex flex-col justify-between select-none z-10 relative ${
         isMobile
           ? 'w-full h-full'
-          : 'w-[300px] h-full border-l border-white/[0.08] flex-shrink-0'
+          : 'w-[300px] h-full border-l border-[var(--hb-on-bg-highlight)] flex-shrink-0'
       } ${className}`}
       style={panelStyle}
     >
@@ -1335,11 +1335,11 @@ export default function RoomRightPanel({
       </div>
       {/* 1. Panel Header (Desktop & Tablet mode) */}
       {!hideHeader && (
-        <div className="flex flex-col border-b border-white/[0.06] flex-shrink-0 bg-[#25272f]">
+        <div className="flex flex-col border-b border-[var(--hb-on-bg-highlight)] flex-shrink-0 bg-[var(--hb-bg-200)]">
           <div className="h-[72px] px-4 flex items-center justify-between">
             {/* Room Avatar & Info */}
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 border border-white/10 shadow">
+              <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 border border-[var(--hb-on-bg-disabled)] shadow">
                 <img
                   src={currentRoom.avatarUrl}
                   alt={currentRoom.name}
@@ -1356,18 +1356,18 @@ export default function RoomRightPanel({
                 />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-base font-semibold text-white leading-tight truncate max-w-[150px]">
+                <span className="text-base font-semibold text-[var(--hb-on-bg-primary)] leading-tight truncate max-w-[150px]">
                   {currentRoom.name}
                 </span>
-                <span className="text-sm text-[#57c95c] flex items-center gap-1.5 font-medium mt-0.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#57c95c] inline-block" />
+                <span className="text-sm text-[var(--hb-green)] flex items-center gap-1.5 font-medium mt-0.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--hb-green)] inline-block" />
                   {currentRoom.onlineCount} online
                 </span>
               </div>
             </div>
 
             {/* Header Right Actions */}
-            <div className="flex items-center text-white/70">
+            <div className="flex items-center text-[var(--hb-on-bg-secondary)]">
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
@@ -1376,7 +1376,7 @@ export default function RoomRightPanel({
                     setIsMenuOpen((prev) => !prev)
                     setIsRoomSettingsOpen(false)
                   }}
-                  className="p-1.5 hover:text-white rounded hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="p-1.5 hover:text-[var(--hb-on-bg-primary)] rounded hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer"
                   title="Room options"
                   aria-label="Room options"
                 >
@@ -1387,7 +1387,7 @@ export default function RoomRightPanel({
                 {isMenuOpen && !isRoomSettingsOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="absolute right-0 top-full mt-2 min-w-[200px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn select-none"
+                    className="absolute right-0 top-full mt-2 min-w-[200px] bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-disabled)] rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn select-none"
                   >
                     {/* 1. Add members */}
                     <button
@@ -1396,10 +1396,10 @@ export default function RoomRightPanel({
                         setIsMenuOpen(false)
                         onAddUser?.()
                       }}
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[#57c95c] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-green)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>Add members</span>
-                      <svg className="w-4 h-4 fill-current text-[#57c95c] shrink-0 ml-3" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 fill-current text-[var(--hb-green)] shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
                       </svg>
                     </button>
@@ -1407,10 +1407,10 @@ export default function RoomRightPanel({
                     {/* 2. Change nickname */}
                     <button
                       type="button"
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>Change nickname</span>
-                      <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 fill-current text-[var(--hb-on-bg-secondary)] shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
                       </svg>
                     </button>
@@ -1420,11 +1420,11 @@ export default function RoomRightPanel({
                       <button
                         type="button"
                         onClick={() => setIsRoomSettingsOpen(true)}
-                        className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                        className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                       >
                         <span>Room settings</span>
-                        <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
-                          <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c-.22-.08-.47 0-.59.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+                        <svg className="w-4 h-4 fill-current text-[var(--hb-on-bg-secondary)] shrink-0 ml-3" viewBox="0 0 24 24">
+                          <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
                         </svg>
                       </button>
                     )}
@@ -1432,10 +1432,10 @@ export default function RoomRightPanel({
                     {/* 4. Members */}
                     <button
                       type="button"
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>Members</span>
-                      <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 fill-current text-[var(--hb-on-bg-secondary)] shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
                       </svg>
                     </button>
@@ -1443,10 +1443,10 @@ export default function RoomRightPanel({
                     {/* 5. Report issue */}
                     <button
                       type="button"
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>Report issue</span>
-                      <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 fill-current text-[var(--hb-on-bg-secondary)] shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
                       </svg>
                     </button>
@@ -1458,14 +1458,14 @@ export default function RoomRightPanel({
                         setIsMenuOpen(false)
                         onDisconnect?.()
                       }}
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-white/80 hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>Close room</span>
-                      <SvgPower className="w-4 h-4 text-[#e66868] shrink-0 ml-3" />
+                      <SvgPower className="w-4 h-4 text-[var(--hb-red)] shrink-0 ml-3" />
                     </button>
 
                     {/* Divider */}
-                    <div className="h-[1px] bg-white/[0.08] my-1" />
+                    <div className="h-[1px] bg-[var(--hb-on-bg-highlight)] my-1" />
 
                     {/* 6. Delete or remove room */}
                     <button
@@ -1479,10 +1479,10 @@ export default function RoomRightPanel({
                           onRemoveRoom()
                         }
                       }}
-                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[#e66868] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent"
+                      className="flex items-center justify-between w-full px-3.5 py-2 text-left text-sm font-medium text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent"
                     >
                       <span>{isOwner ? 'Delete room' : 'Remove room'}</span>
-                      <svg className="w-4 h-4 fill-current text-[#e66868] shrink-0 ml-3" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 fill-current text-[var(--hb-red)] shrink-0 ml-3" viewBox="0 0 24 24">
                         <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
                       </svg>
                     </button>
@@ -1491,19 +1491,19 @@ export default function RoomRightPanel({
                 {isMenuOpen && isRoomSettingsOpen && canManageSlowMode && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="absolute right-0 top-full mt-2 max-h-[calc(100dvh-6rem)] w-[280px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-[8px] border border-white/10 bg-[#1a1b20] p-3 shadow-2xl z-[501] animate-fadeIn select-none"
+                    className="absolute right-0 top-full mt-2 max-h-[calc(100dvh-6rem)] w-[280px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-[8px] border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-100)] p-3 shadow-2xl z-[501] animate-fadeIn select-none"
                   >
                     <div className="mb-3 flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setIsRoomSettingsOpen(false)}
-                        className="flex h-7 w-7 items-center justify-center rounded text-white/65 transition-colors hover:bg-white/[0.08] hover:text-white"
+                        className="flex h-7 w-7 items-center justify-center rounded text-[var(--hb-on-bg-secondary)] transition-colors hover:bg-[var(--hb-bg-screen)] hover:text-[var(--hb-on-bg-primary)]"
                         aria-label="Back to room options"
                         title="Back"
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
-                      <span className="font-plein text-sm font-semibold text-white">Slow Mode</span>
+                      <span className="font-plein text-sm font-semibold text-[var(--hb-on-bg-primary)]">Slow Mode</span>
                     </div>
                     <SlowModeSlider
                       slowModeIntervalSeconds={slowModeIntervalSeconds}
@@ -1532,16 +1532,16 @@ export default function RoomRightPanel({
           {messages.length === 0 && currentRoom.onlineCount === 1 ? (
             /* Empty state: Invite your friends */
             <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
-              <h3 className="font-bold text-xl text-white mb-2">
+              <h3 className="font-bold text-xl text-[var(--hb-on-bg-primary)] mb-2">
                 Invite your friends
               </h3>
-              <p className="text-sm text-white/60 max-w-[240px] leading-relaxed mb-6">
+              <p className="text-sm text-[var(--hb-on-bg-secondary)] max-w-[240px] leading-relaxed mb-6">
                 Invite others so you can watch and chat together
               </p>
               <button
                 type="button"
                 onClick={onInvite}
-                className="bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-semibold text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition-all shadow cursor-pointer"
+                className="bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] active:scale-[0.98] text-[var(--hb-on-accent)] font-semibold text-sm px-6 py-2.5 rounded-lg flex items-center gap-2 transition-all shadow cursor-pointer"
               >
                 <SvgAddUser className="w-4 h-4" />
                 <span>Invite friends</span>
@@ -1559,10 +1559,10 @@ export default function RoomRightPanel({
                 const senderUsername = hasStoredProfile ? msg.username : (profile?.username || '')
                 const senderRole = getRoomMemberRole({ uid: msg.senderUid }, { ownerUid, admins })
                 const senderNameHeading = (
-                  <div className="flex min-w-0 items-center gap-1.5 pr-7 text-base font-semibold text-[#a888ff]">
+                  <div className="flex min-w-0 items-center gap-1.5 pr-7 text-base font-semibold text-[var(--hb-purple)]">
                     <span className="truncate">{senderName}</span>
                     {senderRole !== 'member' && (
-                      <span className="shrink-0 rounded-full border border-black/15 bg-[#a888ff] px-1.5 py-0.5 font-lato text-[9px] font-bold uppercase leading-none text-black">
+                      <span className="shrink-0 rounded-full border border-black/15 bg-[var(--hb-purple)] px-1.5 py-0.5 font-lato text-[9px] font-bold uppercase leading-none text-[var(--hb-on-accent)]">
                         {senderRole}
                       </span>
                     )}
@@ -1579,16 +1579,16 @@ export default function RoomRightPanel({
                   ? new Date(Number(msg.serverTimeMs)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })
                   : ''
                 const messageMeta = (
-                  <span className="float-right ml-2 mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-none text-white/45">
+                  <span className="float-right ml-2 mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-none text-[var(--hb-on-bg-tertiary)]">
                     {msg.editedAt && <span>Edited</span>}
                     {messageTime && <span>{messageTime}</span>}
-                    {isOwnMessage && messageStatus === 'sending' && <Clock3 aria-label="Sending" className="h-3.5 w-3.5 text-white/50" />}
-                    {isOwnMessage && messageStatus === 'sent' && <Check aria-label="Sent" className="h-4 w-4 text-[#a888ff]" />}
-                    {isOwnMessage && messageStatus === 'delivered' && <CheckCheck aria-label="Delivered" className="h-5 w-5 text-[#a888ff]" />}
+                    {isOwnMessage && messageStatus === 'sending' && <Clock3 aria-label="Sending" className="h-3.5 w-3.5 text-[var(--hb-on-bg-secondary)]" />}
+                    {isOwnMessage && messageStatus === 'sent' && <Check aria-label="Sent" className="h-4 w-4 text-[var(--hb-purple)]" />}
+                    {isOwnMessage && messageStatus === 'delivered' && <CheckCheck aria-label="Delivered" className="h-5 w-5 text-[var(--hb-purple)]" />}
                     {isOwnMessage && messageStatus === 'failed' && (
                       <span className="inline-flex items-center gap-1.5">
-                        <CircleAlert aria-label="Failed" className="h-3.5 w-3.5 text-[#e66868]" />
-                        <button type="button" onClick={() => onRetryMessage(msg)} className="text-xs text-[#a888ff] underline hover:text-white">Retry</button>
+                        <CircleAlert aria-label="Failed" className="h-3.5 w-3.5 text-[var(--hb-red)]" />
+                        <button type="button" onClick={() => onRetryMessage(msg)} className="text-xs text-[var(--hb-purple)] underline hover:text-[var(--hb-on-bg-primary)]">Retry</button>
                       </span>
                     )}
                   </span>
@@ -1609,7 +1609,7 @@ export default function RoomRightPanel({
                         const bounds = event.currentTarget.getBoundingClientRect()
                         openMessageMenuAt(msg.id, bounds.right - 160, bounds.bottom + 4)
                       }}
-                      className={`absolute right-1 top-1 z-20 flex h-6 w-6 items-center justify-center rounded text-white/60 hover:bg-white/[0.1] hover:text-white ${canHoverMessages ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'} transition-opacity`}
+                      className={`absolute right-1 top-1 z-20 flex h-6 w-6 items-center justify-center rounded text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)] hover:text-[var(--hb-on-bg-primary)] ${canHoverMessages ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'} transition-opacity`}
                       title="Message actions"
                       aria-label="Message actions"
                       aria-expanded={messageMenuIsOpen}
@@ -1620,11 +1620,11 @@ export default function RoomRightPanel({
                       <div
                         ref={messageActionMenuRef}
                         role="menu"
-                        className="fixed z-[1200] min-w-[160px] rounded-[8px] border border-white/10 bg-[#1a1b20] py-1 shadow-2xl"
+                        className="fixed z-[1200] min-w-[160px] rounded-[8px] border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-100)] py-1 shadow-2xl"
                         style={{ left: activeMessageMenu.left, top: activeMessageMenu.top }}
                       >
-                        {canEdit && <button type="button" role="menuitem" onClick={() => { setEditDraft(msg.text); setEditingMessageId(msg.id); setEditFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-white/85 hover:bg-white/[0.08]"><Pencil className="h-3.5 w-3.5" /><span>Edit Message</span></button>}
-                        {canDelete && <button type="button" role="menuitem" onClick={() => { setDeleteConfirmId(msg.id); setDeleteFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#e66868] hover:bg-white/[0.08]"><Trash2 className="h-3.5 w-3.5" /><span>Delete Message</span></button>}
+                        {canEdit && <button type="button" role="menuitem" onClick={() => { setEditDraft(msg.text); setEditingMessageId(msg.id); setEditFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)]"><Pencil className="h-3.5 w-3.5" /><span>Edit Message</span></button>}
+                        {canDelete && <button type="button" role="menuitem" onClick={() => { setDeleteConfirmId(msg.id); setDeleteFailedId(null); setActiveMessageMenu(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)]"><Trash2 className="h-3.5 w-3.5" /><span>Delete Message</span></button>}
                       </div>,
                       fullscreenPortalTarget || document.body,
                       'chat-message-actions',
@@ -1633,7 +1633,7 @@ export default function RoomRightPanel({
                 ) : null
                 const messageBubble = (
                   <div
-                    className={`relative inline-block min-w-0 max-w-[85%] rounded-xl px-3 py-2 text-left transition-colors ${isOwnMessage ? 'bg-white/[0.08] hover:bg-white/[0.12]' : 'bg-black/[0.18] hover:bg-black/[0.24]'}`}
+                    className={`room-chat-message-bubble ${isOwnMessage ? 'room-chat-message-bubble--own' : 'room-chat-message-bubble--other'} relative inline-block min-w-0 max-w-[85%] rounded-xl px-3 py-2 text-left transition-colors ${isOwnMessage ? 'bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)]' : 'bg-black/[0.18] hover:bg-black/[0.24]'}`}
                     onPointerDown={(event) => handleMessagePointerDown(event, msg.id, canOpenMessageMenu)}
                     onPointerMove={handleMessagePointerMove}
                     onPointerUp={clearTouchLongPress}
@@ -1644,10 +1644,10 @@ export default function RoomRightPanel({
                     {messageActions}
                     {editingMessageId === msg.id ? (
                       <div className="flex w-full min-w-0 flex-col gap-1.5">
-                        <textarea autoFocus ref={editInputRef} rows={1} value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="room-scrollbar block max-h-[4.25rem] w-full select-text resize-none overflow-y-auto rounded-md border border-white/10 bg-[#17181c] px-2 py-1 text-left text-sm text-white outline-none focus:border-[#a888ff]/60" aria-label="Edit message" />
+                        <textarea autoFocus ref={editInputRef} rows={1} value={editDraft} maxLength={800} onChange={(event) => setEditDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setEditingMessageId(null) }} className="room-scrollbar block max-h-[4.25rem] w-full select-text resize-none overflow-y-auto rounded-md border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-300)] px-2 py-1 text-left text-sm text-[var(--hb-on-bg-primary)] outline-none focus:border-[var(--hb-purple)]/60" aria-label="Edit message" />
                         <div className="flex items-center gap-2">
-                          <button type="button" onClick={() => setEditingMessageId(null)} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
-                          <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[#a888ff] px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
+                          <button type="button" onClick={() => setEditingMessageId(null)} className="rounded px-2 py-1 text-xs text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)]">Cancel</button>
+                          <button type="button" disabled={!editDraft.trim() || Array.from(editDraft.trim()).length > 400} onClick={() => void handleSaveEdit(msg)} className="rounded bg-[var(--hb-purple)] px-2.5 py-1 text-xs font-semibold text-[var(--hb-on-accent)] disabled:opacity-40">{editFailedId === msg.id ? 'Retry Save' : 'Save'}</button>
                         </div>
                       </div>
                     ) : msg.type === 'gif' ? (
@@ -1661,7 +1661,7 @@ export default function RoomRightPanel({
                     ) : (
                       <>
                         {senderNameHeading}
-                        <p className="mt-0.5 break-words whitespace-pre-wrap text-left text-base leading-relaxed text-white/90">{msg.text}{messageMeta}</p>
+                        <p className="mt-0.5 break-words whitespace-pre-wrap text-left text-base leading-relaxed text-[var(--hb-on-bg-primary)]">{msg.text}{messageMeta}</p>
                       </>
                     )}
                   </div>
@@ -1680,10 +1680,10 @@ export default function RoomRightPanel({
                       </>
                     )}
                     {deleteConfirmId === msg.id && (
-                      <div className={`absolute ${isOwnMessage ? 'right-12' : 'left-12'} top-full z-30 mt-1 flex items-center gap-2 rounded-md border border-white/10 bg-[#1a1b20] px-2.5 py-2 shadow-xl`}>
-                        <span className="text-xs text-white/75">Delete this message?</span>
-                        <button type="button" onClick={() => { setDeleteConfirmId(null); setDeleteFailedId(null) }} className="rounded px-2 py-1 text-xs text-white/60 hover:bg-white/[0.08]">Cancel</button>
-                        <button type="button" onClick={() => void handleConfirmDelete(msg)} className="rounded px-2 py-1 text-xs font-semibold text-[#e66868] hover:bg-white/[0.08]">{deleteFailedId === msg.id ? 'Retry' : 'Delete'}</button>
+                      <div className={`absolute ${isOwnMessage ? 'right-12' : 'left-12'} top-full z-30 mt-1 flex items-center gap-2 rounded-md border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-100)] px-2.5 py-2 shadow-xl`}>
+                        <span className="text-xs text-[var(--hb-on-bg-secondary)]">Delete this message?</span>
+                        <button type="button" onClick={() => { setDeleteConfirmId(null); setDeleteFailedId(null) }} className="rounded px-2 py-1 text-xs text-[var(--hb-on-bg-secondary)] hover:bg-[var(--hb-bg-screen)]">Cancel</button>
+                        <button type="button" onClick={() => void handleConfirmDelete(msg)} className="rounded px-2 py-1 text-xs font-semibold text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)]">{deleteFailedId === msg.id ? 'Retry' : 'Delete'}</button>
                       </div>
                     )}
                   </div>
@@ -1694,15 +1694,15 @@ export default function RoomRightPanel({
 
           </div>
           {isLoadingOlder && (
-            <div className="pointer-events-none absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-2 rounded bg-[#1a1b20]/90 px-2 py-1 text-xs text-white/55" aria-live="polite">
-              <span className="h-3 w-3 rounded-full border-2 border-white/20 border-t-[#a888ff] animate-spin" />
+            <div className="pointer-events-none absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-2 rounded bg-[var(--hb-bg-100)]/90 px-2 py-1 text-xs text-[var(--hb-on-bg-secondary)]" aria-live="polite">
+              <span className="h-3 w-3 rounded-full border-2 border-[var(--hb-on-bg-disabled)] border-t-[var(--hb-purple)] animate-spin" />
               <span>Loading older messages...</span>
             </div>
           )}
           {!feedAtBottom && (
-            <button type="button" onClick={scrollFeedToBottom} className="absolute bottom-3 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-white/10 bg-[#1a1b20] text-white/80 shadow-lg hover:bg-white/[0.08]" title="Go to latest messages" aria-label="Go to latest messages">
+            <button type="button" onClick={scrollFeedToBottom} className="absolute bottom-3 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-100)] text-[var(--hb-on-bg-secondary)] shadow-lg hover:bg-[var(--hb-bg-screen)]" title="Go to latest messages" aria-label="Go to latest messages">
               <ArrowDown className="h-4 w-4" />
-              {newMessageCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#a888ff] px-1 text-[10px] font-semibold leading-4 text-black">{newMessageCount > 9 ? '9+' : newMessageCount}</span>}
+              {newMessageCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[var(--hb-purple)] px-1 text-[10px] font-semibold leading-4 text-[var(--hb-on-accent)]">{newMessageCount > 9 ? '9+' : newMessageCount}</span>}
             </button>
           )}
         </section>
@@ -1715,7 +1715,7 @@ export default function RoomRightPanel({
           onTransitionEnd={(event) => handleTabPanelTransitionEnd(event, 'history')}
         >
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center p-4">
-            <h3 className="font-bold text-lg text-white">No history yet</h3>
+            <h3 className="font-bold text-lg text-[var(--hb-on-bg-primary)]">No history yet</h3>
           </div>
         </section>
 
@@ -1728,19 +1728,19 @@ export default function RoomRightPanel({
         >
           <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden room-scrollbar p-4">
           <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8">
-            <div className="w-14 h-14 rounded-full bg-white/[0.06] flex items-center justify-center text-white/40 mb-4">
+            <div className="w-14 h-14 rounded-full bg-[var(--hb-bg-screen)] flex items-center justify-center text-[var(--hb-on-bg-tertiary)] mb-4">
               <SvgQueueTab className="w-7 h-7" />
             </div>
-            <h3 className="font-bold text-lg text-white mb-2">
+            <h3 className="font-bold text-lg text-[var(--hb-on-bg-primary)] mb-2">
               Queue is empty
             </h3>
-            <p className="text-sm text-white/60 max-w-[220px] leading-relaxed mb-6">
+            <p className="text-sm text-[var(--hb-on-bg-secondary)] max-w-[220px] leading-relaxed mb-6">
               Add videos or audio streams to watch in sequence
             </p>
             <button
               type="button"
               onClick={() => alert('Add to queue dialog')}
-              className="bg-white/[0.08] hover:bg-white/[0.14] text-white font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+              className="bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] text-[var(--hb-on-bg-primary)] font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add media</span>
@@ -1753,7 +1753,7 @@ export default function RoomRightPanel({
       {/* 3. Fixed Bottom Bar */}
       {/* Chat Tab Message Input Bar */}
       <div
-        className={`relative flex-shrink-0 bg-[#17181c] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'chat' ? '' : 'hidden'}`}
+        className={`relative flex-shrink-0 bg-[var(--hb-bg-200)] border-t border-[var(--hb-on-bg-highlight)] pb-[env(safe-area-inset-bottom)] ${effectiveTab === 'chat' ? '' : 'hidden'}`}
         aria-hidden={effectiveTab !== 'chat'}
       >
           {/* KLIPY GIF picker */}
@@ -1767,7 +1767,7 @@ export default function RoomRightPanel({
               role="dialog"
               aria-label="Choose a GIF"
               aria-busy={isGifLoading}
-              className={`klipy-gif-picker ${shouldPortalGifPicker ? 'fixed z-[9999]' : 'absolute bottom-full right-2 z-50 mb-2'} flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#1e1f25] p-3 shadow-2xl ${isGifPickerClosing ? 'klipy-gif-picker--closing' : 'klipy-gif-picker--opening'}`}
+              className={`klipy-gif-picker ${shouldPortalGifPicker ? 'fixed z-[9999]' : 'absolute bottom-full right-2 z-50 mb-2'} flex flex-col overflow-hidden rounded-xl border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-200)] p-3 shadow-2xl ${isGifPickerClosing ? 'klipy-gif-picker--closing' : 'klipy-gif-picker--opening'}`}
               style={shouldPortalGifPicker
                 ? {
                     left: `${gifPickerPosition?.left ?? 0}px`,
@@ -1785,7 +1785,7 @@ export default function RoomRightPanel({
                     maxHeight: 'calc(100dvh - env(safe-area-inset-top) - 5rem)',
                   }}
             >
-              <div className="flex shrink-0 items-center gap-2 rounded-lg border border-white/10 bg-[#17181c] px-3 py-2">
+              <div className="flex shrink-0 items-center gap-2 rounded-lg border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-300)] px-3 py-2">
                 <input
                   ref={gifSearchRef}
                   type="search"
@@ -1814,7 +1814,7 @@ export default function RoomRightPanel({
                   }}
                   placeholder="Search KLIPY"
                   aria-label="Search KLIPY GIFs"
-                  className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/40"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--hb-on-bg-primary)] outline-none placeholder:text-[var(--hb-on-bg-tertiary)]"
                 />
               </div>
 
@@ -1822,7 +1822,7 @@ export default function RoomRightPanel({
                 {isGifLoading ? (
                   <div className="grid grid-cols-2 gap-2">
                     {Array.from({ length: 8 }, (_, index) => (
-                      <div key={index} className="aspect-video animate-pulse rounded-lg bg-white/[0.08]" />
+                      <div key={index} className="aspect-video animate-pulse rounded-lg bg-[var(--hb-bg-screen)]" />
                     ))}
                   </div>
                 ) : gifResults.length > 0 ? (
@@ -1835,23 +1835,23 @@ export default function RoomRightPanel({
                         disabled={!isChatConnected || cooldownRemainingMs > 0}
                         title={`Send ${gif.title || 'GIF'}`}
                         aria-label={`Send ${gif.title || 'GIF'}`}
-                        className="group relative aspect-video overflow-hidden rounded-lg border border-white/10 bg-black/20 transition-colors hover:border-[#a888ff]/70 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="group relative aspect-video overflow-hidden rounded-lg border border-[var(--hb-on-bg-disabled)] bg-black/20 transition-colors hover:border-[var(--hb-purple)]/70 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <KlipyPreviewImage src={gif.url} alt={gif.title || 'GIF'} />
                       </button>
                     ))}
                   </div>
                 ) : gifPanelError ? (
-                  <div className="flex h-full items-center justify-center px-4 text-center text-sm leading-relaxed text-white/65">{gifPanelError}</div>
+                  <div className="flex h-full items-center justify-center px-4 text-center text-sm leading-relaxed text-[var(--hb-on-bg-secondary)]">{gifPanelError}</div>
                 ) : gifSearch.trim() ? (
-                  <div className="flex h-full items-center justify-center text-sm text-white/55">No GIFs found</div>
+                  <div className="flex h-full items-center justify-center text-sm text-[var(--hb-on-bg-tertiary)]">No GIFs found</div>
                 ) : (
-                  <div className="flex h-full items-center justify-center text-sm text-white/45">No GIFs found</div>
+                  <div className="flex h-full items-center justify-center text-sm text-[var(--hb-on-bg-tertiary)]">No GIFs found</div>
                 )}
               </div>
 
               {gifPanelError && gifResults.length > 0 && (
-                <div className="mt-2 shrink-0 text-center text-xs text-white/50">{gifPanelError}</div>
+                <div className="mt-2 shrink-0 text-center text-xs text-[var(--hb-on-bg-secondary)]">{gifPanelError}</div>
               )}
             </div>
           )}
@@ -1872,20 +1872,20 @@ export default function RoomRightPanel({
               disabled={isInputDisabled}
               title="Type a message"
               aria-label="Type a chat message"
-              className="room-scrollbar block max-h-[5.25rem] w-full resize-none overflow-y-auto break-words bg-transparent font-sans text-lg text-white outline-none placeholder:text-white/40 disabled:cursor-not-allowed"
+              className="room-scrollbar block max-h-[5.25rem] w-full resize-none overflow-y-auto break-words bg-transparent font-sans text-lg text-[var(--hb-on-bg-primary)] outline-none placeholder:text-[var(--hb-on-bg-tertiary)] disabled:cursor-not-allowed"
             />
 
-            <div className="flex items-center gap-2 text-white/50 flex-shrink-0 ml-3">
+            <div className="flex items-center gap-2 text-[var(--hb-on-bg-secondary)] flex-shrink-0 ml-3">
               {/* GIF button or the shared slow-mode countdown after sending a GIF */}
               {cooldownRemainingMs > 0 && gifCooldownSource === 'gif' ? (
-                <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">{cooldownCountdown}</span>
+                <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-[var(--hb-on-bg-secondary)]" aria-live="off">{cooldownCountdown}</span>
               ) : (
                 <button
                   ref={gifButtonRef}
                   type="button"
                   onClick={toggleGifPicker}
                   disabled={cooldownRemainingMs > 0}
-                  className={`px-2 py-1.5 rounded transition-colors cursor-pointer flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${showGifPicker ? 'bg-[#a888ff] text-black' : 'hover:text-white hover:bg-white/[0.08]'}`}
+                  className={`px-2 py-1.5 rounded transition-colors cursor-pointer flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${showGifPicker ? 'bg-[var(--hb-purple)] text-[var(--hb-on-accent)]' : 'hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)]'}`}
                   title="Choose a GIF"
                   aria-label="Choose a GIF"
                   aria-expanded={showGifPicker}
@@ -1899,7 +1899,7 @@ export default function RoomRightPanel({
                 {/* YouTube-Style Vertical Reaction Strip */}
                 <div
                   ref={reactionStripRef}
-                  className={`reaction-strip absolute bottom-0 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center py-2 px-1 rounded-full bg-[#0f0f12]/95 border border-white/10 shadow-[0_10px_35px_rgba(0,0,0,0.8)] backdrop-blur-md transition-all ${
+                  className={`reaction-strip absolute bottom-0 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center py-2 px-1 rounded-full bg-[var(--hb-bg-300-darken)]/95 border border-[var(--hb-on-bg-disabled)] shadow-[0_10px_35px_rgba(0,0,0,0.8)] backdrop-blur-md transition-all ${
                     isReactionStripOpen
                       ? 'opacity-100 scale-100 pointer-events-auto duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]'
                       : 'opacity-0 scale-[0.1] pointer-events-none duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]'
@@ -1915,7 +1915,7 @@ export default function RoomRightPanel({
                       key={id}
                       type="button"
                       onClick={(e) => handleReactionClick(id, emoji, e)}
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-xl hover:bg-white/10 active:scale-125 transition-transform duration-100 cursor-pointer select-none"
+                      className="w-10 h-10 rounded-full flex items-center justify-center text-xl hover:bg-[var(--hb-bg-screen)] active:scale-125 transition-transform duration-100 cursor-pointer select-none"
                       title={label}
                       aria-label={label}
                     >
@@ -1935,7 +1935,7 @@ export default function RoomRightPanel({
                   className={`p-1.5 rounded transition-all cursor-pointer ${
                     isReactionStripOpen
                       ? 'opacity-0 pointer-events-none scale-75 duration-200'
-                      : 'opacity-100 hover:text-white hover:bg-white/[0.08] scale-100 duration-200'
+                      : 'opacity-100 hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] scale-100 duration-200'
                   }`}
                   title="React"
                   aria-label="React with emoji"
@@ -1946,7 +1946,7 @@ export default function RoomRightPanel({
 
               {/* Cooldown countdown, or the Send Arrow Button with exact SVG (all views) */}
               {cooldownRemainingMs > 0 && gifCooldownSource !== 'gif' ? (
-                <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-white/75" aria-live="off">
+                <span className="min-w-[3.5rem] px-1 text-center text-sm font-semibold text-[var(--hb-on-bg-secondary)]" aria-live="off">
                   {cooldownCountdown}
                 </span>
               ) : (
@@ -1955,8 +1955,8 @@ export default function RoomRightPanel({
                   disabled={!inputText.trim() || !canSendMessage}
                   className={`p-1.5 rounded transition-all cursor-pointer ${
                     inputText.trim() && canSendMessage
-                      ? 'text-[#a888ff] hover:text-white'
-                      : 'text-white/20 cursor-not-allowed'
+                      ? 'text-[var(--hb-purple)] hover:text-[var(--hb-on-bg-primary)]'
+                      : 'text-[var(--hb-on-bg-disabled)] cursor-not-allowed'
                   }`}
                   title="Send message"
                 >

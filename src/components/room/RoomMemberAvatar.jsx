@@ -201,7 +201,7 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
   if (inTile) {
     if (role === 'owner') {
       return (
-        <span className="inline-flex items-center rounded-full border border-black/20 bg-[#a888ff] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-black shadow-sm select-none">
+        <span className="inline-flex items-center rounded-full border border-black/20 bg-[var(--hb-purple)] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-[var(--hb-on-accent)] shadow-sm select-none">
           owner
         </span>
       )
@@ -209,7 +209,7 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
 
     if (role === 'admin') {
       return (
-        <span className="inline-flex items-center rounded-full border border-black/20 bg-[#a888ff] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-black shadow-sm select-none" aria-label="Admin">
+        <span className="inline-flex items-center rounded-full border border-black/20 bg-[var(--hb-purple)] px-2 py-0.5 font-plein text-[9px] font-bold uppercase tracking-wider text-[var(--hb-on-accent)] shadow-sm select-none" aria-label="Admin">
           admin
         </span>
       )
@@ -222,7 +222,7 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
   if (role === 'owner') {
     return (
       <span
-        className={`absolute z-10 rounded-full border border-[#1e1f25] bg-[#a888ff] ${markerFont} font-semibold leading-none text-black shadow ${
+        className={`absolute z-10 rounded-full border border-[var(--hb-bg-200)] bg-[var(--hb-purple)] ${markerFont} font-semibold leading-none text-[var(--hb-on-accent)] shadow ${
           compact ? 'right-0 bottom-0 px-1 py-0.5 text-[8px]' : 'right-0 bottom-0 px-1.5 py-1 text-[9px]'
         }`}
       >
@@ -234,7 +234,7 @@ export const MemberRoleMarker = memo(function MemberRoleMarker({ role, inTile = 
   if (role === 'admin') {
     return (
       <span
-        className={`absolute z-10 rounded-full border border-[#1e1f25] bg-[#a888ff] ${markerFont} font-semibold leading-none text-black shadow ${
+        className={`absolute z-10 rounded-full border border-[var(--hb-bg-200)] bg-[var(--hb-purple)] ${markerFont} font-semibold leading-none text-[var(--hb-on-accent)] shadow ${
           compact ? 'left-0 bottom-0 px-1 py-0.5 text-[8px]' : 'left-0 bottom-0 px-1.5 py-1 text-[9px]'
         }`}
         aria-label="Admin"
@@ -398,7 +398,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
       <div
         ref={actionMenuRef}
         role="menu"
-        className="pointer-events-auto w-full max-w-[156px] overflow-y-auto rounded-lg border border-white/10 bg-[#1a1b20] shadow-2xl animate-fadeIn"
+        className="pointer-events-auto w-full max-w-[156px] overflow-y-auto rounded-lg border border-[var(--hb-on-bg-disabled)] bg-[var(--hb-bg-100)] shadow-2xl animate-fadeIn"
         style={{ maxHeight: 'calc(100% - 1rem)' }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -411,7 +411,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
                 if (role === 'admin') onDemoteMember(member)
                 else onPromoteMember(member)
               }}
-              className="flex w-full cursor-pointer items-center p-1 text-left font-plein text-sm leading-4 font-medium text-white/85 transition-colors hover:bg-white/[0.08]"
+              className="flex w-full cursor-pointer items-center p-1 text-left font-plein text-sm leading-4 font-medium text-[var(--hb-on-bg-primary)] transition-colors hover:bg-[var(--hb-bg-screen)]"
             >
               {role === 'admin' ? 'Demote to member' : 'Promote to admin'}
             </button>
@@ -423,7 +423,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
               closeActionMenu()
               onRemoveMember(member)
             }}
-            className="flex w-full cursor-pointer items-center p-1 text-left font-plein text-sm leading-4 font-medium text-[#e66868] transition-colors hover:bg-white/[0.08]"
+            className="flex w-full cursor-pointer items-center p-1 text-left font-plein text-sm leading-4 font-medium text-[var(--hb-red)] transition-colors hover:bg-[var(--hb-bg-screen)]"
           >
             Remove the user
           </button>
@@ -442,7 +442,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
   return (
     <div
       ref={tileRef}
-      className="group relative flex h-full w-full flex-col items-center justify-center rounded-2xl overflow-hidden border border-white/[0.08] hover:border-white/20 shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-500 cursor-default select-none bg-[#1e1f25]"
+      className="room-member-avatar-tile group relative flex h-full w-full flex-col items-center justify-center rounded-2xl overflow-hidden border border-[var(--hb-on-bg-highlight)] hover:border-[var(--hb-on-bg-disabled)] shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-500 cursor-default select-none bg-[var(--hb-bg-200)]"
       onPointerDown={(event) => {
         lastPointerTypeRef.current = event.pointerType
       }}
@@ -514,7 +514,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
             aria-label="Participant options"
             aria-haspopup="menu"
             aria-expanded={isActionMenuOpen}
-            className={`flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white/90 shadow-md backdrop-blur-xs transition-all duration-200 hover:bg-black/80 hover:text-white hover:scale-105 active:scale-90 cursor-pointer ${
+            className={`flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-[var(--hb-on-bg-primary)] shadow-md backdrop-blur-xs transition-all duration-200 hover:bg-black/80 hover:scale-105 active:scale-90 cursor-pointer ${
               showThreeDot || isActionMenuOpen
                 ? 'opacity-100 scale-100 pointer-events-auto'
                 : 'opacity-0 scale-90 pointer-events-none'
@@ -532,14 +532,14 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
           {/* Concentric Expanding Ripple Waves when Mic is ON & Speaking */}
           {!isCameraOn && (
             <>
-              <span ref={setFirstSpeakingRippleRef} className="speaking-ripple border-hb-purple" />
-              <span ref={setSecondSpeakingRippleRef} className="speaking-ripple border-hb-purple" />
+              <span ref={setFirstSpeakingRippleRef} className="speaking-ripple border-[var(--hb-purple)]" />
+              <span ref={setSecondSpeakingRippleRef} className="speaking-ripple border-[var(--hb-purple)]" />
             </>
           )}
 
           <div
-            className={`relative flex h-full w-full items-center justify-center rounded-full shadow-md overflow-hidden bg-[#17181c] transition-all duration-300 ${
-              isMicOn && isSpeaking ? 'ring-2 ring-hb-purple ring-offset-2 ring-offset-[#17181c]' : ''
+            className={`relative flex h-full w-full items-center justify-center rounded-full shadow-md overflow-hidden bg-[var(--hb-bg-300)] transition-all duration-300 ${
+              isMicOn && isSpeaking ? 'ring-2 ring-[var(--hb-purple)] ring-offset-2 ring-offset-[var(--hb-bg-300)]' : ''
             }`}
           >
             <Avatar
@@ -554,8 +554,8 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
 
       {/* Bottom Left: Name Label */}
       <div className="absolute bottom-2 left-2.5 right-10 z-20 flex items-center min-w-0 pointer-events-none">
-        <span className="truncate text-[11px] sm:text-xs font-medium text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] font-sans select-none tracking-tight">
-          <span className="font-semibold text-white">{name}</span>
+        <span className="room-member-avatar-name truncate text-[11px] sm:text-xs font-medium text-[var(--hb-on-bg-primary)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] font-sans select-none tracking-tight">
+          <span className="font-semibold text-[var(--hb-on-bg-primary)]">{name}</span>
         </span>
       </div>
 
@@ -573,7 +573,7 @@ export const RoomMemberAvatar = memo(function RoomMemberAvatar({
         ) : (
           // Mic OFF: Muted mic icon sitting directly on card background (no circle or filled backdrop)
           <div
-            className="flex items-center justify-center text-[#e66868] drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] filter"
+            className="room-member-avatar-mic-status flex items-center justify-center text-[var(--hb-red)] drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] filter"
             title="Microphone muted"
             aria-label="Microphone muted"
           >

@@ -82,7 +82,7 @@ export default function MobileBottomNav({ activeTab }) {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 h-14 bg-[#1e1f25] border-t border-white/[0.06] z-40 md:hidden flex items-center justify-around px-2 select-none"
+      className="fixed bottom-0 left-0 right-0 h-14 bg-[var(--hb-bg-200)] border-t border-[var(--hb-on-bg-highlight)] z-40 md:hidden flex items-center justify-around px-2 select-none"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       aria-label="Mobile Navigation Bar"
     >
@@ -95,14 +95,14 @@ export default function MobileBottomNav({ activeTab }) {
             to={item.path}
             className={`flex-1 flex flex-col items-center justify-center py-1 transition-colors ${
               isActive
-                ? 'text-[#a888ff]'
-                : 'text-white/45 hover:text-white/70'
+                ? 'text-[var(--hb-purple)]'
+                : 'text-[var(--hb-on-bg-tertiary)] hover:text-[var(--hb-on-bg-secondary)]'
             }`}
           >
             {item.renderIcon(isActive)}
             <span
               className={`text-xs leading-tight ${
-                isActive ? 'font-semibold text-[#a888ff]' : 'font-normal text-white/45'
+                isActive ? 'font-semibold text-[var(--hb-purple)]' : 'font-normal text-[var(--hb-on-bg-tertiary)]'
               }`}
             >
               {item.label}

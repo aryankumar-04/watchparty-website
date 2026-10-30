@@ -182,24 +182,24 @@ export default function CustomDropdown({
         }
         onClick={() => setIsOpen(!isOpen)}
         onKeyDown={handleKeyDown}
-        className={`w-full h-[52px] bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.10] text-white rounded-[4px] px-[12.8px] pt-[19.2px] pb-[4.8px] flex items-center justify-between transition-colors select-none text-left relative cursor-pointer outline-none ${
+        className={`w-full h-[52px] bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-bg-screen-lighten)] focus:bg-[var(--hb-bg-screen-lighten)] text-[var(--hb-on-bg-primary)] rounded-[4px] px-[12.8px] pt-[19.2px] pb-[4.8px] flex items-center justify-between transition-colors select-none text-left relative cursor-pointer outline-none ${
           error
-            ? 'border border-[#e66868] focus:border-[#e66868]'
-            : 'border border-white/[0.16] focus:border-[#a888ff]'
+            ? 'border border-[var(--hb-red)] focus:border-[var(--hb-red)]'
+            : 'border border-[var(--hb-on-bg-highlight)] focus:border-[var(--hb-purple)]'
         }`}
       >
         <span
           className={`absolute left-[12.8px] pointer-events-none transition-all duration-150 select-none leading-none ${
             hasValue
-              ? 'top-[6px] text-[12px] font-medium text-white/50'
-              : 'top-[16px] text-[16px] text-white/60'
+              ? 'top-[6px] text-[12px] font-medium text-[var(--hb-on-bg-tertiary)]'
+              : 'top-[16px] text-[16px] text-[var(--hb-on-bg-secondary)]'
           }`}
         >
           {label}
         </span>
         <div className="flex-1 truncate pr-2 pt-[1px]">
           {hasValue ? (
-            <span className="text-[16px] text-white font-normal truncate block leading-tight">
+            <span className="text-[16px] text-[var(--hb-on-bg-primary)] font-normal truncate block leading-tight">
               {selectedOption.label}
             </span>
           ) : (
@@ -209,7 +209,7 @@ export default function CustomDropdown({
           )}
         </div>
         <ChevronDown
-          className={`w-4 h-4 text-white/60 flex-shrink-0 transition-transform duration-150 ${
+          className={`w-4 h-4 text-[var(--hb-on-bg-secondary)] flex-shrink-0 transition-transform duration-150 ${
             isOpen ? 'rotate-180' : ''
           }`}
         />
@@ -222,7 +222,7 @@ export default function CustomDropdown({
           role="listbox"
           aria-label={label}
           tabIndex={-1}
-          className="absolute top-full left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-[#25272f] border border-white/10 rounded-[4px] shadow-2xl z-50 py-1 custom-scrollbar dropdown-scrollbar"
+          className="absolute top-full left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-highlight)] rounded-[4px] shadow-2xl z-50 py-1 custom-scrollbar dropdown-scrollbar"
         >
           {options.map((option, index) => {
             const isSelected = option.value === value
@@ -241,11 +241,11 @@ export default function CustomDropdown({
                 className={`w-full text-left px-3.5 py-2 text-sm transition-colors select-none cursor-pointer ${
                   isSelected
                     ? isHighlighted
-                      ? 'bg-[#a888ff]/30 text-[#a888ff] font-semibold'
-                      : 'bg-[#a888ff]/20 text-[#a888ff] font-semibold'
+                      ? 'bg-[var(--hb-purple)]/30 text-[var(--hb-purple)] font-semibold'
+                      : 'bg-[var(--hb-purple)]/20 text-[var(--hb-purple)] font-semibold'
                     : isHighlighted
-                      ? 'bg-white/10 text-white'
-                      : 'text-white hover:bg-white/10'
+                      ? 'bg-[var(--hb-bg-screen)] text-[var(--hb-on-bg-primary)]'
+                      : 'text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)]'
                 }`}
               >
                 {option.label}
@@ -256,7 +256,7 @@ export default function CustomDropdown({
       )}
 
       {typeof error === 'string' && error.length > 0 && (
-        <small className="text-[#e66868] text-xs mt-1 text-left select-none font-normal block">
+        <small className="text-[var(--hb-red)] text-xs mt-1 text-left select-none font-normal block">
           {error}
         </small>
       )}

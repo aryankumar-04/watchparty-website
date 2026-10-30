@@ -73,7 +73,7 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
       className="listingCard_H33Co relative bg-transparent rounded-[12px] cursor-pointer group flex flex-col select-none"
     >
       {/* Top: Banner Image (16:9, clean, no badge, no gradient fade) */}
-      <div className="relative w-full aspect-[16/9] overflow-hidden rounded-t-[12px] border border-[hsla(0,0%,100%,0.04)] border-b-0 bg-black/40">
+      <div className="relative w-full aspect-[16/9] overflow-hidden rounded-t-[12px] border border-[var(--hb-on-bg-highlight)] border-b-0 bg-black/40">
         <img
           src={bannerSrc}
           alt={roomTitle}
@@ -82,9 +82,9 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
       </div>
 
       {/* Bottom: Room Info Surface #1e1f25 */}
-      <div className="topSection_JA_PG relative p-4 bg-[#1e1f25] group-hover:bg-[#25272f] border border-[hsla(0,0%,100%,0.04)] border-t-0 rounded-b-[8px] transition-colors duration-150 flex items-center">
+      <div className="topSection_JA_PG relative p-4 bg-[var(--hb-bg-200)] group-hover:bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-highlight)] border-t-0 rounded-b-[8px] transition-colors duration-150 flex items-center">
         {/* Room avatar (52px circular avatar from browser storage, default if none) */}
-        <div className="w-[52px] h-[52px] rounded-full overflow-hidden mr-4 shrink-0 pointer-events-none bg-[#2a2b33]">
+        <div className="w-[52px] h-[52px] rounded-full overflow-hidden mr-4 shrink-0 pointer-events-none bg-[var(--hb-bg-100-lighten)]">
           <img
             src={roomAvatarSrc}
             alt="Room Avatar"
@@ -103,17 +103,17 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
 
         {/* Room Name and Owner */}
         <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
-          <h3 className="roomName_1rmdz text-white font-semibold text-[16px] mb-2 truncate">
+          <h3 className="roomName_1rmdz text-[var(--hb-on-bg-primary)] font-semibold text-[16px] mb-2 truncate">
             {roomTitle}
           </h3>
 
-          <div className="roomOwner_13dAE flex items-center max-w-[calc(100%-16px)] text-[14px] text-[hsla(0,0%,100%,0.66)]">
+          <div className="roomOwner_13dAE flex items-center max-w-[calc(100%-16px)] text-[14px] text-[var(--hb-on-bg-secondary)]">
             <Avatar
               src={displayAvatar}
               alt={displayOwnerName}
               className="w-[24px] h-[24px] rounded-full object-cover shrink-0"
             />
-            <span className="text_3Lkyg ml-1.5 text-[14px] font-normal text-[hsla(0,0%,100%,0.66)] truncate">
+            <span className="text_3Lkyg ml-1.5 text-[14px] font-normal text-[var(--hb-on-bg-secondary)] truncate">
               {displayOwnerName}
             </span>
           </div>
@@ -127,7 +127,7 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
               e.stopPropagation()
               setIsMenuOpen((prev) => !prev)
             }}
-            className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[hsla(0,0%,100%,0.66)] hover:text-[#a888ff] hover:bg-white/[0.08] active:bg-white/[0.16] transition-colors cursor-pointer border-none bg-transparent p-0"
+            className="w-[36px] h-[36px] rounded-full flex items-center justify-center text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-purple)] hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-bg-screen-lighten)] transition-colors cursor-pointer border-none bg-transparent p-0"
             title="Room options"
             aria-label="Room options"
           >
@@ -141,7 +141,7 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
             <div
               ref={menuRef}
               onClick={(e) => e.stopPropagation()}
-              className="absolute right-0 bottom-full mb-2 min-w-[150px] bg-[#1a1b20] border border-white/10 rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn"
+              className="absolute right-0 bottom-full mb-2 min-w-[150px] bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-disabled)] rounded-[8px] shadow-2xl py-1 z-[500] animate-fadeIn"
             >
               <button
                 type="button"
@@ -150,10 +150,10 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
                   setIsMenuOpen(false)
                   onShare(room)
                 }}
-                className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
+                className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-[var(--hb-on-bg-primary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent select-none"
               >
                 <span>Share</span>
-                <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 fill-current text-[var(--hb-on-bg-secondary)] shrink-0 ml-3" viewBox="0 0 24 24">
                   <path d="M18 16.08c-.76 0-1.44.3-1.96.77l-7.12-4.15a3.27 3.27 0 0 0 0-1.4l7.05-4.11A3 3 0 1 0 15 5c0 .24.03.47.08.69L8.03 9.8a3 3 0 1 0 0 4.4l7.12 4.16c-.05.2-.07.42-.07.64a2.92 2.92 0 1 0 2.92-2.92z" />
                 </svg>
               </button>
@@ -165,10 +165,10 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
                     setIsMenuOpen(false)
                     onEdit(room)
                   }}
-                  className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-white/80 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
+                  className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-[var(--hb-on-bg-primary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent select-none"
                 >
                   <span>Edit Room</span>
-                  <svg className="w-4 h-4 fill-current text-white/70 shrink-0 ml-3" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 fill-current text-[var(--hb-on-bg-secondary)] shrink-0 ml-3" viewBox="0 0 24 24">
                     <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
                   </svg>
                 </button>
@@ -184,10 +184,10 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
                     onRemove(room)
                   }
                 }}
-                className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-[#e66868] hover:bg-white/[0.08] transition-colors cursor-pointer border-none bg-transparent select-none"
+                className="flex items-center justify-between w-full px-3.5 py-2.5 text-left text-sm font-medium text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer border-none bg-transparent select-none"
               >
                 <span>{isOwner ? 'Delete room' : 'Remove room'}</span>
-                <svg className="w-4 h-4 fill-current text-[#e66868] shrink-0 ml-3" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 fill-current text-[var(--hb-red)] shrink-0 ml-3" viewBox="0 0 24 24">
                   <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
                 </svg>
               </button>
@@ -197,7 +197,7 @@ export default function RoomCard({ room, isOnline = false, onClick, onShare = ()
       </div>
 
       {isOnline && (
-        <div className="h-12 md:h-14 w-full shrink-0 px-4 bg-[#17181c] flex items-center">
+        <div className="h-12 md:h-14 w-full shrink-0 px-4 bg-[var(--hb-bg-300)] flex items-center">
           <RoomPresence roomId={room.roomCode || room.roomId || room.id} />
         </div>
       )}

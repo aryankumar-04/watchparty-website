@@ -89,7 +89,7 @@ function RoomResizeHandle({ direction = 'vertical', onPointerDown, className = '
       aria-orientation={isHorizontal ? 'horizontal' : 'vertical'}
       aria-label={label}
       onPointerDown={onPointerDown}
-      className={`${isHorizontal ? 'w-full h-1.5 cursor-row-resize' : 'w-1.5 h-full cursor-col-resize'} relative z-20 flex-shrink-0 touch-none bg-white/[0.08] hover:bg-[#a888ff]/70 active:bg-[#a888ff] transition-colors ${className}`}
+      className={`${isHorizontal ? 'w-full h-1.5 cursor-row-resize' : 'w-1.5 h-full cursor-col-resize'} relative z-20 flex-shrink-0 touch-none bg-[var(--hb-bg-screen)] hover:bg-[var(--hb-purple)]/70 active:bg-[var(--hb-purple)] transition-colors ${className}`}
       style={style}
     />
   )
@@ -116,10 +116,10 @@ function RoomMediaStage({ media, onUpload, playback, isMobile, isDesktopWidth })
           className="pointer-events-none absolute z-10 flex items-center gap-2 select-none"
           style={titleContainerStyle}
         >
-          <span aria-hidden="true" className="h-5 w-1 shrink-0 rounded-sm bg-[#a888ff]" />
+          <span aria-hidden="true" className="h-5 w-1 shrink-0 rounded-sm bg-[var(--hb-purple)]" />
           <div className="pointer-events-auto min-w-0 max-w-[70vw] sm:max-w-[50vw] md:max-w-[40vw] overflow-hidden">
             <span
-              className="block truncate whitespace-nowrap font-lato font-semibold text-white"
+              className="block truncate whitespace-nowrap font-lato font-semibold text-[var(--hb-on-bg-primary)]"
               style={{ fontSize: titleFontSize, textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}
               title={playback.roomFile.name}
             >
@@ -136,7 +136,7 @@ function RoomMediaStage({ media, onUpload, playback, isMobile, isDesktopWidth })
           isDesktopWidth={isDesktopWidth}
         />
       ) : (
-        <div className="w-full h-full p-2 sm:p-4 flex flex-col items-center justify-center gap-1.5 text-center text-white">
+        <div className="w-full h-full p-2 sm:p-4 flex flex-col items-center justify-center gap-1.5 text-center text-[var(--hb-on-bg-primary)]">
           <img
             src="/assets/images/no-media.png"
             alt=""
@@ -144,11 +144,11 @@ function RoomMediaStage({ media, onUpload, playback, isMobile, isDesktopWidth })
             className="w-1/3 max-w-56 max-h-[40%] object-contain flex-shrink-0"
           />
           <h2 className="font-plein text-lg sm:text-2xl font-bold leading-tight">No media files yet</h2>
-          <p className="text-xs sm:text-sm text-white/60">Please upload your photos or video.</p>
+          <p className="text-xs sm:text-sm text-[var(--hb-on-bg-secondary)]">Please upload your photos or video.</p>
           <button
             type="button"
             onClick={onUpload}
-            className="mt-1 bg-[#a888ff] hover:bg-[#bba2ff] active:scale-[0.98] text-black font-plein font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer"
+            className="mt-1 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] active:scale-[0.98] text-[var(--hb-on-accent)] font-plein font-semibold text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 transition-all cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             <span>Upload media</span>
@@ -176,18 +176,18 @@ class RoomErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="room-container flex flex-col items-center justify-center h-full h-[100dvh] w-full bg-[#17181c] text-white p-6 select-none font-sans">
+        <div className="room-container flex flex-col items-center justify-center h-full h-[100dvh] w-full bg-[var(--hb-bg-300)] text-[var(--hb-on-bg-primary)] p-6 select-none font-sans">
           <div className="max-w-md text-center flex flex-col items-center">
-            <svg className="w-12 h-12 text-[#e66868] mb-4 fill-current" viewBox="0 0 24 24">
+            <svg className="w-12 h-12 text-[var(--hb-red)] mb-4 fill-current" viewBox="0 0 24 24">
               <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
             </svg>
-            <h2 className="text-[20px] font-bold text-white mb-2">Something went wrong</h2>
-            <p className="text-[#e66868] text-sm mb-6">
+            <h2 className="text-[20px] font-bold text-[var(--hb-on-bg-primary)] mb-2">Something went wrong</h2>
+            <p className="text-[var(--hb-red)] text-sm mb-6">
               {this.state.error?.message || 'Failed to display room content.'}
             </p>
             <Link
               to="/room"
-              className="px-4 py-2 bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-sm transition-colors cursor-pointer"
+              className="px-4 py-2 bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold rounded-[4px] text-sm transition-colors cursor-pointer"
             >
               Back to Rooms
             </Link>
@@ -1530,7 +1530,7 @@ export default function RoomView() {
         enabled={presenceReady && readyRoomKey === roomKey}
         onToast={setRoomToast}
       >
-        <div ref={roomContainerRef} className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[#17181c] text-white font-sans">
+        <div ref={roomContainerRef} className="room-container flex h-full h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden bg-[var(--hb-bg-300)] text-[var(--hb-on-bg-primary)] font-sans">
         <input
           ref={uploadInputRef}
           type="file"
@@ -1540,29 +1540,29 @@ export default function RoomView() {
         />
 
       {isMobile ? (
-        <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden bg-[#17181c]">
-          <header className="h-14 bg-[#25272f] border-b border-white/[0.08] px-3 flex items-center justify-between z-30 flex-shrink-0">
+        <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden bg-[var(--hb-bg-300)]">
+          <header className="h-14 bg-[var(--hb-bg-100)] border-b border-[var(--hb-on-bg-highlight)] px-3 flex items-center justify-between z-30 flex-shrink-0">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <Link to="/rooms" className="p-1.5 -ml-1 text-white/80 hover:text-white transition-colors cursor-pointer flex-shrink-0" title="Back to Rooms">
+              <Link to="/rooms" className="p-1.5 -ml-1 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] transition-colors cursor-pointer flex-shrink-0" title="Back to Rooms">
                 <SvgBackArrow className="w-6 h-6" />
               </Link>
               <div className="flex min-w-0 flex-col">
-                <h1 className="text-[20px] font-semibold text-white leading-tight truncate min-w-0">{room.name}</h1>
-                <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium leading-none text-[#57c95c]">
-                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#57c95c]" />
+                <h1 className="text-[20px] font-semibold text-[var(--hb-on-bg-primary)] leading-tight truncate min-w-0">{room.name}</h1>
+                <span className="mt-0.5 flex items-center gap-1.5 text-sm font-medium leading-none text-[var(--hb-green)]">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--hb-green)]" />
                   {room.onlineCount} online
                 </span>
               </div>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0 text-white/80">
+            <div className="flex items-center gap-2 flex-shrink-0 text-[var(--hb-on-bg-secondary)]">
               <button
                 type="button"
                 onClick={handleDisconnect}
-                className={`w-8 h-10 flex items-center justify-center rounded-lg transition-colors ${canCloseRoom ? 'cursor-pointer text-[#e66868] hover:bg-white/[0.08] hover:text-[#ea7e7e]' : 'cursor-default text-[#e66868]'}`}
+                className={`w-8 h-10 flex items-center justify-center rounded-lg transition-colors ${canCloseRoom ? 'cursor-pointer text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)] hover:text-[var(--hb-red)]' : 'cursor-default text-[var(--hb-red)]'}`}
                 title={canCloseRoom ? 'Close room for everyone' : 'Only the owner or admins can close the room'}
                 aria-label="Close room for everyone"
               >
-                <SvgPower className="w-5 h-5 text-[#e66868]" />
+                <SvgPower className="w-5 h-5 text-[var(--hb-red)]" />
               </button>
               <MobileRoomMembersMenu
                 onOpenMembers={() => setIsMembersSheetOpen(true)}
@@ -1571,10 +1571,10 @@ export default function RoomView() {
               >
                 <SvgSettingsGear className="w-5 h-5" />
               </MobileRoomMembersMenu>
-              <button type="button" onClick={() => navigate('/friends')} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Go to Friends" aria-label="Go to Friends">
+              <button type="button" onClick={() => navigate('/friends')} className="w-8 h-10 flex items-center justify-center hover:text-[var(--hb-on-bg-primary)] rounded-lg hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer" title="Go to Friends" aria-label="Go to Friends">
                 <SvgAddUser className="w-5 h-5" />
               </button>
-              <button type="button" onClick={openMediaPicker} className="w-8 h-10 flex items-center justify-center hover:text-white rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer" title="Upload media" aria-label="Upload media">
+              <button type="button" onClick={openMediaPicker} className="w-8 h-10 flex items-center justify-center hover:text-[var(--hb-on-bg-primary)] rounded-lg hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer" title="Upload media" aria-label="Upload media">
                 <Upload className="w-5 h-5" />
               </button>
             </div>
@@ -1589,7 +1589,7 @@ export default function RoomView() {
             </div>
             <RoomResizeHandle direction="horizontal" label="Resize media and chat panels" onPointerDown={(event) => startResize('mobileStage', event)} />
             <RoomTabBar activeTab={mobileTab} onChange={setMobileTab} mobile />
-            <div className="flex-[6] min-h-0 overflow-hidden bg-[#25272f]">
+            <div className="flex-[6] min-h-0 overflow-hidden bg-[var(--hb-bg-100)]">
               <RoomRightPanel
                 room={room}
                 isMobile

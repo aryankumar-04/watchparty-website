@@ -90,7 +90,7 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
   }
 
   return (
-    <div className="flex-1 w-full h-full flex flex-col justify-between p-3 select-none bg-[#101114]">
+    <div className="flex-1 w-full h-full flex flex-col justify-between p-3 select-none bg-[var(--hb-bg-300)]">
       {/* Hidden input to invoke native mobile keyboard */}
       <input
         ref={hiddenInputRef}
@@ -101,7 +101,7 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
 
       {/* Floating feedback toast */}
       {feedback && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 bg-black/85 border border-[#a888ff]/50 text-[#a888ff] text-xs font-semibold px-3 py-1 rounded-full shadow-lg pointer-events-none animate-in fade-in duration-150">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 bg-black/85 border border-[var(--hb-purple)]/50 text-[var(--hb-purple)] text-xs font-semibold px-3 py-1 rounded-full shadow-lg pointer-events-none animate-in fade-in duration-150">
           {feedback}
         </div>
       )}
@@ -123,7 +123,7 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
           }}
           onMouseMove={handleMouseMove}
           onMouseUp={() => setIsDragging(false)}
-          className="flex-1 relative bg-[#17181c] border border-white/10 rounded-xl flex items-center justify-center cursor-crosshair overflow-hidden touch-none"
+          className="flex-1 relative bg-[var(--hb-bg-300)] border border-[var(--hb-on-bg-disabled)] rounded-xl flex items-center justify-center cursor-crosshair overflow-hidden touch-none"
         >
           {/* Subtle grid background */}
           <div
@@ -136,7 +136,7 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
           />
 
           {/* Center 4-way arrow icon matching mobile (11).jpg */}
-          <div className="flex flex-col items-center justify-center text-white/40 pointer-events-none">
+          <div className="flex flex-col items-center justify-center text-[var(--hb-on-bg-tertiary)] pointer-events-none">
             <Move className="w-9 h-9 stroke-[1.75]" />
           </div>
 
@@ -149,31 +149,31 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
                 top: `${cursorPos.y}%`,
               }}
             >
-              <div className="w-5 h-5 rounded-full bg-[#a888ff]/30 border-2 border-[#a888ff] shadow-[0_0_12px_rgba(168,136,255,0.8)] animate-ping" />
+              <div className="w-5 h-5 rounded-full bg-[var(--hb-purple)]/30 border-2 border-[var(--hb-purple)] shadow-[0_0_12px_rgba(168,136,255,0.8)] animate-ping" />
             </div>
           )}
         </div>
 
         {/* Right Scroll Buttons Column matching mobile (11).jpg */}
-        <div className="w-14 flex flex-col border border-white/10 rounded-xl overflow-hidden bg-[#17181c] flex-shrink-0">
+        <div className="w-14 flex flex-col border border-[var(--hb-on-bg-disabled)] rounded-xl overflow-hidden bg-[var(--hb-bg-300)] flex-shrink-0">
           {/* Scroll Up button */}
           <button
             type="button"
             onClick={() => triggerFeedback('Scrolled Up')}
-            className="flex-1 flex items-center justify-center text-white/70 hover:text-white hover:bg-white/5 active:bg-[#a888ff]/20 border-b border-white/10 transition-colors cursor-pointer"
+            className="flex-1 flex items-center justify-center text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-purple)]/20 border-b border-[var(--hb-on-bg-disabled)] transition-colors cursor-pointer"
             title="Scroll Up"
           >
-            <span className="text-white/60 hover:text-white text-base">▲</span>
+            <span className="text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] text-base">▲</span>
           </button>
 
           {/* Scroll Down button */}
           <button
             type="button"
             onClick={() => triggerFeedback('Scrolled Down')}
-            className="flex-1 flex items-center justify-center text-white/70 hover:text-white hover:bg-white/5 active:bg-[#a888ff]/20 transition-colors cursor-pointer"
+            className="flex-1 flex items-center justify-center text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] hover:bg-[var(--hb-bg-screen)] active:bg-[var(--hb-purple)]/20 transition-colors cursor-pointer"
             title="Scroll Down"
           >
-            <span className="text-white/60 hover:text-white text-base">▼</span>
+            <span className="text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] text-base">▼</span>
           </button>
         </div>
       </div>
@@ -184,7 +184,7 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
         <button
           type="button"
           onClick={handleOpenKeyboard}
-          className="w-24 h-full bg-[#a888ff] hover:bg-[#956fff] active:scale-[0.98] text-black rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm"
+          className="w-24 h-full bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-darken)] active:scale-[0.98] text-[var(--hb-on-accent)] rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm"
           title="Open Mobile Keyboard"
         >
           <KeyboardIcon className="w-6 h-6 stroke-[2]" />
@@ -194,7 +194,7 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
         <button
           type="button"
           onClick={() => triggerFeedback('Left Click')}
-          className="flex-1 h-full bg-[#a888ff] hover:bg-[#956fff] active:scale-[0.98] text-black rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm"
+          className="flex-1 h-full bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-darken)] active:scale-[0.98] text-[var(--hb-on-accent)] rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm"
           title="Left Click"
         >
           <MouseLeftIcon className="w-6 h-6 stroke-[2.2]" />
@@ -204,10 +204,10 @@ export default function MobileTrackpad({ onCursorMove, onAction }) {
         <button
           type="button"
           onClick={() => triggerFeedback('Right Click')}
-          className="w-20 h-full bg-[#1c1d22] hover:bg-[#25262c] active:scale-[0.98] border border-white/10 text-white rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm"
+          className="w-20 h-full bg-[var(--hb-bg-200)] hover:bg-[var(--hb-bg-200-lighten)] active:scale-[0.98] border border-[var(--hb-on-bg-disabled)] text-[var(--hb-on-bg-primary)] rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm"
           title="Right Click"
         >
-          <MouseRightIcon className="w-6 h-6 text-white/80 stroke-[2.2]" />
+          <MouseRightIcon className="w-6 h-6 text-[var(--hb-on-bg-secondary)] stroke-[2.2]" />
         </button>
       </div>
     </div>

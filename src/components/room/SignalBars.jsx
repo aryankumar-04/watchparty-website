@@ -12,7 +12,7 @@ export const SignalBars = memo(function SignalBars({
 }) {
   return (
     <div
-      className={`flex items-center justify-center px-1.5 py-1 rounded-full bg-black/45 backdrop-blur-xs shadow-xs border border-white/[0.04] select-none ${className}`.trim()}
+      className={`room-signal-indicator flex items-center justify-center px-1.5 py-1 rounded-full bg-black/45 backdrop-blur-xs shadow-xs border border-[var(--hb-on-bg-highlight)] select-none ${className}`.trim()}
       title={`Connection: ${connectionQuality}`}
       aria-label={`Connection quality: ${connectionQuality}`}
     >
@@ -29,7 +29,7 @@ export const SignalBars = memo(function SignalBars({
           width="2.2"
           height="4"
           rx="1.1"
-          fill="#57c95c"
+          fill="var(--hb-green)"
           fillOpacity={qualityLevel >= 1 ? 1 : 0.22}
           style={{ transition: 'fill-opacity 0.25s ease' }}
         />
@@ -40,7 +40,7 @@ export const SignalBars = memo(function SignalBars({
           width="2.2"
           height="7.5"
           rx="1.1"
-          fill="#57c95c"
+          fill="var(--hb-green)"
           fillOpacity={qualityLevel >= 2 ? 1 : 0.22}
           style={{ transition: 'fill-opacity 0.25s ease' }}
         />
@@ -51,7 +51,7 @@ export const SignalBars = memo(function SignalBars({
           width="2.2"
           height="10.5"
           rx="1.1"
-          fill="#57c95c"
+          fill="var(--hb-green)"
           fillOpacity={qualityLevel >= 3 ? 1 : 0.22}
           style={{ transition: 'fill-opacity 0.25s ease' }}
         />

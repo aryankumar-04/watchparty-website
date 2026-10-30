@@ -16,10 +16,10 @@ function Checkbox({ checked, onChange, disabled = false, ariaLabel }) {
       }}
       className={`w-7 h-7 rounded-[4px] flex-shrink-0 flex items-center justify-center transition-colors ${
         disabled
-          ? 'bg-white/[0.16] cursor-not-allowed text-black'
+          ? 'bg-[var(--hb-on-bg-disabled)] cursor-not-allowed text-[var(--hb-on-accent)]'
           : checked
-          ? 'bg-[#a888ff] border-[1.6px] border-[#a888ff] text-black cursor-pointer'
-          : 'bg-white/[0.08] border-[1.6px] border-[#ced4da]/40 hover:border-white/70 cursor-pointer'
+          ? 'bg-[var(--hb-purple)] border-[1.6px] border-[var(--hb-purple)] text-[var(--hb-on-accent)] cursor-pointer'
+          : 'bg-[var(--hb-bg-screen)] border-[1.6px] border-[var(--hb-on-bg-disabled)] hover:border-[var(--hb-on-bg-secondary)] cursor-pointer'
       }`}
     >
       {checked && (
@@ -86,8 +86,8 @@ export default function NotificationSettings() {
       {/* ======================================================== */}
       {/* PUSH NOTIFICATIONS                                       */}
       {/* ======================================================== */}
-      <section className="bg-[#25272f] rounded-xl p-6 mb-5 min-w-0">
-        <h2 className="text-[14px] font-semibold uppercase tracking-[1.25px] text-[rgba(255,255,255,0.66)] mb-4">
+      <section className="bg-[var(--hb-bg-100)] rounded-xl p-6 mb-5 min-w-0">
+        <h2 className="text-[14px] font-semibold uppercase tracking-[1.25px] text-[var(--hb-on-bg-secondary)] mb-4">
           Push Notifications
         </h2>
 
@@ -106,17 +106,17 @@ export default function NotificationSettings() {
           </div>
 
           <div className="flex flex-col min-w-0 flex-1">
-            <span className="text-[16px] font-semibold text-white leading-snug break-words">
+            <span className="text-[16px] font-semibold text-[var(--hb-on-bg-primary)] leading-snug break-words">
               Notify me when a session starts
             </span>
-            <span className="text-[14px] font-normal text-[rgba(255,255,255,0.66)] leading-snug mt-1 break-words">
+            <span className="text-[14px] font-normal text-[var(--hb-on-bg-secondary)] leading-snug mt-1 break-words">
               Receive a push notification when a room you're a member of goes live.
             </span>
           </div>
         </div>
 
         {pushError && (
-          <span className="text-[#e66868] text-xs mt-2 ml-10 font-normal block">
+          <span className="text-[var(--hb-red)] text-xs mt-2 ml-10 font-normal block">
             {pushError}
           </span>
         )}
@@ -125,8 +125,8 @@ export default function NotificationSettings() {
       {/* ======================================================== */}
       {/* EMAIL NOTIFICATIONS                                      */}
       {/* ======================================================== */}
-      <section className="bg-[#25272f] rounded-xl p-6 mb-5 min-w-0">
-        <h2 className="text-[14px] font-semibold uppercase tracking-[1.25px] text-[rgba(255,255,255,0.66)] mb-4">
+      <section className="bg-[var(--hb-bg-100)] rounded-xl p-6 mb-5 min-w-0">
+        <h2 className="text-[14px] font-semibold uppercase tracking-[1.25px] text-[var(--hb-on-bg-secondary)] mb-4">
           Email Notifications
         </h2>
 
@@ -145,17 +145,17 @@ export default function NotificationSettings() {
           </div>
 
           <div className="flex flex-col min-w-0 flex-1">
-            <span className="text-[16px] font-semibold text-white leading-snug break-words">
+            <span className="text-[16px] font-semibold text-[var(--hb-on-bg-primary)] leading-snug break-words">
               Notify me when a session starts
             </span>
-            <span className="text-[14px] font-normal text-[rgba(255,255,255,0.66)] leading-snug mt-1 break-words">
+            <span className="text-[14px] font-normal text-[var(--hb-on-bg-secondary)] leading-snug mt-1 break-words">
               Receive an email when a room you're a member of goes live.
             </span>
           </div>
         </div>
 
         {emailError && (
-          <span className="text-[#e66868] text-xs mt-2 ml-10 font-normal block">
+          <span className="text-[var(--hb-red)] text-xs mt-2 ml-10 font-normal block">
             {emailError}
           </span>
         )}

@@ -205,7 +205,7 @@ export default function RoomPresence({ roomId }) {
     <div className="flex h-full w-full min-w-0 items-center justify-between gap-2">
       <span
         aria-hidden={members.length === 0}
-        className={`min-w-0 truncate whitespace-nowrap text-xs font-medium text-[hsla(0,0%,100%,0.66)] transition-opacity duration-300 md:text-sm ${
+        className={`room-presence-count min-w-0 truncate whitespace-nowrap text-xs font-medium text-[hsla(0,0%,100%,0.66)] transition-opacity duration-300 md:text-sm ${
           members.length > 0 ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >

@@ -146,7 +146,7 @@ function FriendActionMenu({ actions, busy, onAction, onOpen, label }) {
           setOpen(nextOpen)
           if (nextOpen) onOpen?.()
         }}
-        className="w-9 h-9 rounded-full flex items-center justify-center text-white/65 hover:text-[#a888ff] hover:bg-white/[0.08] transition-colors cursor-pointer"
+        className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-purple)] hover:bg-[var(--hb-bg-screen)] transition-colors cursor-pointer"
         ref={triggerRef}
         data-friend-menu-trigger="true"
         aria-label={label}
@@ -155,7 +155,7 @@ function FriendActionMenu({ actions, busy, onAction, onOpen, label }) {
         <MoreVertical className="w-5 h-5" />
       </button>
       {open && (
-        <div ref={actionMenuRef} className="fixed right-0 top-full mt-0 md:absolute md:right-full md:top-1/2 md:-translate-y-1/2 md:mr-2 min-w-40 bg-[#25272f] border border-white/10 rounded-lg shadow-2xl py-1 z-[100] animate-fadeIn">
+        <div ref={actionMenuRef} className="fixed right-0 top-full mt-0 md:absolute md:right-full md:top-1/2 md:-translate-y-1/2 md:mr-2 min-w-40 bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-disabled)] rounded-lg shadow-2xl py-1 z-[100] animate-fadeIn">
           {actions.map((action) => {
             const Icon = action.icon
             return (
@@ -403,7 +403,7 @@ function FriendAvatar({
           src={src}
           alt={name || 'Friend'}
           presenceStatus={presence.available ? presence.status : null}
-          className="w-16 h-16 rounded-full object-cover border border-white/10 shrink-0"
+          className="w-16 h-16 rounded-full object-cover border border-[var(--hb-on-bg-disabled)] shrink-0"
         />
       </button>
       {isOpen && canShowTooltip && createPortal(
@@ -582,17 +582,17 @@ export default function FriendsView() {
   }
 
   return (
-    <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[#17181c] text-white font-lato">
+    <div className="flex h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-[var(--hb-bg-300)] text-[var(--hb-on-bg-primary)] font-lato">
       <AppSidebar />
 
-      <div className="flex-1 flex flex-col min-h-0 md:min-h-screen overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[#17181c]">
-        <header className="hidden md:flex items-center justify-between h-[72px] px-6 bg-[#17181c] z-[150] flex-shrink-0">
-          <h1 className="font-lato font-bold text-[20px] text-white tracking-normal">Friends</h1>
+      <div className="flex-1 flex flex-col min-h-0 md:min-h-screen overflow-hidden md:overflow-visible w-full pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-0 bg-[var(--hb-bg-300)]">
+        <header className="hidden md:flex items-center justify-between h-[72px] px-6 bg-[var(--hb-bg-300)] z-[150] flex-shrink-0">
+          <h1 className="font-lato font-bold text-[20px] text-[var(--hb-on-bg-primary)] tracking-normal">Friends</h1>
           <div className="flex items-center">
             <button
               type="button"
               onClick={handleShare}
-              className="flex items-center h-[38px] px-2.5 text-[#a888ff] hover:text-[#bba2ff] text-[16px] font-semibold rounded-[4px] border border-white/20 hover:border-[#a888ff]/40 focus:border-[#a888ff]/60 focus:outline-none transition-colors cursor-pointer bg-transparent mr-1"
+              className="flex items-center h-[38px] px-2.5 text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] text-[16px] font-semibold rounded-[4px] border border-[var(--hb-on-bg-disabled)] hover:border-[var(--hb-purple)]/40 focus:border-[var(--hb-purple)]/60 focus:outline-none transition-colors cursor-pointer bg-transparent mr-1"
               title="Share invite link"
             >
               {copyFeedback ? (
@@ -607,7 +607,7 @@ export default function FriendsView() {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="mx-1.5 pl-3 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+              className="mx-1.5 pl-3 pr-3.5 h-[38px] bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-6 h-6 mr-0.5" />
               <span>Add Friend</span>
@@ -615,7 +615,7 @@ export default function FriendsView() {
             <Link
               to="/settings/subscription"
               title="Upgrade to Premium"
-              className="mx-1.5 pl-2 pr-3.5 h-[38px] bg-[#a888ff] hover:bg-[#bba2ff] text-black font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
+              className="mx-1.5 pl-2 pr-3.5 h-[38px] bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] text-[var(--hb-on-accent)] font-semibold rounded-[4px] text-[16px] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap"
             >
               <svg className="w-6 h-6 mr-0.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.62L12 2 9.19 8.62 2 9.24l5.45 4.73L5.82 21 12 17.27z" />
@@ -625,13 +625,13 @@ export default function FriendsView() {
           </div>
         </header>
 
-        <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[#212328] flex-shrink-0">
-          <h1 className="font-sans font-semibold text-[20px] text-white">Friends</h1>
+        <header className="flex md:hidden items-center justify-between h-14 px-4 bg-[var(--hb-bg-200)] flex-shrink-0">
+          <h1 className="font-sans font-semibold text-[20px] text-[var(--hb-on-bg-primary)]">Friends</h1>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="flex items-center gap-1.5 text-[#a888ff] font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1.5 text-[var(--hb-purple)] font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-6 h-6" />
               <span>Add Friend</span>
@@ -640,14 +640,14 @@ export default function FriendsView() {
               type="button"
               onClick={runRefresh}
               disabled={refreshing}
-              className="w-9 h-9 flex items-center justify-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-9 h-9 flex items-center justify-center bg-transparent border-0 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] disabled:opacity-50 transition-colors cursor-pointer"
               aria-label="Refresh friends"
               title="Refresh"
             >
               <svg
                 className={`w-7 h-7 fill-current ${
                   refreshing
-                    ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out'
+                    ? 'rotate-[720deg] text-[var(--hb-purple)] transition-transform duration-[600ms] ease-out'
                     : 'transition-transform duration-[600ms]'
                 }`}
                 viewBox="0 0 24 24"
@@ -659,7 +659,7 @@ export default function FriendsView() {
             <button
               type="button"
               onClick={handleShare}
-              className="p-1 text-[#a888ff] transition-colors cursor-pointer"
+              className="p-1 text-[var(--hb-purple)] transition-colors cursor-pointer"
               title="Share"
               aria-label="Share"
             >
@@ -681,20 +681,20 @@ export default function FriendsView() {
           </div>
         )}
 
-        <div className="flex-shrink-0 bg-[#212328] md:bg-transparent">
+        <div className="flex-shrink-0 bg-[var(--hb-bg-200)] md:bg-transparent">
           <div className="mx-auto w-full max-w-4xl">
             <div className="flex w-full items-stretch">
-              <div className="flex w-full md:max-w-xl border-b border-white/[0.08]">
+              <div className="flex w-full md:max-w-xl border-b border-[var(--hb-on-bg-highlight)]">
                 <button
                   type="button"
                   onClick={() => {
                     setTooltipOpenId(null)
                     setActiveTab('all')
                   }}
-                  className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'all' ? 'text-[#a888ff]' : 'text-white/60 hover:text-white/80'}`}
+                  className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'all' ? 'text-[var(--hb-purple)]' : 'text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)]'}`}
                 >
                   All Friends ({friends.length})
-                  {activeTab === 'all' && <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[#a888ff]" />}
+                  {activeTab === 'all' && <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[var(--hb-purple)]" />}
                 </button>
                 <button
                   type="button"
@@ -702,24 +702,24 @@ export default function FriendsView() {
                     setTooltipOpenId(null)
                     setActiveTab('pending')
                   }}
-                  className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'pending' ? 'text-[#a888ff]' : 'text-white/60 hover:text-white/80'}`}
+                  className={`relative flex w-1/2 items-center justify-center whitespace-nowrap px-2 py-6 text-base sm:text-lg font-semibold transition-colors cursor-pointer ${activeTab === 'pending' ? 'text-[var(--hb-purple)]' : 'text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)]'}`}
                 >
                   Pending ({pendingCount})
-                  {activeTab === 'pending' && <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[#a888ff]" />}
+                  {activeTab === 'pending' && <div className="absolute bottom-0 inset-x-0 h-0.5 bg-[var(--hb-purple)]" />}
                 </button>
               </div>
               <button
                 type="button"
                 onClick={runRefresh}
                 disabled={refreshing}
-                className="hidden md:flex ml-auto w-10 h-10 items-center justify-center self-center bg-transparent border-0 text-[hsla(0,0%,100%,0.66)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+                className="hidden md:flex ml-auto w-10 h-10 items-center justify-center self-center bg-transparent border-0 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] disabled:opacity-50 transition-colors cursor-pointer"
                 aria-label="Refresh friends"
                 title="Refresh"
               >
                 <svg
                   className={`w-7 h-7 fill-current ${
                     refreshing
-                      ? 'rotate-[720deg] text-[#a888ff] transition-transform duration-[600ms] ease-out'
+                      ? 'rotate-[720deg] text-[var(--hb-purple)] transition-transform duration-[600ms] ease-out'
                       : 'transition-transform duration-[600ms]'
                   }`}
                   viewBox="0 0 24 24"
@@ -736,18 +736,18 @@ export default function FriendsView() {
           <div className="w-full max-w-4xl">
             {activeTab === 'all' && (
               loading ? (
-                <div className="flex items-center justify-center py-12 text-white/50" aria-label="Loading friends">
+                <div className="flex items-center justify-center py-12 text-[var(--hb-on-bg-tertiary)]" aria-label="Loading friends">
                   <LoaderCircle className="w-6 h-6 animate-spin" />
                 </div>
               ) : friends.length === 0 ? (
                 <div className="max-w-md w-full mx-auto flex flex-col items-center text-center px-4 pt-10 sm:pt-14">
-                  <h2 className="text-white text-base sm:text-lg font-semibold mb-6 max-w-xs sm:max-w-sm leading-snug">
+                  <h2 className="text-[var(--hb-on-bg-primary)] text-base sm:text-lg font-semibold mb-6 max-w-xs sm:max-w-sm leading-snug">
                     Add your friends to make inviting and joining rooms easier!
                   </h2>
                   <button
                     type="button"
                     onClick={() => setShowAddModal(true)}
-                    className="bg-[#a888ff] hover:bg-[#956fff] active:translate-y-[1px] text-black font-semibold px-5 py-2.5 rounded-md text-sm flex items-center gap-2 transition-all shadow-md cursor-pointer"
+                    className="bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-darken)] active:translate-y-[1px] text-[var(--hb-on-accent)] font-semibold px-5 py-2.5 rounded-md text-sm flex items-center gap-2 transition-all shadow-md cursor-pointer"
                   >
                     <UserRoundPlus className="w-4 h-4" />
                     <span>Add Friend</span>
@@ -756,7 +756,7 @@ export default function FriendsView() {
               ) : (
                 <div className="w-full grid gap-2">
                   {friends.map((friend) => (
-                    <div key={friend.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                    <div key={friend.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-[var(--hb-on-bg-highlight)] transition-colors">
                       <FriendAvatar
                         uid={friend.id}
                         rowId={`friend-${friend.id}`}
@@ -766,7 +766,7 @@ export default function FriendsView() {
                         onTooltipOpen={setTooltipOpenId}
                         onTooltipClose={closeFriendTooltip}
                       />
-                      <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">
+                      <span data-friend-name="true" className="text-[var(--hb-on-bg-primary)] font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">
                         {friend.friendUsername || friend.friendName}
                       </span>
                       <FriendActionMenu
@@ -774,7 +774,7 @@ export default function FriendsView() {
                         onOpen={() => setTooltipOpenId(null)}
                         busy={busyAction === `friend:${friend.id}`}
                         actions={[
-                          { label: 'Remove friend', icon: UserRoundMinus, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('friend', friend.id, () => removeFriend(friend.id), 'Friend removed') },
+                          { label: 'Remove friend', icon: UserRoundMinus, tone: 'text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)]', onClick: actionFor('friend', friend.id, () => removeFriend(friend.id), 'Friend removed') },
                         ]}
                         onAction={(action) => action()}
                       />
@@ -786,21 +786,21 @@ export default function FriendsView() {
 
             {activeTab === 'pending' && (
               loading ? (
-                <div className="flex items-center justify-center py-12 text-white/50" aria-label="Loading friends">
+                <div className="flex items-center justify-center py-12 text-[var(--hb-on-bg-tertiary)]" aria-label="Loading friends">
                   <LoaderCircle className="w-6 h-6 animate-spin" />
                 </div>
               ) : pendingCount === 0 ? (
                 <div className="w-full pt-10 text-center">
-                  <p className="text-lg sm:text-xl leading-normal text-white/60">No pending friend requests.</p>
+                  <p className="text-lg sm:text-xl leading-normal text-[var(--hb-on-bg-secondary)]">No pending friend requests.</p>
                 </div>
               ) : (
                 <div className="w-full flex flex-col gap-7">
                   {outgoing.length > 0 && (
                     <section aria-label="Outgoing friend requests">
-                      <h2 className="text-white/65 text-sm font-semibold tracking-wide mb-3">OUTGOING</h2>
+                      <h2 className="text-[var(--hb-on-bg-secondary)] text-sm font-semibold tracking-wide mb-3">OUTGOING</h2>
                       <div className="grid gap-1">
                         {outgoing.map((request) => (
-                          <div key={request.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                          <div key={request.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-[var(--hb-on-bg-highlight)] transition-colors">
                             <FriendAvatar
                               uid={request.id}
                               rowId={`outgoing-${request.id}`}
@@ -811,17 +811,17 @@ export default function FriendsView() {
                               onTooltipClose={closeFriendTooltip}
                             />
                             <div className="min-w-0 flex-1">
-                              <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl block truncate">{request.toUsername || request.toName}</span>
-                              {request.status === 'rejected' && <span data-friend-subtext="true" className="text-white/50 text-xs">Rejected</span>}
+                              <span data-friend-name="true" className="text-[var(--hb-on-bg-primary)] font-semibold text-lg md:text-xl block truncate">{request.toUsername || request.toName}</span>
+                              {request.status === 'rejected' && <span data-friend-subtext="true" className="text-[var(--hb-on-bg-tertiary)] text-xs">Rejected</span>}
                             </div>
                             <FriendActionMenu
                               label={`Options for ${request.toUsername || request.toName}`}
                               onOpen={() => setTooltipOpenId(null)}
                               busy={busyAction === `outgoing:${request.id}`}
                               actions={request.status === 'rejected' ? [
-                                { label: 'Dismiss', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('outgoing', request.id, () => dismissRejected(request.id), '') },
+                                { label: 'Dismiss', icon: X, tone: 'text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)]', onClick: actionFor('outgoing', request.id, () => dismissRejected(request.id), '') },
                               ] : [
-                                { label: 'Cancel request', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('outgoing', request.id, () => cancelRequest(request.id), '') },
+                                { label: 'Cancel request', icon: X, tone: 'text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)]', onClick: actionFor('outgoing', request.id, () => cancelRequest(request.id), '') },
                               ]}
                               onAction={(action) => action()}
                             />
@@ -833,10 +833,10 @@ export default function FriendsView() {
 
                   {incoming.length > 0 && (
                     <section aria-label="Incoming friend requests">
-                      <h2 className="text-white/65 text-sm font-semibold tracking-wide mb-3">INCOMING</h2>
+                      <h2 className="text-[var(--hb-on-bg-secondary)] text-sm font-semibold tracking-wide mb-3">INCOMING</h2>
                       <div className="grid gap-1">
                         {incoming.map((request) => (
-                          <div key={request.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-white/[0.035] transition-colors">
+                          <div key={request.id} data-friend-row="true" className="w-full flex items-center gap-4 px-3 py-3 rounded-lg hover:bg-[var(--hb-on-bg-highlight)] transition-colors">
                             <FriendAvatar
                               uid={request.id}
                               rowId={`incoming-${request.id}`}
@@ -846,14 +846,14 @@ export default function FriendsView() {
                               onTooltipOpen={setTooltipOpenId}
                               onTooltipClose={closeFriendTooltip}
                             />
-                            <span data-friend-name="true" className="text-white font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">{request.fromUsername || request.fromName}</span>
+                            <span data-friend-name="true" className="text-[var(--hb-on-bg-primary)] font-semibold text-lg md:text-xl min-w-0 flex-1 truncate">{request.fromUsername || request.fromName}</span>
                             <FriendActionMenu
                               label={`Options for ${request.fromUsername || request.fromName}`}
                               onOpen={() => setTooltipOpenId(null)}
                               busy={busyAction === `incoming:${request.id}`}
                               actions={[
-                                { label: 'Accept', icon: Check, tone: 'text-[#45d65c] hover:bg-white/[0.06]', onClick: actionFor('incoming', request.id, () => acceptRequest(request.id), 'Friend request accepted') },
-                                { label: 'Reject', icon: X, tone: 'text-[#ff575f] hover:bg-white/[0.06]', onClick: actionFor('incoming', request.id, () => rejectRequest(request.id), '') },
+                                { label: 'Accept', icon: Check, tone: 'text-[var(--hb-green)] hover:bg-[var(--hb-bg-screen)]', onClick: actionFor('incoming', request.id, () => acceptRequest(request.id), 'Friend request accepted') },
+                                { label: 'Reject', icon: X, tone: 'text-[var(--hb-red)] hover:bg-[var(--hb-bg-screen)]', onClick: actionFor('incoming', request.id, () => rejectRequest(request.id), '') },
                               ]}
                               onAction={(action) => action()}
                             />
@@ -877,7 +877,7 @@ export default function FriendsView() {
           }}
         >
           <div
-            className="bg-[#25272f] rounded-lg p-6 max-w-lg w-full shadow-2xl relative animate-in fade-in zoom-in-95 duration-150"
+            className="bg-[var(--hb-bg-100)] border border-[var(--hb-on-bg-disabled)] rounded-lg p-6 max-w-lg w-full shadow-2xl relative animate-in fade-in zoom-in-95 duration-150"
             role="dialog"
             aria-modal="true"
             aria-labelledby="add-friend-title"
@@ -886,14 +886,14 @@ export default function FriendsView() {
             <button
               type="button"
               onClick={() => setShowAddModal(false)}
-              className="absolute top-4 right-4 text-white/60 hover:text-white p-1 rounded transition-colors cursor-pointer"
+              className="absolute top-4 right-4 text-[var(--hb-on-bg-secondary)] hover:text-[var(--hb-on-bg-primary)] p-1 rounded transition-colors cursor-pointer"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
             </button>
-            <h2 id="add-friend-title" className="text-xl font-semibold text-white mb-4 pr-8">Add Friend</h2>
+            <h2 id="add-friend-title" className="text-xl font-semibold text-[var(--hb-on-bg-primary)] mb-4 pr-8">Add Friend</h2>
             <form onSubmit={handleSendFriendRequest}>
-              <label htmlFor="friend-input" className="block text-sm font-semibold text-white/70 mb-2 tracking-wide">
+              <label htmlFor="friend-input" className="block text-sm font-semibold text-[var(--hb-on-bg-secondary)] mb-2 tracking-wide">
                 ENTER YOUR FRIEND&apos;S USERNAME
               </label>
               <input
@@ -902,7 +902,7 @@ export default function FriendsView() {
                 value={friendUsername}
                 onChange={(event) => setFriendUsername(event.target.value)}
                 placeholder="DekDek#9999"
-                className="w-full bg-white/[0.08] border border-white/15 focus:border-[#a888ff] focus:ring-1 focus:ring-[#a888ff] rounded px-3 py-3 text-base text-white placeholder-white/40 outline-none transition-all"
+                className="w-full bg-[var(--hb-bg-screen)] border border-[var(--hb-on-bg-disabled)] focus:border-[var(--hb-purple)] focus:ring-1 focus:ring-[var(--hb-purple)] rounded px-3 py-3 text-base text-[var(--hb-on-bg-primary)] placeholder-[var(--hb-on-bg-tertiary)] outline-none transition-all"
                 autoFocus
                 autoComplete="off"
               />
@@ -910,14 +910,14 @@ export default function FriendsView() {
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="text-[#a888ff] hover:text-[#c0aaff] font-semibold text-sm transition-colors cursor-pointer px-1 py-2"
+                  className="text-[var(--hb-purple)] hover:text-[var(--hb-purple-lighten)] font-semibold text-sm transition-colors cursor-pointer px-1 py-2"
                 >
                   Close
                 </button>
                 <button
                   type="submit"
                   disabled={!friendUsername.trim() || isSubmitting}
-                  className="bg-[#a888ff] hover:bg-[#b89fff] disabled:opacity-50 disabled:cursor-not-allowed text-black font-semibold px-4 py-2.5 rounded text-sm transition-all cursor-pointer flex items-center gap-2"
+                  className="bg-[var(--hb-purple)] hover:bg-[var(--hb-purple-lighten)] disabled:opacity-50 disabled:cursor-not-allowed text-[var(--hb-on-accent)] font-semibold px-4 py-2.5 rounded text-sm transition-all cursor-pointer flex items-center gap-2"
                 >
                   {isSubmitting && <LoaderCircle className="w-4 h-4 animate-spin" />}
                   <span>{isSubmitting ? 'Sending...' : 'Send Request'}</span>
@@ -930,7 +930,7 @@ export default function FriendsView() {
 
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[1200] w-[min(500px,calc(100vw-2rem))] rounded-md px-4 py-4 shadow-xl flex items-start gap-3 animate-fadeIn ${toast.type === 'success' ? 'bg-[#4dcc57] text-black' : 'bg-[#e85b63] text-white'}`}
+          className={`fixed top-4 right-4 z-[1200] w-[min(500px,calc(100vw-2rem))] rounded-md px-4 py-4 shadow-xl flex items-start gap-3 animate-fadeIn ${toast.type === 'success' ? 'bg-[var(--hb-green)] text-[var(--hb-on-accent)]' : 'bg-[var(--hb-red)] text-white'}`}
           role="status"
           aria-live="polite"
         >

@@ -32,13 +32,13 @@ export default function MediaPermissionsDialog({ isOpen, onClose, onRetry, kind 
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="permission-dialog-title"
-        className="relative w-[calc(100vw-32px)] max-w-[480px] rounded-[4px] bg-[#25272f] p-6 font-lato text-white shadow-2xl"
+        className="relative w-[calc(100vw-32px)] max-w-[480px] rounded-[4px] bg-[var(--hb-bg-100)] p-6 font-lato text-[var(--hb-on-bg-primary)] shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded text-white/60 transition-colors hover:bg-white/[0.08] hover:text-white"
+          className="absolute right-4 top-4 flex h-8 w-8 cursor-pointer items-center justify-center rounded text-[var(--hb-on-bg-secondary)] transition-colors hover:bg-[var(--hb-bg-screen)] hover:text-[var(--hb-on-bg-primary)]"
           aria-label="Close dialog"
           title="Close"
         >
@@ -46,30 +46,30 @@ export default function MediaPermissionsDialog({ isOpen, onClose, onRetry, kind 
         </button>
 
         <div className="mb-4 flex items-center gap-3 pr-8">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e66868]/20 text-[#e66868]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--hb-red)]/20 text-[var(--hb-red)]">
             {isVideo ? <Camera className="h-5 w-5" /> : isAudio ? <Mic className="h-5 w-5" /> : <AlertCircle className="h-6 w-6" />}
           </div>
           <div>
-            <h2 id="permission-dialog-title" className="text-[19px] font-bold leading-tight text-white">
+            <h2 id="permission-dialog-title" className="text-[19px] font-bold leading-tight text-[var(--hb-on-bg-primary)]">
               {title}
             </h2>
-            <p className="mt-0.5 text-xs text-[hsla(0,0%,100%,0.66)]">
+            <p className="mt-0.5 text-xs text-[var(--hb-on-bg-secondary)]">
               Your browser is preventing access to your {isVideo ? 'camera' : isAudio ? 'microphone' : 'devices'}.
             </p>
           </div>
         </div>
 
-        <div className="space-y-3 rounded bg-[#1c1e24] p-3.5 text-[13px] leading-relaxed text-[hsla(0,0%,100%,0.82)] border border-white/5">
-          <p className="font-semibold text-white text-sm">How to unblock in your browser:</p>
-          <ol className="list-decimal pl-4 space-y-1.5 text-white/75">
+        <div className="space-y-3 rounded bg-[var(--hb-bg-200)] p-3.5 text-[13px] leading-relaxed text-[var(--hb-on-bg-primary)] border border-[var(--hb-on-bg-highlight)]">
+          <p className="font-semibold text-[var(--hb-on-bg-primary)] text-sm">How to unblock in your browser:</p>
+          <ol className="list-decimal pl-4 space-y-1.5 text-[var(--hb-on-bg-secondary)]">
             <li>
-              Look at the left side of your browser address bar and click the <strong className="text-white">View site info</strong> or <strong className="text-white">padlock / sliders</strong> icon.
+              Look at the left side of your browser address bar and click the <strong className="text-[var(--hb-on-bg-primary)]">View site info</strong> or <strong className="text-[var(--hb-on-bg-primary)]">padlock / sliders</strong> icon.
             </li>
             <li>
-              Find <strong className="text-white">{isVideo ? 'Camera' : isAudio ? 'Microphone' : 'Camera and Microphone'}</strong> in the site permissions.
+              Find <strong className="text-[var(--hb-on-bg-primary)]">{isVideo ? 'Camera' : isAudio ? 'Microphone' : 'Camera and Microphone'}</strong> in the site permissions.
             </li>
             <li>
-              Switch the permission toggle to <span className="text-[#57c95c] font-semibold">Allow</span>.
+              Switch the permission toggle to <span className="text-[var(--hb-green)] font-semibold">Allow</span>.
             </li>
             <li>
               If you are on macOS or Windows, make sure system-level camera/microphone privacy permissions are also granted to your browser.
@@ -81,7 +81,7 @@ export default function MediaPermissionsDialog({ isOpen, onClose, onRetry, kind 
           <button
             type="button"
             onClick={onClose}
-            className="h-[38px] cursor-pointer rounded-[4px] border border-white/20 bg-transparent px-5 text-[14px] font-semibold text-white transition-colors hover:bg-white/[0.08]"
+            className="h-[38px] cursor-pointer rounded-[4px] border border-[var(--hb-on-bg-disabled)] bg-transparent px-5 text-[14px] font-semibold text-[var(--hb-on-bg-primary)] transition-colors hover:bg-[var(--hb-bg-screen)]"
           >
             Cancel
           </button>
@@ -92,7 +92,7 @@ export default function MediaPermissionsDialog({ isOpen, onClose, onRetry, kind 
                 onClose()
                 onRetry()
               }}
-              className="flex h-[38px] cursor-pointer items-center justify-center rounded-[4px] border-none bg-[#a888ff] px-6 text-[14px] font-semibold text-black transition-colors hover:bg-[#bba2ff]"
+              className="flex h-[38px] cursor-pointer items-center justify-center rounded-[4px] border-none bg-[var(--hb-purple)] px-6 text-[14px] font-semibold text-[var(--hb-on-accent)] transition-colors hover:bg-[var(--hb-purple-lighten)]"
             >
               Try again
             </button>

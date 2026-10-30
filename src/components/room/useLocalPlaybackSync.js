@@ -47,7 +47,7 @@ function isTypingTarget(target) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
-export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, onVideoStatus }) {
+export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, onVideoStatus, onPlaybackReset }) {
   const [roomFile, setRoomFile] = useState(null)
   const [memberMatchStatus, setMemberMatchStatus] = useState({})
   const [roomSpeed, setRoomSpeed] = useState(1)
@@ -71,8 +71,10 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
   const arrowSkipRef = useRef({ delta: 0, timer: null })
   const onToastRef = useRef(onToast)
   const onVideoStatusRef = useRef(onVideoStatus)
+  const onPlaybackResetRef = useRef(onPlaybackReset)
   onToastRef.current = onToast
   onVideoStatusRef.current = onVideoStatus
+  onPlaybackResetRef.current = onPlaybackReset
 
   const setVideoStatus = useCallback((status) => {
     if (videoStatusRef.current === status) return
@@ -80,6 +82,37 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
     setVideoStatusState(status)
     onVideoStatusRef.current?.(status)
   }, [])
+
+  const resetPlaybackState = useCallback(() => {
+    serverStateRef.current = null
+    roomFileRef.current = null
+    localFileRef.current = null
+    myStatusRef.current = 'pending'
+    hadSyncRef.current = false
+    nudgingRef.current = false
+    scrubbingRef.current = false
+    if (arrowSkipRef.current.timer) clearTimeout(arrowSkipRef.current.timer)
+    arrowSkipRef.current = { delta: 0, timer: null }
+    if (overlayTimerRef.current) {
+      clearTimeout(overlayTimerRef.current)
+      overlayTimerRef.current = null
+    }
+
+    const video = videoRef.current
+    if (video) {
+      video.pause()
+      video.currentTime = 0
+      video.playbackRate = 1
+    }
+
+    setRoomFile(null)
+    setMemberMatchStatus({})
+    setRoomSpeed(1)
+    setOverlay(null)
+    setTapToJoin(false)
+    setVideoStatus('idle')
+    onPlaybackResetRef.current?.()
+  }, [setVideoStatus])
 
   const showPlaybackToast = useCallback((type, title, message) => {
     onToastRef.current?.({ type, title, message })
@@ -119,7 +152,7 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
 
   const applyRemoteState = useCallback((state) => {
     if (!state?.file) {
-      serverStateRef.current = state
+      serverStateRef.current = state || null
       return
     }
     serverStateRef.current = state
@@ -180,6 +213,10 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
   }, [user?.uid])
 
   const handlePlaybackState = useCallback((payload) => {
+    if (!payload?.file) {
+      resetPlaybackState()
+      return
+    }
     const previous = serverStateRef.current
     const remoteChange = describeRemoteChange(previous, payload)
     if (remoteChange) {
@@ -195,10 +232,14 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
       else showOverlay(remoteChange, { type: 'text' })
     }
     applyRemoteState(payload)
-  }, [applyRemoteState, describeRemoteChange, showOverlay])
+  }, [applyRemoteState, describeRemoteChange, resetPlaybackState, showOverlay])
 
   const handleFileState = useCallback((payload) => {
     const file = payload.file || null
+    if (!file) {
+      resetPlaybackState()
+      return
+    }
     const matches = payload.matches || {}
     const previousFile = roomFileRef.current
     const myUid = user?.uid
@@ -238,11 +279,15 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
       showPlaybackToast('error', 'Your file doesn\u2019t match the one playing', 'Check the file name and type.')
       setVideoStatus('idle')
     }
-  }, [applyRemoteState, setVideoStatus, showPlaybackToast, user?.uid])
+  }, [applyRemoteState, resetPlaybackState, setVideoStatus, showPlaybackToast, user?.uid])
 
   const resendLocalFileAfterRejoin = useCallback(async (fileInfo) => {
     try {
-      const response = await selectRoomFile(fileInfo)
+      const response = await selectRoomFile(fileInfo, {
+        roomCode,
+        uid: user?.uid,
+        sessionOwner: playbackSocketOwnerRef.current,
+      })
       if (response?.playback) applyRemoteState(response.playback)
     } catch (error) {
       if (error?.code === 'rate-limit' && Number.isFinite(error.retryAfterMs)) {
@@ -253,7 +298,7 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
       }
       showPlaybackError(error)
     }
-  }, [applyRemoteState, showPlaybackError])
+  }, [applyRemoteState, roomCode, showPlaybackError, user?.uid])
 
   // Connection lifecycle: join, clock sync, reconnect statuses, state reset.
   useEffect(() => {
@@ -266,22 +311,19 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
         if (state === 'reconnecting' && hadSyncRef.current) setVideoStatus('reconnecting')
       },
       onJoined: ({ file, playback, matches }) => {
+        const hadPreviousSync = hadSyncRef.current
+        serverStateRef.current = playback || null
         if (playback) {
-          serverStateRef.current = playback
           setRoomSpeed(Number(playback.speed) || 1)
         }
         if (file) {
           handleFileState({ file, matches: matches || {} })
         } else {
-          setRoomFile(null)
-          roomFileRef.current = null
-          setMemberMatchStatus(matches || {})
+          resetPlaybackState()
         }
         if (!file) {
-          if (hadSyncRef.current) {
-            hadSyncRef.current = false
+          if (hadPreviousSync) {
             showPlaybackToast('error', 'Playback was reset', 'The server lost the room playback state. Someone can start it again.')
-            setVideoStatus('idle')
           }
           return
         }
@@ -308,7 +350,7 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
         setVideoStatus('idle')
       },
     })
-  }, [enabled, user, roomCode, handleFileState, handlePlaybackState, resendLocalFileAfterRejoin, setVideoStatus, showPlaybackError])
+  }, [enabled, user, roomCode, handleFileState, handlePlaybackState, resetPlaybackState, resendLocalFileAfterRejoin, setVideoStatus, showPlaybackError, showPlaybackToast])
 
   // Drift correction while playing.
   useEffect(() => {
@@ -506,14 +548,18 @@ export function useLocalPlaybackSync({ user, roomCode, enabled = true, onToast, 
 
   const sendSelect = useCallback(async (fileInfo, { silent = false } = {}) => {
     try {
-      const response = await selectRoomFile(fileInfo)
+      const response = await selectRoomFile(fileInfo, {
+        roomCode,
+        uid: user?.uid,
+        sessionOwner: playbackSocketOwnerRef.current,
+      })
       if (response?.playback) applyRemoteState(response.playback)
       return { ok: true, matched: Boolean(response?.matched) }
     } catch (error) {
       if (!silent) showPlaybackError(error)
       return { ok: false, matched: false }
     }
-  }, [applyRemoteState, showPlaybackError])
+  }, [applyRemoteState, roomCode, showPlaybackError, user?.uid])
 
   // Keyboard shortcuts (VLC style). Personal: F, M. Synced: arrows, Space, Backspace, +, -.
   useEffect(() => {

@@ -200,6 +200,34 @@ function channelOf(code) {
 
 export function createPlaybackServer({ io, realtimeDatabase, log = console.error }) {
   const rooms = new Map()
+  const publishFileState = (room) => {
+    room.io.to(channelOf(room.code)).emit('file:state', {
+      file: filePayloadOf(room),
+      matches: matchesOf(room),
+      updatedByUid: room.updatedByUid,
+      updatedByName: room.updatedByName,
+      serverTimeMs: Date.now(),
+    })
+  }
+  const clearRoomPlaybackState = (room) => {
+    const hadState = Boolean(room.file)
+      || room.playing
+      || room.position !== 0
+      || room.speed !== 1
+      || room.updatedAt !== 0
+      || room.updatedByUid !== null
+      || room.updatedByName !== null
+      || room.matchStatusByUid.size > 0
+    room.file = null
+    room.playing = false
+    room.position = 0
+    room.speed = 1
+    room.updatedAt = 0
+    room.updatedByUid = null
+    room.updatedByName = null
+    room.matchStatusByUid.clear()
+    return hadState
+  }
 
   // Lives inside this closure because the member-list callback must reach
   // removePlaybackSocket and the room map when a member disappears.
@@ -208,6 +236,9 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
     const reference = realtimeDatabase.ref(`roomMembers/${room.code}`)
     const onValue = (snapshot) => {
       room.memberSnapshot = snapshot.val() || {}
+      if (Object.keys(room.memberSnapshot).length === 0 && clearRoomPlaybackState(room)) {
+        publishFileState(room)
+      }
       for (const [uid, memberSocket] of room.socketsByUid) {
         if (hasMember(room.memberSnapshot, uid)) {
           clearPresenceDisconnectTimers(room, uid)
@@ -258,12 +289,7 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
       if (stale && room.file && room.socketsByUid.size > 0) {
         const hasMatchedMember = Array.from(room.matchStatusByUid.values()).some((s) => s === 'matched')
         if (!hasMatchedMember) {
-          room.file = null
-          room.playing = false
-          room.position = 0
-          room.updatedAt = Date.now()
-          room.updatedByUid = null
-          room.updatedByName = null
+          clearRoomPlaybackState(room)
         }
         publishFileState(room)
       }
@@ -385,16 +411,6 @@ export function createPlaybackServer({ io, realtimeDatabase, log = console.error
   const publishPlaybackState = (room) => {
     room.io.to(channelOf(room.code)).emit('playback:state', {
       ...playbackPayloadOf(room),
-      serverTimeMs: Date.now(),
-    })
-  }
-
-  const publishFileState = (room) => {
-    room.io.to(channelOf(room.code)).emit('file:state', {
-      file: filePayloadOf(room),
-      matches: matchesOf(room),
-      updatedByUid: room.updatedByUid,
-      updatedByName: room.updatedByName,
       serverTimeMs: Date.now(),
     })
   }

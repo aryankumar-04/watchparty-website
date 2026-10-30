@@ -1240,6 +1240,17 @@ export default function RoomView() {
   const mediaUrlRef = useRef(null)
   const resizeRef = useRef(null)
 
+  const clearPlaybackMedia = useCallback(() => {
+    const currentMediaUrl = mediaUrlRef.current
+    mediaUrlRef.current = null
+    if (currentMediaUrl) URL.revokeObjectURL(currentMediaUrl)
+    if (replaceCandidate?.url && replaceCandidate.url !== currentMediaUrl) {
+      URL.revokeObjectURL(replaceCandidate.url)
+    }
+    setReplaceCandidate(null)
+    setUploadedMedia(null)
+  }, [replaceCandidate])
+
   const handleVideoStatus = useCallback((status) => {
     setVideoPill(status === 'idle' ? null : status)
   }, [])
@@ -1249,6 +1260,7 @@ export default function RoomView() {
     enabled: presenceReady && readyRoomKey === roomKey,
     onToast: setRoomToast,
     onVideoStatus: handleVideoStatus,
+    onPlaybackReset: clearPlaybackMedia,
   })
 
   const openMediaPicker = () => uploadInputRef.current?.click()
@@ -1338,7 +1350,10 @@ export default function RoomView() {
     }
     try {
       await confirmMediaSelection({ file, url, name: file.name, extension })
-    } catch { /* The failure toast was already routed by the sync engine. */ }
+    } catch {
+      // The failure toast was already routed by the sync engine.
+      return
+    }
     void attachVideoMetadata({ url, name: file.name, extension })
   }
 

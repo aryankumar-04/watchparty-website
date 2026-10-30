@@ -29,6 +29,7 @@ const RATE_LIMIT_ERROR_MESSAGES = {
 
 let sharedSession = null
 let pendingDisconnectTimer = null
+const pendingSessionWaiters = new Set()
 
 function makePlaybackError(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra })
@@ -54,6 +55,85 @@ function reportError(session, error) {
   if (!session.active || session.lastReportedError === error.message) return
   session.lastReportedError = error.message
   try { session.callbacks.onError?.(error) } catch { /* Consumer errors do not affect the socket. */ }
+}
+
+function settleJoinWaiters(session, error = null) {
+  if (!session?.joinWaiters?.size) return
+  const waiters = Array.from(session.joinWaiters)
+  session.joinWaiters.clear()
+  for (const waiter of waiters) {
+    clearTimeout(waiter.timer)
+    if (error) waiter.reject(error)
+    else waiter.resolve()
+  }
+}
+
+function matchesExpectedSession(session, expectedSession) {
+  return Boolean(
+    session?.active &&
+    session.roomCode === expectedSession?.roomCode &&
+    session.uid === expectedSession?.uid &&
+    session.sessionOwner === expectedSession?.sessionOwner
+  )
+}
+
+function findExpectedSession(expectedSession) {
+  return matchesExpectedSession(sharedSession, expectedSession) ? sharedSession : null
+}
+
+function settleSessionCreationWaiters(session) {
+  for (const waiter of Array.from(pendingSessionWaiters)) {
+    if (!matchesExpectedSession(session, waiter.expectedSession)) continue
+    pendingSessionWaiters.delete(waiter)
+    clearTimeout(waiter.timer)
+    waiter.resolve(session)
+  }
+}
+
+function waitForSessionCreation(expectedSession, timeoutMs) {
+  const existing = findExpectedSession(expectedSession)
+  if (existing) return Promise.resolve(existing)
+
+  return new Promise((resolve, reject) => {
+    const waiter = { expectedSession, resolve, reject, timer: null }
+    waiter.timer = setTimeout(() => {
+      pendingSessionWaiters.delete(waiter)
+      reject(makePlaybackError('network/timeout', 'The playback connection could not be established.'))
+    }, timeoutMs)
+    pendingSessionWaiters.add(waiter)
+    const appeared = findExpectedSession(expectedSession)
+    if (appeared) {
+      pendingSessionWaiters.delete(waiter)
+      clearTimeout(waiter.timer)
+      resolve(appeared)
+    }
+  })
+}
+
+function waitForJoinedSession(session, timeoutMs) {
+  if (session?.active && session.joined && session.socket?.connected) return Promise.resolve()
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.reject(makePlaybackError('network/offline', 'No internet connection. The playback action was not sent.'))
+  }
+  if (!session?.active) {
+    return Promise.reject(makePlaybackError('server-reconnecting', 'The video connection is reconnecting.'))
+  }
+
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, reject, timer: null }
+    waiter.timer = setTimeout(() => {
+      session.joinWaiters.delete(waiter)
+      reject(makePlaybackError('network/timeout', 'The playback connection could not be established.'))
+    }, timeoutMs)
+    session.joinWaiters.add(waiter)
+    if (session.active && session.joined && session.socket?.connected) {
+      settleJoinWaiters(session)
+    }
+  })
+}
+
+function isSessionJoined(session) {
+  return Boolean(sharedSession === session && session?.active && session.joined && session.socket?.connected)
 }
 
 async function takeClockSample(session) {
@@ -144,10 +224,12 @@ function attemptJoin(session) {
       }
       session.joined = false
       session.callbacks.onState?.('error')
-      reportError(session, makePlaybackError(
+      const joinError = makePlaybackError(
         code,
         response?.message || 'The playback connection could not be established.',
-      ))
+      )
+      settleJoinWaiters(session, joinError)
+      reportError(session, joinError)
       return
     }
     clearSessionTimers(session)
@@ -155,6 +237,7 @@ function attemptJoin(session) {
     session.presenceRetryCount = 0
     session.joined = true
     session.lastReportedError = null
+    settleJoinWaiters(session)
     session.callbacks.onJoined?.({
       file: response.file || null,
       matches: response.matches || {},
@@ -202,7 +285,9 @@ function addSocketListeners(session) {
           return
         }
         session.callbacks.onState?.('error')
-        reportError(session, makePlaybackError('token_invalid', cause?.data?.reason || 'Your sign-in token is invalid.'))
+        const tokenError = makePlaybackError('token_invalid', cause?.data?.reason || 'Your sign-in token is invalid.')
+        settleJoinWaiters(session, tokenError)
+        reportError(session, tokenError)
         return
       }
       session.callbacks.onState?.('connecting')
@@ -228,6 +313,10 @@ function addSocketListeners(session) {
       if (!session.active) return
       session.joined = false
       session.callbacks.onState?.('error')
+      settleJoinWaiters(session, makePlaybackError(
+        payload?.code || 'not_a_member',
+        payload?.message || 'You are no longer recognized as a member of this room.',
+      ))
       try { session.callbacks.onForcedLeave?.(payload || {}) } catch { /* Navigation is owned by the page. */ }
     },
   }
@@ -254,6 +343,7 @@ function destroySession(session) {
   session.joined = false
   session.joinInProgress = false
   session.joinAttemptId += 1
+  settleJoinWaiters(session, makePlaybackError('server-reconnecting', 'The video connection is reconnecting.'))
   clearSessionTimers(session)
   const { socket, handlers } = session
   if (handlers) {
@@ -314,6 +404,7 @@ export function connectRoomPlayback({
       presenceRetryStartedAt: null,
       presenceRetryCount: 0,
       clockSyncTimer: null,
+      joinWaiters: new Set(),
       socket: null,
       handlers: null,
       onVisibilityChange: null,
@@ -350,6 +441,7 @@ export function connectRoomPlayback({
   session.active = true
   session.leaseId += 1
   session.generation = (session.generation || 0) + 1
+  settleSessionCreationWaiters(session)
   const leaseId = session.leaseId
   session.callbacks.onState?.(session.joined ? 'joined' : 'connecting')
   if (!session.socket.connected && !session.socket.active) session.socket.connect()
@@ -362,6 +454,7 @@ export function connectRoomPlayback({
     session.joinInProgress = false
     session.joinAttemptId += 1
     session.generation = (session.generation || 0) + 1
+    settleJoinWaiters(session, makePlaybackError('server-reconnecting', 'The video connection is reconnecting.'))
     clearSessionTimers(session)
     if (session.socket?.connected) {
       try { session.socket.emit('playback:leave') } catch {}
@@ -374,17 +467,17 @@ export function connectRoomPlayback({
   }
 }
 
-function requestPlaybackEvent(eventName, payload, { timeoutMs = READ_WRITE_TIMEOUT_MS } = {}) {
-  const session = sharedSession
-  if (!session?.active || !session.joined || !session.socket.connected) {
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-    return Promise.reject(makePlaybackError(
-      offline ? 'network/offline' : 'server-reconnecting',
-      offline
-        ? 'No internet connection. The playback action was not sent.'
-        : 'The video connection is reconnecting. The action was not sent.',
-    ))
-  }
+function playbackNotReadyError() {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+  return makePlaybackError(
+    offline ? 'network/offline' : 'server-reconnecting',
+    offline
+      ? 'No internet connection. The playback action was not sent.'
+      : 'The video connection is reconnecting. The action was not sent.',
+  )
+}
+
+function emitPlaybackEvent(session, eventName, payload, timeoutMs) {
   return new Promise((resolve, reject) => {
     session.socket.timeout(timeoutMs).emit(eventName, payload, (timeoutError, response) => {
       if (timeoutError) {
@@ -401,12 +494,48 @@ function requestPlaybackEvent(eventName, payload, { timeoutMs = READ_WRITE_TIMEO
   })
 }
 
-export function selectRoomFile(fileInfo) {
+function requestPlaybackEvent(eventName, payload, {
+  timeoutMs = READ_WRITE_TIMEOUT_MS,
+  waitForJoined = false,
+  expectedSession = null,
+} = {}) {
+  if (waitForJoined) {
+    return (async () => {
+      if (!expectedSession?.roomCode || !expectedSession?.uid || !expectedSession?.sessionOwner) {
+        throw playbackNotReadyError()
+      }
+      const deadline = Date.now() + TEMPORARY_PRESENCE_RETRY_WINDOW_MS
+      let session = findExpectedSession(expectedSession)
+      if (!session) {
+        const remainingMs = deadline - Date.now()
+        if (remainingMs <= 0) {
+          throw makePlaybackError('network/timeout', 'The playback connection could not be established.')
+        }
+        session = await waitForSessionCreation(expectedSession, remainingMs)
+      }
+      while (!isSessionJoined(session)) {
+        if (!matchesExpectedSession(session, expectedSession)) throw playbackNotReadyError()
+        const remainingMs = deadline - Date.now()
+        if (remainingMs <= 0) {
+          throw makePlaybackError('network/timeout', 'The playback connection could not be established.')
+        }
+        await waitForJoinedSession(session, remainingMs)
+      }
+      return emitPlaybackEvent(session, eventName, payload, timeoutMs)
+    })()
+  }
+
+  const session = sharedSession
+  if (!isSessionJoined(session)) return Promise.reject(playbackNotReadyError())
+  return emitPlaybackEvent(session, eventName, payload, timeoutMs)
+}
+
+export function selectRoomFile(fileInfo, expectedSession) {
   return requestPlaybackEvent('file:select', {
     name: fileInfo.name,
     extension: fileInfo.extension,
     duration: fileInfo.duration,
-  })
+  }, { waitForJoined: true, expectedSession })
 }
 
 export function sendPlaybackPlay() {

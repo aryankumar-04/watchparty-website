@@ -42,6 +42,43 @@ function mergeRooms(ownedRooms = [], joinedRooms = []) {
   })
 }
 
+/**
+ * Applies the authoritative roomCodes mirror data onto room card objects.
+ * Joined rooms keep a denormalized copy of the room details (including the
+ * avatar) from the moment they were joined. That copy can be stale after an
+ * owner/admin edits the room, so the live roomCodes record must win whenever
+ * it is available.
+ */
+function applyRoomRecordStatuses(rooms = [], statuses = {}) {
+  if (!Array.isArray(rooms) || rooms.length === 0) return rooms
+  let hasAnyChange = false
+  const next = rooms.map((room) => {
+    const code = room.roomCode || room.roomId || room.id
+    const data = statuses[code]?.data
+    if (!data) return room
+    const currentTitle = room.roomTitle || room.name
+    const hasTitleChange = data.roomTitle !== undefined && data.roomTitle !== currentTitle
+    const hasAvatarUrlChange = data.roomAvatarUrl !== undefined && data.roomAvatarUrl !== room.roomAvatarUrl
+    const hasAvatarFlagChange = data.roomAvatar !== undefined && data.roomAvatar !== room.roomAvatar
+    const hasAdminChange = Array.isArray(data.admins) && (
+      !Array.isArray(room.admins) ||
+      data.admins.length !== room.admins.length ||
+      data.admins.some((adminUid, index) => adminUid !== room.admins[index])
+    )
+    if (!hasTitleChange && !hasAvatarUrlChange && !hasAvatarFlagChange && !hasAdminChange) return room
+    hasAnyChange = true
+    return {
+      ...room,
+      ...(data.roomTitle !== undefined ? { roomTitle: data.roomTitle } : {}),
+      ...(data.roomAvatar !== undefined ? { roomAvatar: data.roomAvatar } : {}),
+      ...(data.roomAvatarUrl !== undefined ? { roomAvatarUrl: data.roomAvatarUrl } : {}),
+      ...(Array.isArray(data.admins) ? { admins: data.admins } : {}),
+      roomAvatarResolved: true,
+    }
+  })
+  return hasAnyChange ? next : rooms
+}
+
 async function copyRoomCodeToClipboard(roomCode) {
   try {
     if (navigator.clipboard?.writeText) {
@@ -99,6 +136,7 @@ export default function RoomsDashboard() {
   const currentRoomCodesRef = useRef([])
   const roomRecordsSubscriptionRef = useRef(null)
   const joinedRoomCleanupInFlightRef = useRef(new Set())
+  const roomRecordStatusesRef = useRef({})
   const roomsRef = useRef(rooms)
   roomsRef.current = rooms
   const reconcileRoomListenersRef = useRef(null)
@@ -185,6 +223,7 @@ export default function RoomsDashboard() {
     let active = true
     const subscription = subscribeToRoomRecords(currentRoomCodesRef.current, (statuses) => {
       if (!active) return
+      roomRecordStatusesRef.current = statuses
       setRoomRecordStatuses(statuses)
       const missingCodes = new Set(Object.entries(statuses)
         .filter(([, status]) => status.resolved && status.exists === false)
@@ -215,35 +254,7 @@ export default function RoomsDashboard() {
         })
       }
 
-      setRooms((current) => {
-        let hasAnyChange = false
-        const next = current.map((room) => {
-          const code = room.roomCode || room.roomId || room.id
-          const record = statuses[code]
-          if (!record?.data) return room
-          const data = record.data
-          const currentTitle = room.roomTitle || room.name
-          const hasTitleChange = data.roomTitle !== undefined && data.roomTitle !== currentTitle
-          const hasAvatarUrlChange = data.roomAvatarUrl !== undefined && data.roomAvatarUrl !== room.roomAvatarUrl
-          const hasAvatarFlagChange = data.roomAvatar !== undefined && data.roomAvatar !== room.roomAvatar
-          const hasAdminChange = Array.isArray(data.admins) && (
-            !Array.isArray(room.admins) ||
-            data.admins.length !== room.admins.length ||
-            data.admins.some((adminUid, index) => adminUid !== room.admins[index])
-          )
-          if (!hasTitleChange && !hasAvatarUrlChange && !hasAvatarFlagChange && !hasAdminChange) return room
-          hasAnyChange = true
-          return {
-            ...room,
-            ...(data.roomTitle !== undefined ? { roomTitle: data.roomTitle } : {}),
-            ...(data.roomAvatar !== undefined ? { roomAvatar: data.roomAvatar } : {}),
-            ...(data.roomAvatarUrl !== undefined ? { roomAvatarUrl: data.roomAvatarUrl } : {}),
-            ...(Array.isArray(data.admins) ? { admins: data.admins } : {}),
-            roomAvatarResolved: true,
-          }
-        })
-        return hasAnyChange ? next : current
-      })
+      setRooms((current) => applyRoomRecordStatuses(current, statuses))
     }, (error) => {
       if (import.meta.env.DEV) console.warn('Room record subscription failed:', error)
     })
@@ -251,6 +262,7 @@ export default function RoomsDashboard() {
 
     return () => {
       active = false
+      roomRecordStatusesRef.current = {}
       subscription.unsubscribe()
       if (roomRecordsSubscriptionRef.current === subscription) roomRecordsSubscriptionRef.current = null
     }
@@ -281,7 +293,10 @@ export default function RoomsDashboard() {
     const unsubscribeRooms = subscribeToUserRooms(
       user.uid,
       ({ ownedRooms, joinedRooms }) => {
-        setRooms(mergeRooms(ownedRooms, joinedRooms))
+        setRooms(applyRoomRecordStatuses(
+          mergeRooms(ownedRooms, joinedRooms),
+          roomRecordStatusesRef.current
+        ))
         setAreRoomsResolved(true)
       },
       (err) => console.warn('Room subscription failed:', err)
@@ -291,7 +306,10 @@ export default function RoomsDashboard() {
     const cachedJoined = getCachedJoinedRooms(user.uid)
 
     if (cachedOwned || cachedJoined) {
-      setRooms(mergeRooms(cachedOwned || [], cachedJoined || []))
+      setRooms(applyRoomRecordStatuses(
+        mergeRooms(cachedOwned || [], cachedJoined || []),
+        roomRecordStatusesRef.current
+      ))
       // A cached value for both collections is a complete room list. If either
       // collection is absent, wait for the existing Firebase reads before
       // deciding whether to show the empty state.
@@ -331,7 +349,10 @@ export default function RoomsDashboard() {
     if (!isCreateRoomOpen && user?.uid) {
       const cachedOwned = getCachedUserRooms(user.uid) || []
       const cachedJoined = getCachedJoinedRooms(user.uid) || []
-      setRooms(mergeRooms(cachedOwned, cachedJoined))
+      setRooms(applyRoomRecordStatuses(
+        mergeRooms(cachedOwned, cachedJoined),
+        roomRecordStatusesRef.current
+      ))
     }
   }, [isCreateRoomOpen, user?.uid])
 
@@ -344,7 +365,10 @@ export default function RoomsDashboard() {
         freshJoined = await refreshJoinedRooms(uid, cachedJoined)
       }
       const currentOwned = getCachedUserRooms(uid) || []
-      setRooms(mergeRooms(currentOwned, freshJoined))
+      setRooms(applyRoomRecordStatuses(
+        mergeRooms(currentOwned, freshJoined),
+        roomRecordStatusesRef.current
+      ))
     } catch (err) {
       console.warn('Background joined rooms refresh failed:', err)
     }
@@ -355,7 +379,10 @@ export default function RoomsDashboard() {
       const serverRooms = await getUserRooms(uid)
       setCachedUserRooms(uid, serverRooms || [])
       const currentJoined = getCachedJoinedRooms(uid) || []
-      setRooms(mergeRooms(serverRooms || [], currentJoined))
+      setRooms(applyRoomRecordStatuses(
+        mergeRooms(serverRooms || [], currentJoined),
+        roomRecordStatusesRef.current
+      ))
     } catch (err) {
       console.warn('Failed to load owned rooms from server:', err)
     }
@@ -377,7 +404,10 @@ export default function RoomsDashboard() {
 
       setCachedUserRooms(uid, serverOwned || [])
       setCachedJoinedRooms(uid, serverJoined || [])
-      setRooms(mergeRooms(serverOwned || [], serverJoined || []))
+      setRooms(applyRoomRecordStatuses(
+        mergeRooms(serverOwned || [], serverJoined || []),
+        roomRecordStatusesRef.current
+      ))
       hasLoadedRef.current = true
       lastLoadFailedRef.current = false
       setAreRoomsResolved(true)
@@ -387,7 +417,10 @@ export default function RoomsDashboard() {
       const cachedOwned = getCachedUserRooms(uid) || []
       const cachedJoined = getCachedJoinedRooms(uid) || []
       if (cachedOwned.length > 0 || cachedJoined.length > 0) {
-        setRooms(mergeRooms(cachedOwned, cachedJoined))
+        setRooms(applyRoomRecordStatuses(
+          mergeRooms(cachedOwned, cachedJoined),
+          roomRecordStatusesRef.current
+        ))
       } else {
         const msg = isNetworkError(err) ? getNetworkMessage(err) : (err.message || 'Network error')
         setErrorMessage(msg)
@@ -444,14 +477,20 @@ export default function RoomsDashboard() {
         ])
 
         setCachedUserRooms(user.uid, serverOwned || [])
-        setRooms(mergeRooms(serverOwned || [], freshJoined || []))
+        setRooms(applyRoomRecordStatuses(
+          mergeRooms(serverOwned || [], freshJoined || []),
+          roomRecordStatusesRef.current
+        ))
         lastLoadFailedRef.current = false
       } catch (err) {
         console.warn('Manual refresh error:', err)
         // Keep cached rooms intact and show existing network error message
         const cachedOwned = getCachedUserRooms(user.uid) || []
         const cachedJoined = getCachedJoinedRooms(user.uid) || []
-        setRooms(mergeRooms(cachedOwned, cachedJoined))
+        setRooms(applyRoomRecordStatuses(
+          mergeRooms(cachedOwned, cachedJoined),
+          roomRecordStatusesRef.current
+        ))
         const msg = isNetworkError(err) ? getNetworkMessage(err) : (err.message || 'Network error')
         setErrorMessage(msg)
       }

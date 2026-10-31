@@ -956,6 +956,12 @@ export async function refreshJoinedRooms(uid, cachedJoinedRooms) {
         description: lookupData.description ?? joinedRoom.description ?? '',
         admins: Array.isArray(lookupData.admins) ? lookupData.admins : [],
         visibility: lookupData.visibility || joinedRoom.visibility || 'public',
+        // Keep the denormalized avatar copy in sync with the roomCodes mirror,
+        // exactly like roomTitle above. Without this the joined copy keeps the
+        // avatar that existed when the room was joined.
+        roomAvatar: appearance.roomAvatar,
+        ...(appearance.roomAvatarUrl ? { roomAvatarUrl: appearance.roomAvatarUrl } : {}),
+        ...(appearance.avatarIndex ? { avatarIndex: appearance.avatarIndex } : {}),
       };
 
       const changes = {};
